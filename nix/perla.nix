@@ -3,7 +3,7 @@
 # This repo owns the app, but not the machine's secrets: the sops-encrypted
 # YAML files stay in nixos-config/secrets, and this module only receives their
 # directory, e.g.
-#   (import "${inputs.perla}/perla.nix" { perlaSecretsDir = ../secrets; })
+#   (import "${inputs.perla}/nix/perla.nix" { perlaSecretsDir = ../secrets; })
 # The module is a curried function for that reason: the outer call supplies
 # perlaSecretsDir, the inner one is the actual home-manager module.
 { perlaSecretsDir }:
@@ -41,9 +41,9 @@ let
   # git add them by name.
   companionHtml = builtins.replaceStrings
     [ "/* @@PERLA_CSS@@ */" "// @@PERLA_JS@@" ]
-    [ (builtins.readFile ./ui/perla-companion.css)
-      (builtins.readFile ./ui/perla-companion.js) ]
-    (builtins.readFile ./ui/perla-companion.html);
+    [ (builtins.readFile ../ui/perla-companion.css)
+      (builtins.readFile ../ui/perla-companion.js) ]
+    (builtins.readFile ../ui/perla-companion.html);
 
   # === Warm TTS environment ===
   #
@@ -215,14 +215,14 @@ in {
   # === Wrapper script ===
   home.file.".local/bin/perla" = {
     force = true;
-    source = ./client/perla.sh;
+    source = ../client/perla.sh;
     executable = true;
   };
 
   # === Persona prompt ===
   home.file.".config/perla/persona.md" = {
     force = true;
-    source = ./prompts/persona.md;
+    source = ../prompts/persona.md;
   };
 
   # === AGENTS.md for OpenCode Tier 1 ===
@@ -234,7 +234,7 @@ in {
   # part that is fixed - it stays exactly as it was.
   home.file.".config/perla/AGENTS.md" = {
     force = true;
-    source = ./prompts/tier1-instructions.md;
+    source = ../prompts/tier1-instructions.md;
   };
 
   # === Tier 2's Full Mode file-handling rules ===
@@ -277,7 +277,7 @@ in {
   # === OpenCode agent definition (provides Perla identity at position 5 — overrides default prompt) ===
   xdg.configFile."opencode/agent/perla.md" = {
     force = true;
-    source = ./prompts/perla-agent.md;
+    source = ../prompts/perla-agent.md;
   };
 
 # === OpenCode Tier 1 config (no superpowers — Obsidian MCP only) ===
@@ -367,7 +367,7 @@ in {
         perla = {
           description = "${cfg.assistant_name} — personal AI assistant";
           mode = "primary";
-          prompt = builtins.readFile ./prompts/perla-agent.md;
+          prompt = builtins.readFile ../prompts/perla-agent.md;
           permission = {
             # "ask", not "deny" — see the free-tier note above. This block is
             # active now that default_agent selects this agent, so a deny
@@ -579,7 +579,7 @@ in {
   # this script only exposes it as a tool the model can call. ===
   home.file.".local/bin/perla-view-screen-mcp-impl.py" = {
     force = true;
-    source = ./mcp/perla-view-screen-mcp.py;
+    source = ../mcp/perla-view-screen-mcp.py;
   };
 
   home.file.".local/bin/perla-view-screen-mcp" = {
@@ -616,7 +616,7 @@ in {
   # same thin shape as view-screen. ===
   home.file.".local/bin/perla-file-mcp-impl.py" = {
     force = true;
-    source = ./mcp/perla-file-mcp.py;
+    source = ../mcp/perla-file-mcp.py;
   };
 
   home.file.".local/bin/perla-file-mcp" = {
@@ -651,7 +651,7 @@ in {
   # the tool calls, same thin shape as the view-screen MCP server. ===
   home.file.".local/bin/perla-reminders-mcp-impl.py" = {
     force = true;
-    source = ./mcp/perla-reminders-mcp.py;
+    source = ../mcp/perla-reminders-mcp.py;
   };
 
   home.file.".local/bin/perla-reminders-mcp" = {
@@ -685,7 +685,7 @@ in {
   # thin shape as the reminders / view-screen MCP servers. ===
   home.file.".local/bin/perla-system-action-mcp-impl.py" = {
     force = true;
-    source = ./mcp/perla-system-action-mcp.py;
+    source = ../mcp/perla-system-action-mcp.py;
   };
 
   home.file.".local/bin/perla-system-action-mcp" = {
@@ -780,7 +780,7 @@ in {
   # surface.
   home.file.".local/bin/perla-companion" = {
     force = true;
-    source = ./perla-companion.py;
+    source = ../perla-companion.py;
     executable = true;
   };
 
@@ -811,7 +811,7 @@ in {
   # (plain text/code, images) keeps working.
   home.file.".local/bin/perla-textify.py" = {
     force = true;
-    source = ./tools/perla-textify.py;
+    source = ../tools/perla-textify.py;
   };
 
   # The ASSEMBLED page lands here, not the marker-bearing source: the path is
@@ -825,7 +825,7 @@ in {
   # header, and favicon) ===
   home.file.".config/perla/profile.jpg" = {
     force = true;
-    source = ./ui/profile.jpg;
+    source = ../ui/profile.jpg;
   };
 
   # === T1 OpenCode server (restricted — Obsidian MCP only, no shell) ===
@@ -1051,7 +1051,7 @@ in {
   # warning and the desktop notification still fires).
   home.file.".local/bin/perla-reminder-check" = {
     force = true;
-    source = ./tools/perla-reminder-check.py;
+    source = ../tools/perla-reminder-check.py;
     executable = true;
   };
 

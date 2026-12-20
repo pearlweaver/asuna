@@ -12,7 +12,7 @@
 # stylesheet edit and get disabled.
 #
 # The byte-exactness of the parts is load-bearing too. The splice in
-# perla.nix is a plain substring replace, so anything an editor or
+# The splice in nix/perla.nix is a plain substring replace, so anything an editor or
 # formatter normalises — a trailing newline, leading indentation, a
 # strip() — lands in the deployed page verbatim and breaks byte-identity
 # with the pre-split original. That class of breakage is invisible to a
@@ -131,7 +131,7 @@ deployed, html_path, css_path, js_path, scratch = sys.argv[1:6]
 read = lambda p: open(p, "rb").read()
 d, h, css, js = read(deployed), read(html_path), read(css_path), read(js_path)
 
-# The same splice perla.nix performs: a plain substring replace of the two
+# The same splice nix/perla.nix performs: a plain substring replace of the two
 # marker literals, no trimming, no newline appended. Comparing the deployed
 # bytes against this is a source-relative correctness check — it needs no
 # golden file and no magic line count, and it pins the markup wrapper too.

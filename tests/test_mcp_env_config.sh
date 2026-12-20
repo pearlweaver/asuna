@@ -14,8 +14,8 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # tests/ -> repo root. Both Nix files live at the root of perla-app.
 REPO="$HERE/.."
-T1="$REPO/perla.nix"
-T2="$REPO/opencode-t2-config.nix"
+T1="$REPO/nix/perla.nix"
+T2="$REPO/nix/opencode-t2-config.nix"
 
 pass=0; fail=0
 ok()  { echo "  PASS  $1"; pass=$((pass + 1)); }
