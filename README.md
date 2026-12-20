@@ -11,18 +11,15 @@ This repo is Perla's home. The machine that runs it is configured by
 
 | Path | What it is |
 |---|---|
-| `nix/perla.nix` | The home-manager deployment module: installed files, env vars, the MCP servers, the systemd units, the sops secret declarations. |
-| `nix/perla-config.nix` | The settings. They reach the daemon purely as `PERLA_*` environment variables. |
-| `perla-companion.py` | The daemon: OpenCode sessions, STT, TTS, the Drive, vault logging, reminders. |
-| `ui/perla-companion.html/css/js` | The web companion UI sources (assembled into one file at build time). |
-| `client/perla.sh` | The local hotkey/voice client. |
-| `prompts/perla-agent.md`, `prompts/persona.md`, `prompts/tier1-instructions.md` | Prompts (see [The prompts are not dev docs](#the-prompts-are-not-dev-docs)). |
-| `tools/perla-textify.py` | Document converter loaded by the daemon as a sibling file. |
-| `mcp/perla-*-mcp.py` | The four local MCP servers (view-screen, file, reminders, system-action). |
-| `tools/perla-reminder-check.py` | The reminder delivery job. |
-| `nix/opencode-t2-config.nix` | Tier 2's OpenCode config. |
-| `ui/profile.jpg` | Avatar shown in the companion UI. |
+| `nix/` | Deployment. `perla.nix` is the home-manager module (installed files, env vars, the MCP servers, the systemd units, the sops secret declarations); `perla-config.nix` holds the settings, which reach the daemon purely as `PERLA_*` environment variables; `opencode-t2-config.nix` builds Tier 2's OpenCode config. See [`nix/README.md`](nix/README.md) for the deployed-path map. |
+| `daemon/` | The daemon. `perla-companion.py` is the thin launcher; `perla_companion/` is the package it starts (OpenCode sessions, STT, TTS, the Drive, vault logging, reminders). See [`daemon/perla_companion/README.md`](daemon/perla_companion/README.md) for module ownership. |
+| `client/` | `perla.sh`, the local hotkey/voice client. |
+| `mcp/` | The four local MCP servers (`perla-*-mcp.py`: view-screen, file, reminders, system-action). |
+| `tools/` | `perla-textify.py` (document converter loaded by the daemon as a sibling file) and `perla-reminder-check.py` (the reminder delivery job). |
+| `ui/` | The web companion UI sources (`perla-companion.html/css/js`, assembled into one file at build time) and `profile.jpg`, the avatar shown in the companion UI. |
+| `prompts/` | `perla-agent.md`, `persona.md` and `tier1-instructions.md` (see [The prompts are not dev docs](#the-prompts-are-not-dev-docs)). |
 | `tests/` | The test suite (see [Tests](#tests)). |
+| `docs/` | Design and plan notes under `docs/superpowers/`; gitignored scratch, not part of the deployed tree. |
 | `flake.nix` | Exposes `homeManagerModules.default` so the module can be consumed as an input. |
 
 **The daemon reads no Nix config at runtime** — it reads `os.environ`. A new
@@ -59,11 +56,11 @@ living in a separate repo.
 
 ## The central design idea: one brain, two sessions
 
-`perla-companion.py` is **the only process holding conversation state.** This
-replaced an older split where `perla.sh` talked to OpenCode directly and kept
-its own session file, while the daemon only served the phone — which meant a
-Tier 1 conversation started on your phone was a *different* session from the one
-your laptop hotkey continued.
+The daemon (`daemon/perla_companion/`) is **the only process holding
+conversation state.** This replaced an older split where `perla.sh` talked to
+OpenCode directly and kept its own session file, while the daemon only served
+the phone — which meant a Tier 1 conversation started on your phone was a
+*different* session from the one your laptop hotkey continued.
 
 Now:
 
@@ -353,11 +350,14 @@ stylesheet names are installed by `~/nixos-config/system/modules/fonts.nix`.
 
 ## Conventions
 
-- The daemon is one large `perla-companion.py`; module boundaries are `# ===`
-  banner comments and long docstrings, not classes everywhere.
+- The daemon is a package, `daemon/perla_companion/`, one module per domain;
+  module boundaries are the files themselves, with `# ===` banner comments and
+  long docstrings inside them, not classes everywhere.
 - `perla-textify.py` rasterizes/converts uploaded documents. It is deployed as a
-  **sibling** file and loaded by explicit path — the daemon is installed as an
-  extensionless `~/.local/bin/perla-companion`, so a normal import can't work.
+  **sibling** of the launcher and loaded by explicit path
+  (`PERLA_TEXTIFY_PATH`, exported by the launcher) — the launcher is installed
+  as an extensionless `~/.local/bin/perla-companion`, so a normal import can't
+  work.
   The import is optional: if it fails, the daemon still starts and only document
   uploads report "not available".
 - `perla.sh` is the local hotkey/voice client and sources the same env file the
