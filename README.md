@@ -42,9 +42,10 @@ imports it from `home/home.nix` (and the chillpill / sekaipop profiles) as:
 with the input declared in its `flake.nix` as
 `perla.url = "path:/home/thedreamdev/perla-app";`.
 
-**After changing anything here, refresh the lock before rebuilding.** A flake
-input is pinned by content hash, so `rebuild-home` alone keeps using the last
-locked copy:
+**After changing anything here — or committing in this repo — refresh the lock
+before rebuilding.** A flake input is pinned by content hash (which includes
+the repo's git state), so `rebuild-home` alone keeps using the last locked
+copy:
 
 ```sh
 cd ~/nixos-config
