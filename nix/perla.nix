@@ -833,8 +833,8 @@ in {
   };
 
   # The ASSEMBLED page lands here, not the marker-bearing source: the path is
-  # hardcoded in the daemon (daemon/perla_companion/web.py, _start_server)
-  # and cannot be renamed.
+  # hardcoded in the daemon (daemon/perla_companion/sessions.py,
+  # SessionManager._start_server) and cannot be renamed.
   home.file.".config/perla/perla-companion.html" = {
     force = true;
     text = companionHtml;
@@ -876,8 +876,8 @@ in {
 
   # === T2 OpenCode server (full mode — superpowers + the same local MCPs
   # as Tier 1, from its own isolated config dir). Spawned on demand by the
-  # companion daemon (daemon/perla_companion/web.py, _start_server), NOT a
-  # systemd service — the exact lifecycle Tier 2 had when it ran plain
+  # companion daemon (daemon/perla_companion/sessions.py,
+  # SessionManager._start_server), NOT a systemd service — the exact lifecycle Tier 2 had when it ran plain
   # `opencode serve --port ...` against the hand-managed config, only with
   # the hand-managed config replaced by the repo-managed opencode-t2.json. ===
   home.file.".local/bin/perla-t2-server" = {
