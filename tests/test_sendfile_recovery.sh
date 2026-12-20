@@ -34,7 +34,10 @@ def block(start_idx):
     """Return source from start_idx through the end of that top-level block."""
     out = [lines[start_idx]]
     for l in lines[start_idx + 1:]:
-        if l.strip() and not l[0].isspace() and not l.lstrip().startswith("#"):
+        # Any top-level line ends the block -- including a section comment:
+        # comments inside a function body are indented, so a column-0 comment
+        # belongs to whatever comes next, not to this function.
+        if l.strip() and not l[0].isspace():
             break
         if l.strip() and l[0].isspace() and re.match(r"^\S", l):
             break
