@@ -1,0 +1,10 @@
+# Python bytecode from running the daemon / tests in place
+__pycache__/
+*.py[cod]
+
+# nix build output
+result
+result-*
+
+# direnv
+.direnv/
