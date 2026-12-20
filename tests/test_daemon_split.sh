@@ -12,7 +12,11 @@
 #   3. Relative imports may only follow ALLOWED_IMPORTS edges, which encodes
 #      the layering: a low-level module must not reach up into the web layer
 #      just because the import happens to work at runtime.
-#   4. `import perla_companion` must succeed with PYTHONPATH=daemon, which is
+#   4. LOCAL_TOKEN / ELEVATE_TOKEN are rebindable (SIGHUP re-reads them), so
+#      outside auth.py they may only be read as auth.LOCAL_TOKEN /
+#      auth.ELEVATE_TOKEN -- never bare, never imported by value, and
+#      `from .auth import *` is banned outright.
+#   5. `import perla_companion` must succeed with PYTHONPATH=daemon, which is
 #      the launcher's half of the contract and catches a module that only
 #      imports when the cwd happens to contain the package.
 #
@@ -36,8 +40,9 @@ pkg = repo / "daemon" / "perla_companion"
 EXPECTED = {
     "daemon": ["CompanionHandler", "main"],
     "config": ["PORT", "OPENCODE_AUTH", "PERLA_FILES_DIR"],
+    "auth": ["SessionTokenStore", "LOCAL_TOKEN"],
 }
-ALLOWED_IMPORTS = {"config": []}
+ALLOWED_IMPORTS = {"config": [], "auth": ["config"]}
 
 failures = 0
 
@@ -112,7 +117,30 @@ for module, tree in modules.items():
             check(root in allowed, f"{module}.py may import .{root}",
                   f"allowed from {module}: {sorted(allowed) or 'none'}")
 
-# 4. The package imports with PYTHONPATH=daemon (bytecode off so the check does
+# 4. LOCAL_TOKEN / ELEVATE_TOKEN are REBINDABLE: load_tokens() reassigns them on
+# SIGHUP. Outside auth.py they may therefore only be read through the module --
+# auth.LOCAL_TOKEN, never a bare name and never imported by value, because a
+# by-value binding keeps the pre-reload string forever. `from .auth import *`
+# would copy them by value too, so it is banned outright.
+TOKENS = {"LOCAL_TOKEN", "ELEVATE_TOKEN"}
+token_violations = []
+for module, tree in modules.items():
+    if module == "auth":
+        continue
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id in TOKENS:
+            token_violations.append(f"{module}.py:{node.lineno} bare {node.id}")
+        elif isinstance(node, ast.ImportFrom) and node.module == "auth":
+            for alias in node.names:
+                if alias.name == "*":
+                    token_violations.append(f"{module}.py:{node.lineno} from .auth import *")
+                elif alias.name in TOKENS:
+                    token_violations.append(f"{module}.py:{node.lineno} from .auth import {alias.name}")
+check(not token_violations,
+      "LOCAL_TOKEN/ELEVATE_TOKEN are auth-qualified outside auth.py",
+      "; ".join(token_violations))
+
+# 5. The package imports with PYTHONPATH=daemon (bytecode off so the check does
 # not leave __pycache__ in the working tree).
 env = dict(os.environ, PYTHONPATH="daemon", PYTHONDONTWRITEBYTECODE="1")
 proc = subprocess.run([sys.executable, "-c", "import perla_companion"],
