@@ -44,6 +44,7 @@ EXPECTED = {
     "sessions": ["SessionManager", "session_mgr"],
     "uploads": ["build_opencode_body", "attachment_manifest_line", "decode_upload_images"],
     "speech": ["speech_text", "generate_tts", "speak_locally"],
+    "transfer": ["resolve_send_file", "stage_file_for_sending"],
 }
 ALLOWED_IMPORTS = {
     "config": [],
@@ -52,6 +53,7 @@ ALLOWED_IMPORTS = {
     # R7: read_persona/_persona_marker stayed in sessions; uploads imports them.
     "uploads": ["config", "sessions"],
     "speech": ["config"],
+    "transfer": ["config"],
 }
 
 failures = 0
