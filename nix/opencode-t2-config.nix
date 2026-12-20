@@ -7,9 +7,9 @@
 # (obsidian, view-screen, reminders, system-action), which a hand-managed
 # ~/.config/opencode/opencode.json couldn't be trusted to keep in sync.
 #
-# NOTE: `model` is nominal — perla-companion.py forces the model per request
-# (model_part), so opencode's default here is only what `opencode serve`
-# advertises.
+# NOTE: `model` is nominal — the daemon (daemon/perla_companion/) forces the
+# model per request (model_part), so opencode's default here is only what
+# `opencode serve` advertises.
 #
 # Kept as a pure function (no pkgs/lib) so a throwaway test can evaluate it
 # with a stub homeDirectory and assert the resulting JSON.

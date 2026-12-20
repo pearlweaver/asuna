@@ -574,8 +574,9 @@ in {
   # === view_screen MCP server (lets the model decide for itself when it
   # needs to look at the screen, e.g. "what song is playing on my
   # screen" — no fixed phrase list to keep out of date). The actual
-  # capture/lock-check logic lives entirely in perla-companion.py
-  # (capture_screenshot(), already used by the tier0 screenshot command);
+  # capture/lock-check logic lives entirely in the daemon
+  # (daemon/perla_companion/system.py, capture_screenshot(), already used by
+  # the tier0 screenshot command);
   # this script only exposes it as a tool the model can call. ===
   home.file.".local/bin/perla-view-screen-mcp-impl.py" = {
     force = true;
@@ -612,7 +613,8 @@ in {
   # === file MCP server (send_file / list_files — lets Perla find and
   # hand back existing files, and lets Tier 2 deliver files it creates,
   # without needing shell/write access in Tier 1). All resolution/
-  # staging logic lives in perla-companion.py; this script only proxies,
+  # staging logic lives in the daemon (daemon/perla_companion/transfer.py);
+  # this script only proxies,
   # same thin shape as view-screen. ===
   home.file.".local/bin/perla-file-mcp-impl.py" = {
     force = true;
@@ -646,7 +648,8 @@ in {
   # Reminders.md by hand — the file lives at the vault root, outside the
   # Tier-1 writable allowlist in AGENTS.md, which caused voice/quick
   # replies to refuse or silently fake reminder writes). The schema and
-  # storage logic stay entirely in perla-companion.py (_append_reminder /
+  # storage logic stay entirely in the daemon
+  # (daemon/perla_companion/reminders.py, _append_reminder /
   # _cancel_reminder via POST /api/reminders); this script only proxies
   # the tool calls, same thin shape as the view-screen MCP server. ===
   home.file.".local/bin/perla-reminders-mcp-impl.py" = {
@@ -676,12 +679,14 @@ in {
   };
 
   # === system_action MCP server (Replaces the old pre-LLM //word-substring//
-  # tier0 dispatcher in perla-companion.py, which fired on accidental matches
+  # tier0 dispatcher that lived in the monolithic daemon (now
+  # daemon/perla_companion/), which fired on accidental matches
   # like "code block" -> lock screen. Now EVERY message goes to the model, and
   # system actions (lock, shutdown, restart, suspend, mute, unmute, open_app,
   # open_folder) only run when the model deliberately calls this tool. The
-  # allowlist + execution live in perla-companion.py (execute_system_action
-  # behind POST /api/internal/system-action); this script only proxies, same
+  # allowlist + execution live in the daemon
+  # (daemon/perla_companion/system.py, execute_system_action behind
+  # POST /api/internal/system-action); this script only proxies, same
   # thin shape as the reminders / view-screen MCP servers. ===
   home.file.".local/bin/perla-system-action-mcp-impl.py" = {
     force = true;
@@ -797,15 +802,16 @@ in {
   };
 
   # === Document converter (sibling module) ===
-  # perla-companion.py loads this by path next to itself at runtime (see
-  # the perla_textify import shim near the top of perla-companion.py) —
+  # The launcher (daemon/perla-companion.py) exports PERLA_TEXTIFY_PATH
+  # pointing at this file next to it, and the daemon
+  # (daemon/perla_companion/uploads.py) loads it by path at runtime —
   # it's deployed as a plain .py file (not executable, not on PATH)
   # because it's a library, not an entrypoint: PDF/PPTX get rasterized
   # into page-image PNGs and merged into the same attach path as a user-
   # uploaded image; DOCX/XLSX/ODT/IPYNB get extracted as text and inlined
   # into the prompt the same way a .py/.md upload already is. Missing
   # this file (or a missing runtime dependency it needs) degrades
-  # gracefully — perla-companion.py catches the import failure and just
+  # gracefully — the daemon catches the import failure and just
   # disables document-format uploads rather than failing to start.
   #
   # Runtime dependencies this module needs, NOT yet declared anywhere in
@@ -827,7 +833,8 @@ in {
   };
 
   # The ASSEMBLED page lands here, not the marker-bearing source: the path is
-  # hardcoded in perla-companion.py (_start_server) and cannot be renamed.
+  # hardcoded in the daemon (daemon/perla_companion/web.py, _start_server)
+  # and cannot be renamed.
   home.file.".config/perla/perla-companion.html" = {
     force = true;
     text = companionHtml;
@@ -869,8 +876,8 @@ in {
 
   # === T2 OpenCode server (full mode — superpowers + the same local MCPs
   # as Tier 1, from its own isolated config dir). Spawned on demand by the
-  # companion daemon (perla-companion.py _start_server), NOT a systemd
-  # service — the exact lifecycle Tier 2 had when it ran plain
+  # companion daemon (daemon/perla_companion/web.py, _start_server), NOT a
+  # systemd service — the exact lifecycle Tier 2 had when it ran plain
   # `opencode serve --port ...` against the hand-managed config, only with
   # the hand-managed config replaced by the repo-managed opencode-t2.json. ===
   home.file.".local/bin/perla-t2-server" = {
