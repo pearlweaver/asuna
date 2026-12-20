@@ -14,10 +14,12 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-PY="$HERE/../perla-companion.py"
 NIX="$HERE/../nix/perla.nix"
 CFG="$HERE/../nix/perla-config.nix"
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
+# The daemon is a package now; the tests read it as one concatenated stream.
+PY="$WORK/daemon.py"
+"$HERE/daemon_source.sh" > "$PY"
 
 pass=0; fail=0
 ok()  { echo "  PASS  $1"; pass=$((pass + 1)); }
@@ -164,7 +166,7 @@ print("body_model:%s" % ("absent" if POSTED and "model" not in POSTED[0] else "p
 print("prompted:%s" % ("yes" if POSTED and any("/prompt" in " ".join(c) for c in CALLS) else "no"))
 PY
 )
-[ "$(echo "$behaviour" | grep -c MISSING)" -eq 0 ] || { bad "v2 turn worker extracted" "needed blocks missing from perla-companion.py"; exit 0; }
+[ "$(echo "$behaviour" | grep -c MISSING)" -eq 0 ] || { bad "v2 turn worker extracted" "needed blocks missing from the daemon source"; exit 0; }
 [ "$(echo "$behaviour" | sed -n 's/^text://p')" = "parsed:all done" ] \
   && ok "idle entry ends the turn and the assistant reply is parsed" \
   || bad "idle entry ends the turn" "worker result: $(echo "$behaviour" | sed -n 's/^text://p')"

@@ -778,10 +778,22 @@ in {
   # conversation started on the phone continue seamlessly from the laptop
   # hotkey: there's exactly one OpenCode session per tier, not one per
   # surface.
+  # The entrypoint is a thin launcher; the daemon itself is a package. It is
+  # installed under ~/.local/lib/perla (NOT site-packages) because the launcher
+  # puts that directory on sys.path itself, which keeps the deployment path
+  # independent of the interpreter that happens to be on PATH.
   home.file.".local/bin/perla-companion" = {
     force = true;
-    source = ../perla-companion.py;
+    source = ../daemon/perla-companion.py;
     executable = true;
+  };
+
+  # recursive: home.file normally takes a single file; this source is a
+  # directory, so every module in it is linked under the same target path.
+  home.file.".local/lib/perla/perla_companion" = {
+    force = true;
+    source = ../daemon/perla_companion;
+    recursive = true;
   };
 
   # === Document converter (sibling module) ===
@@ -969,6 +981,9 @@ in {
     Service = {
       Type = "simple";
       Environment = [
+        # The package is linked read-only from the Nix store; writing
+        # __pycache__ next to it can never succeed, so do not try.
+        "PYTHONDONTWRITEBYTECODE=1"
         "PERLA_NAME=${cfg.assistant_name}"
         "PERLA_PERSONA=${cfg.persona_prompt}"
         "PERLA_MODEL=${cfg.opencode_model}"

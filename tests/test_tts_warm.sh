@@ -23,14 +23,15 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # tests/ -> repo root -> nix/. perla.nix now lives in nix/, beside its siblings.
 NIX="$HERE/../nix/perla.nix"
-# tests/ -> repo root, so the daemon sits one level up from the test dir.
-PY="$HERE/../perla-companion.py"
 
 pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  PASS  %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf '  FAIL  %s\n' "$1"; printf '        %s\n' "$2"; }
 
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
+# The daemon is a package now; the tests read it as one concatenated stream.
+PY="$WORK/daemon.py"
+"$HERE/daemon_source.sh" > "$PY"
 
 # Emit `key=value` facts about perla.nix into $WORK/nix.txt. Each fact is
 # True/False; the shell loop below turns them into assertions one by one, so a
