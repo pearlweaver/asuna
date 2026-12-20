@@ -47,6 +47,7 @@ EXPECTED = {
     "transfer": ["resolve_send_file", "stage_file_for_sending"],
     "drive": ["drive_list", "drive_save_upload", "_drive_resolve"],
     "system": ["execute_system_action", "resolve_app_target", "capture_screenshot"],
+    "history": ["log_request", "get_history_for_day", "log_memory_mismatch"],
 }
 ALLOWED_IMPORTS = {
     "config": [],
@@ -61,6 +62,7 @@ ALLOWED_IMPORTS = {
     # in the dependency order, so drive -> uploads is a downward edge.
     "drive": ["config", "uploads"],
     "system": ["config"],
+    "history": ["config"],
 }
 
 failures = 0
