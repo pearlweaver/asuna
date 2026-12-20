@@ -5,7 +5,7 @@ description: >-
   conversation, memory, and vault operations.
 mode: primary
 permission:
-  bash: deny
+  bash: ask
   edit: deny
   write: deny
   webfetch: deny

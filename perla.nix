@@ -237,6 +237,43 @@ in {
     source = ./tier1-instructions.md;
   };
 
+  # === Tier 2's Full Mode file-handling rules ===
+  #
+  # OpenCode's `instructions` config takes PATHS, not text (see the Tier 1
+  # config below), so the block that used to be interpolated into
+  # opencode-t2-config.nix is installed as a file and referenced from there.
+  # files_dir is baked in here because the T2 config builder no longer owns
+  # this text.
+  home.file.".config/perla/tier2-instructions.md" = {
+    force = true;
+    text = ''
+      ---
+
+      ## File handling (Full Mode)
+      When asked to create a file (a document, script, export, whatever),
+      save it under ${cfg.files_dir} by default unless the user names a different
+      location. After creating a file the user should receive, call the
+      `send_file` tool with its filename so it actually reaches them in the
+      chat — writing the file alone does not deliver it.
+
+      When asked to send, share, or deliver a file that already exists
+      ("send me X", "can I get that file", "send /path/to/thing.png"), you
+      MUST call the `send_file` tool — do not just describe, comment on, or
+      answer questions about the file instead of sending it, and do not
+      treat the request as answered until the tool has actually run.
+      `send_file` never opens or reads the file's contents (this applies to
+      every file type, including PDFs and images) — it only copies the raw
+      bytes for download, so there is no file type you can't send. Never
+      comment on, describe, or guess at a file's contents from its name
+      alone; you have not seen them. `send_file` also searches Downloads,
+      Documents, and Pictures in addition to ${cfg.files_dir}; if it comes back
+      with multiple or no candidates, ask the user which one they meant
+      rather than guessing, and if a specific path you tried comes back with
+      no matches, say plainly that the path doesn't exist or the name
+      doesn't match rather than inventing a different explanation.
+    '';
+  };
+
   # === OpenCode agent definition (provides Perla identity at position 5 — overrides default prompt) ===
   xdg.configFile."opencode/agent/perla.md" = {
     force = true;
@@ -249,13 +286,21 @@ in {
         text = builtins.toJSON {
           "$schema" = "https://opencode.ai/config.json";
           model = cfg.opencode_model;
-          # Tier 1 must restrict these AT THE TOP LEVEL, not just on
-          # agent.perla.
+          # Select the Perla agent for every Tier 1 turn. Without this,
+          # `opencode serve` falls back to its default primary agent
+          # (`build`), so nothing under agent.perla below ever applied.
+          default_agent = "perla";
+          # Tier 1 restricts these at BOTH levels: top-level here and again
+          # under agent.perla below. default_agent makes the agent block
+          # active, while the top-level block remains the baseline for any
+          # agent selected without its own permissions. Keep the two in
+          # sync: an agent-level `deny` overrides a top-level `ask` and
+          # removes the tool from the request.
           #
-          # Tier-1 `opencode serve` sessions actually run as agent=build, so
-          # restricts scoped to agent.perla never applied to a single real turn
-          # — Tier 1 was unrestricted by instruction alone. Two consequences,
-          # both observed live:
+          # Before default_agent existed, sessions ran as agent=build and
+          # the agent.perla restricts were dead config — Tier 1 was
+          # restricted by instruction alone. Two consequences, both
+          # observed live:
           #   1. It would happily write files inside the workspace, straight
           #      through the boundary AGENTS.md draws.
           #   2. Asked to write OUTSIDE the workspace (/tmp, /var/tmp), the
@@ -308,9 +353,15 @@ in {
       # mid-history, so Perla's voice faded the longer a chat went on. A
       # system prompt is re-sent every request and can't drift. Tier 1 then
       # layers its operational rules (AGENTS.md) on top.
+      #
+      # These entries are PATHS. OpenCode resolves every `instructions` item
+      # as a file path, glob, or URL, and silently skips one that matches
+      # nothing. Passing the file CONTENTS here (the old builtins.readFile
+      # form) meant each 17KB blob was looked up as a path pattern, matched
+      # nothing, and loaded no persona at all.
       instructions = [
-        (builtins.readFile ./persona.md)
-        (builtins.readFile ./tier1-instructions.md)
+        cfg.persona_prompt
+        "${config.home.homeDirectory}/.config/perla/AGENTS.md"
       ];
       agent = {
         perla = {
@@ -318,7 +369,10 @@ in {
           mode = "primary";
           prompt = builtins.readFile ./perla-agent.md;
           permission = {
-            bash = "deny";
+            # "ask", not "deny" — see the free-tier note above. This block is
+            # active now that default_agent selects this agent, so a deny
+            # here would strip bash from the request and trigger the 403.
+            bash = "ask";
             edit = "deny";
             webfetch = "deny";
             task = "deny";
