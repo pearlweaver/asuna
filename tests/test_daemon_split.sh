@@ -19,8 +19,10 @@
 #   5. `import perla_companion` must succeed with PYTHONPATH=daemon, which is
 #      the launcher's half of the contract and catches a module that only
 #      imports when the cwd happens to contain the package.
+#   6. The split is finished: daemon.py is gone and no `# transitional` star
+#      import is left behind anywhere.
 #
-# EXPECTED and ALLOWED_IMPORTS grow as modules are extracted. An empty
+# EXPECTED and ALLOWED_IMPORTS pin the final layout. An empty
 # ALLOWED_IMPORTS entry means "this module has no relative imports at all".
 set -uo pipefail
 
@@ -38,7 +40,6 @@ repo = Path(sys.argv[1])
 pkg = repo / "daemon" / "perla_companion"
 
 EXPECTED = {
-    "daemon": ["CompanionHandler", "main"],
     "config": ["PORT", "OPENCODE_AUTH", "PERLA_FILES_DIR"],
     "auth": ["SessionTokenStore", "LOCAL_TOKEN"],
     "sessions": ["SessionManager", "session_mgr"],
@@ -51,6 +52,8 @@ EXPECTED = {
     "reminders": ["get_reminders", "_append_reminder", "_cancel_reminder"],
     "turns": ["_Turn", "run_opencode_turn", "_wait_session_idle"],
     "conversation": ["process_message", "is_memory_worthy"],
+    "web": ["CompanionHandler"],
+    "main": ["main"],
 }
 ALLOWED_IMPORTS = {
     "config": [],
@@ -79,6 +82,13 @@ ALLOWED_IMPORTS = {
         "config", "turns", "uploads", "speech", "reminders", "system",
         "history", "sessions",
     ],
+    # web is the top of the graph: the handler routes into every domain module.
+    "web": [
+        "auth", "config", "conversation", "drive", "history", "reminders",
+        "speech", "system", "transfer", "turns", "uploads",
+    ],
+    # main only wires the handler to the server and loads the tokens.
+    "main": ["auth", "config", "web"],
 }
 
 failures = 0
@@ -138,12 +148,7 @@ for name, where in sorted(owners.items()):
           f"defined in: {', '.join(where)}")
 
 # 3. Relative imports stay inside the allowed edges for their module.
-# `daemon` is transitional: it is deleted in Task 18, so it is skipped here.
-# Its `from .config import *` bridge is not a layering edge, just the wiring
-# that keeps the old entrypoint working while modules are extracted.
 for module, tree in modules.items():
-    if module == "daemon":
-        continue
     allowed = set(ALLOWED_IMPORTS.get(module, []))
     for node in ast.walk(tree):
         if not isinstance(node, ast.ImportFrom) or not node.level:
@@ -184,6 +189,19 @@ proc = subprocess.run([sys.executable, "-c", "import perla_companion"],
                       cwd=repo, env=env, capture_output=True, text=True)
 check(proc.returncode == 0, "import perla_companion succeeds with PYTHONPATH=daemon",
       proc.stderr.strip())
+
+# 6. The transitional bridge is gone. daemon.py was the catch-all that
+# re-exported every extracted module through star imports; keeping it (or any
+# `# transitional` star import) would shadow the explicit imports the split
+# relies on and hide a missing name behind a wildcard.
+check(not (pkg / "daemon.py").exists(), "daemon.py is deleted")
+transitional = []
+for path in sorted(pkg.glob("*.py")):
+    for lineno, line in enumerate(path.read_text().splitlines(), start=1):
+        stripped = line.strip()
+        if stripped.startswith("from ") and " import *" in stripped and "transitional" in stripped:
+            transitional.append(f"{path.name}:{lineno}")
+check(not transitional, "no transitional star imports remain", "; ".join(transitional))
 
 print(f"\n{len(modules)} module(s) checked")
 sys.exit(1 if failures else 0)

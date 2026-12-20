@@ -1,30 +1,21 @@
-#!/usr/bin/env python3
-"""
-Perla backend daemon — the single brain for ALL surfaces (local hotkey/voice
-via perla.sh, and remote phone access via Tailscale).
+"""HTTP surface: the request handler every surface talks to.
 
-This replaces the old split between perla.sh (which used to talk to OpenCode
-directly and keep its own session file) and perla-companion.py (which only
-served the phone). Now there is exactly ONE process holding session state,
-so a Tier 1 conversation started from your phone is the same OpenCode
-session you continue from the laptop hotkey — and vice versa. Only two
-sessions exist, ever: Tier 1 and Tier 2. Not one per surface.
+perla.sh (local hotkey/voice) and the phone (remote, over Tailscale) both
+speak to CompanionHandler over HTTP. The handler parses each request and
+shapes the response; the behavior behind each route lives in the domain
+module that owns it (conversation, turns, drive, system, ...).
+`session_tokens` is the one process-wide SessionTokenStore instance shared
+by every request thread (its methods are mutex-guarded).
 
-perla.sh is now a thin local client: it captures mic audio, handles hotkey/
-dmenu integration, and speaks responses locally — but it calls THIS daemon's
-HTTP API instead of talking to OpenCode or Obsidian directly.
-
-Local calls (from perla.sh, on 127.0.0.1) are trusted by virtue of being on
-the machine and use a fixed local token. Remote calls (from the phone, over
-Tailscale) go through the gate-password -> session-token flow as before.
+Imports every domain module below it. Nothing imports web except main.
 """
 
 # pyright: reportArgumentType=false, reportCallIssue=false
 # pyright: reportOptionalMemberAccess=false, reportGeneralTypeIssues=false
 #
-# This file is UNANNOTATED by design — it has no parameter or return
+# This module is UNANNOTATED by design — it has no parameter or return
 # annotations anywhere, and the repo has no type checker configured and no CI.
-# An inferring checker therefore cannot see this file's one pervasive
+# An inferring checker therefore cannot see this code's one pervasive
 # invariant, the (value, error) convention:
 #
 #     result, error = drive_list(rel)
@@ -37,102 +28,97 @@ Tailscale) go through the gate-password -> session-token flow as before.
 # `tuple[str, None] | tuple[None, str]` from its sibling — not on `if error:`,
 # not on `if error is not None:`, and not on the `if error is None:` positive
 # branch. Annotating the helper does not help; only an explicit `assert x is
-# not None` narrows, and ~60 of those in daemon code would be noise that
-# `python -O` strips out anyway.
+# not None` narrows, and ~60 of those would be noise that `python -O` strips
+# out anyway.
 #
 # So the four rules that ONLY fire on an unannotated Optional are muted here,
-# scoped to this file, rather than papering over 61 individual sites with
-# type: ignore. The alternative — annotating the whole file and teaching the
+# scoped to this module, rather than papering over 61 individual sites with
+# type: ignore. The alternative — annotating the whole module and teaching the
 # checker the convention — is a real option and a much larger change; say the
 # word and it is worth doing properly.
 import base64
-import hashlib
 import json
 import mimetypes
 import os
 import re
 import tempfile
-import time
-import urllib.parse
-import urllib.request
 import uuid
-from datetime import datetime, timedelta
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse, parse_qs
-import threading
+from http.server import BaseHTTPRequestHandler
+from urllib.parse import parse_qs, urlparse
 
-from .config import *  # transitional
 from . import auth
-# Explicit imports of the other names that now live in auth: SESSION_TTL and
-# SessionTokenStore are plain values (safe to bind by value); read_secret is
-# re-exported for the transitional daemon module. The TOKENS are deliberately
-# NOT imported here -- they are rebindable, so every use site reads
-# auth.LOCAL_TOKEN / auth.ELEVATE_TOKEN.
-from .auth import SESSION_TTL, SessionTokenStore, read_secret
-
-# The session manager and its singleton now live in sessions.py. The object is
-# stable (its methods mutate it, nothing rebinds it), so the star import is
-# safe.
-from .sessions import *  # transitional
-
-# Upload decoding, the upload limits/extension tables and the OpenCode body
-# assembly live in uploads.py. Its underscore names are not needed here.
-from .uploads import *  # transitional
-# Speech (markdown-to-prose for TTS, the perla-tts transport and whisper STT)
-# now lives in speech.py. Its public names come across with the star import;
-# no underscore helper from it is used here any more.
-from .speech import *  # transitional
-# File transfer (send_file/list_files resolution, staging, listing) and the
-# last-staged tracker now live in transfer.py. The tracker's record helper is
-# still called from here (the send_file handler records); the pop side moved
-# with the turn reply parser into turns.py, which owns its mutable state via
-# transfer.py.
-from .transfer import *  # transitional
-from .transfer import _record_staged_file
-# Drive (the $HOME-rooted filesystem browser) now lives in drive.py. Its
-# public operations come across with the star import; the one underscore
-# helper still called from here is the add-to-chat extension check.
-from .drive import *  # transitional
-from .drive import _drive_add_to_chat_extensions
-# System actions (screen lock/screenshot, desktop-file resolution, the fixed
-# action/scoped-command tables, service helpers) now live in system.py. All of
-# it comes across with the star import; no underscore helper from it is used
-# here any more.
-from .system import *  # transitional
-# History (request logging, log parsing, memory-mismatch logging) now lives
-# in history.py. All of it comes across with the star import; no underscore
-# helper from it is used here.
-from .history import *  # transitional
-# Reminders (Reminders.md parsing, the shared file lock, repeat parsing and the
-# create/cancel mutations) now live in reminders.py. The mutation helpers are
-# underscore names still called from the HTTP handlers here.
-from .reminders import *  # transitional
-from .reminders import _append_reminder, _cancel_reminder
-# The turn engine (per-tier turn registry, worker, question/permission polling
-# with their auto-dismiss timers, interrupt and the reply parser) now lives in
-# turns.py. Public names come across with the star import; the underscore
-# helpers below are still called from the HTTP handlers.
-from .turns import *  # transitional
-from .turns import (
-    _begin_turn, _clear_turn, _get_turn, _interrupt_turn,
-    _permission_payload, _resolve_permission, _resolve_question,
-    _wait_for_turn_outcome, _wait_session_idle,
+# SESSION_TTL is a plain value (safe to bind by value). The TOKENS are
+# deliberately NOT imported here -- they are rebindable, so every use site
+# reads auth.LOCAL_TOKEN / auth.ELEVATE_TOKEN.
+from .auth import SESSION_TTL, SessionTokenStore
+from .config import (
+    ELEVATION_DURATION,
+    GATE_PASSWORD,
+    PERLA_AUDIO_DIR,
+    PERLA_AVATAR,
+    PERLA_SCREENSHOT_DIR,
+    PERLA_SENT_FILES_DIR,
+    PERLA_VOICE_DIR,
+    VOICE_FILE_RE,
 )
-# Conversation orchestration (process_message and the intent predicates
-# is_memory_worthy / is_destructive / is_screen_vision_request) now lives in
-# conversation.py. All four are public, so the star import covers every use
-# here; no underscore helper from it is needed.
-from .conversation import *  # transitional
+from .conversation import is_memory_worthy, process_message
+from .drive import (
+    _drive_add_to_chat_extensions,
+    drive_copy,
+    drive_delete,
+    drive_list,
+    drive_mkdir,
+    drive_move,
+    drive_read_for_download,
+    drive_read_for_view,
+    drive_restore,
+    drive_save_upload,
+)
+from .history import (
+    get_history_for_day,
+    list_history_days,
+    log_memory_mismatch,
+    log_request,
+)
+from .reminders import _append_reminder, _cancel_reminder, get_reminders
+from .speech import generate_tts, speak_locally, transcribe_audio
+from .system import (
+    SCOPED_COMMANDS,
+    SYSTEM_ACTIONS,
+    capture_screenshot,
+    execute_system_action,
+    restart_named_service,
+    restart_self_delayed,
+    run_scoped_command,
+    status_named_service,
+)
+from .transfer import (
+    _record_staged_file,
+    list_files_in,
+    resolve_send_file,
+    stage_file_for_sending,
+)
+from .turns import (
+    _begin_turn,
+    _clear_turn,
+    _get_turn,
+    _interrupt_turn,
+    _permission_payload,
+    _resolve_permission,
+    _resolve_question,
+    _wait_for_turn_outcome,
+    _wait_session_idle,
+)
+from .uploads import (
+    MAX_IMAGES_PER_MESSAGE,
+    decode_upload_images,
+    decode_upload_text_files,
+)
 
-# The rebindable tokens and the token store live in auth.py; use sites read
-# them as auth.LOCAL_TOKEN / auth.ELEVATE_TOKEN. This is the one process-wide
-# store instance shared by the HTTP handler.
+# The one process-wide store instance shared by the HTTP handler.
 session_tokens = SessionTokenStore()
 
 
-# ---------------------------------------------------------------------------
-# HTTP Handler
-# ---------------------------------------------------------------------------
 class CompanionHandler(BaseHTTPRequestHandler):
 
     def log_message(self, format, *args):
@@ -1717,101 +1703,3 @@ class CompanionHandler(BaseHTTPRequestHandler):
             })
         else:
             self.send_json(500, {"error": "failed to elevate"})
-
-
-# ---------------------------------------------------------------------------
-# Audio / screenshot cleanup threads
-# ---------------------------------------------------------------------------
-def cleanup_old_files(directory, max_age_seconds, check_interval=300):
-    while True:
-        time.sleep(check_interval)
-        now = time.time()
-        try:
-            for f in os.listdir(directory):
-                path = os.path.join(directory, f)
-                if os.path.isfile(path) and now - os.path.getmtime(path) > max_age_seconds:
-                    os.unlink(path)
-        except FileNotFoundError:
-            pass  # directory not created yet — nothing to clean
-        except Exception as e:
-            print(f"ERROR: cleanup failed for {directory}: {e}", flush=True)
-
-
-def daily_voice_purge():
-    """Sweep user voice messages once per day, at local midnight — the same
-    beat as the perla-promote memory timer, so chat/history voice bubbles live
-    for a day and are never referenced after the audio is gone (history then
-    falls back to the stored transcript text). Runs once on startup too, so a
-    daemon that was off over midnight still converges on the next boot."""
-    while True:
-        today_midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-        try:
-            for f in os.listdir(PERLA_VOICE_DIR):
-                if not VOICE_FILE_RE.match(f):
-                    continue
-                path = os.path.join(PERLA_VOICE_DIR, f)
-                try:
-                    if datetime.fromtimestamp(os.path.getmtime(path)) < today_midnight:
-                        os.unlink(path)
-                except OSError:
-                    pass
-        except FileNotFoundError:
-            pass
-        except Exception as e:
-            print(f"ERROR: voice purge failed: {e}", flush=True)
-        # Sleep until just after the next midnight.
-        now = datetime.now()
-        next_midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=30, microsecond=0)
-        time.sleep(max(60, (next_midnight - now).total_seconds()))
-
-
-# ---------------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------------
-def main():
-    os.makedirs(PERLA_AUDIO_DIR, exist_ok=True)
-    os.makedirs(PERLA_SCREENSHOT_DIR, exist_ok=True)
-    os.makedirs(PERLA_FILES_DIR, exist_ok=True)
-    # PERLA_SENT_FILES_DIR is deliberately NOT swept by cleanup_old_files
-    # the way screenshots/audio are — a file Perla sent should stay
-    # downloadable for as long as it appears in History (days/weeks), not
-    # vanish after 15 minutes like a screenshot.
-    os.makedirs(PERLA_SENT_FILES_DIR, exist_ok=True)
-
-    if not GATE_PASSWORD:
-        print("FATAL: PERLA_GATE_PASSWORD not set. Exiting.", flush=True)
-        return
-
-    threading.Thread(
-        target=cleanup_old_files, args=(PERLA_AUDIO_DIR, 3600), daemon=True
-    ).start()
-    # Screenshots are more sensitive than TTS audio (a live picture of the
-    # desktop) — kept for a shorter window, just long enough to view/replay
-    # in the chat before being wiped.
-    threading.Thread(
-        target=cleanup_old_files, args=(PERLA_SCREENSHOT_DIR, 900), daemon=True
-    ).start()
-    # User voice messages: kept for the day, swept at local midnight (same
-    # beat as perla-promote). Runs on boot too so late restarts converge.
-    os.makedirs(PERLA_VOICE_DIR, exist_ok=True)
-    threading.Thread(target=daily_voice_purge, daemon=True).start()
-
-    # ThreadingHTTPServer, NOT HTTPServer: /api/text blocks its thread in the
-    # whole OpenCode round-trip (call_opencode, up to 300s). If the model then
-    # calls the view_screen MCP tool mid-message, that tool's POST to
-    # /api/internal/screenshot must be served concurrently — a single-threaded
-    # server would starve it behind the very message it's helping to answer,
-    # and the MCP client would time out. SessionTokenStore/SessionManager are
-    # already mutex-guarded, and captures write unique files, so threading is
-    # safe here.
-    server = ThreadingHTTPServer((HOST, PORT), CompanionHandler)
-    print(f"Perla companion listening on {HOST}:{PORT}", flush=True)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print("Shutting down.", flush=True)
-        server.server_close()
-
-
-if __name__ == "__main__":
-    main()
