@@ -7,7 +7,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.expanduser("~/.local/lib/perla"))
 os.environ.setdefault("PERLA_TEXTIFY_PATH", os.path.join(_HERE, "perla-textify.py"))
 
-from perla_companion.daemon import main  # Task 18: perla_companion.main
+from perla_companion.main import main
 
 if __name__ == "__main__":
     main()

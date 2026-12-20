@@ -4,9 +4,11 @@ LOCAL_TOKEN and ELEVATE_TOKEN are REBINDABLE at runtime -- load_tokens()
 reassigns them on SIGHUP -- so every other module must read them through
 this module (`auth.LOCAL_TOKEN`, `auth.ELEVATE_TOKEN`) and never import them
 by value: a by-value binding would keep the pre-reload string forever.
+
+Nothing here runs at import time: main.main() calls load_tokens() before it
+serves anything, so importing the package has no side effects.
 """
 import os
-import signal
 import threading
 import time
 import uuid
@@ -15,11 +17,8 @@ from .config import ELEVATION_DURATION, SECRETS_DIR
 
 # Declared HERE, at module scope, rather than conjured by the `global`
 # statement inside load_tokens(). That statement does not create a binding -
-# it only redirects an assignment to one, so the names came into existence as a
-# side effect of load_tokens() being CALLED. It works (it is called at import,
-# below, before anything can reach them) but it is invisible to a static
-# reader, human or tool: 7 use sites looked undefined to a stricter analyzer
-# than pyright. Start as None; load_tokens() overwrites both immediately.
+# it only redirects an assignment to one. Start as None; load_tokens() fills
+# them in at startup (main.main()) and again on SIGHUP.
 LOCAL_TOKEN = None
 ELEVATE_TOKEN = None
 
@@ -45,13 +44,6 @@ def load_tokens():
     # ELEVATE_TOKEN or the phone gate password.
     LOCAL_TOKEN = read_secret("local-token") or "local-only-no-remote-exposure"
     print(f"Tokens loaded (LOCAL_TOKEN={'set' if LOCAL_TOKEN != 'local-only-no-remote-exposure' else 'fallback'})", flush=True)
-
-
-# Import-time for now, on purpose: the daemon has always loaded its tokens and
-# registered the SIGHUP reloader at startup, and this task is a pure move.
-# Task 18 may relocate these into main().
-load_tokens()
-signal.signal(signal.SIGHUP, lambda *_: load_tokens())
 
 
 # ---------------------------------------------------------------------------
