@@ -16,9 +16,11 @@
 #      outside auth.py they may only be read as auth.LOCAL_TOKEN /
 #      auth.ELEVATE_TOKEN -- never bare, never imported by value, and
 #      `from .auth import *` is banned outright.
-#   5. `import perla_companion` must succeed with PYTHONPATH=daemon, which is
-#      the launcher's half of the contract and catches a module that only
-#      imports when the cwd happens to contain the package.
+#   5. The package entrypoint (`from perla_companion.main import main`) must
+#      import with PYTHONPATH=daemon, which is the launcher's half of the
+#      contract and catches a module that only imports when the cwd happens to
+#      contain the package -- or a broken submodule/name that importing the
+#      empty package would never touch.
 #   6. The split is finished: daemon.py is gone and no `# transitional` star
 #      import is left behind anywhere.
 #
@@ -182,12 +184,15 @@ check(not token_violations,
       "LOCAL_TOKEN/ELEVATE_TOKEN are auth-qualified outside auth.py",
       "; ".join(token_violations))
 
-# 5. The package imports with PYTHONPATH=daemon (bytecode off so the check does
-# not leave __pycache__ in the working tree).
+# 5. The package entrypoint imports with PYTHONPATH=daemon (bytecode off so the
+# check does not leave __pycache__ in the working tree). Importing
+# perla_companion.main pulls in web and every domain module, so a broken
+# submodule import -- or a missing name in a `from .x import y` -- fails here;
+# importing the empty package alone would not.
 env = dict(os.environ, PYTHONPATH="daemon", PYTHONDONTWRITEBYTECODE="1")
-proc = subprocess.run([sys.executable, "-c", "import perla_companion"],
+proc = subprocess.run([sys.executable, "-c", "from perla_companion.main import main"],
                       cwd=repo, env=env, capture_output=True, text=True)
-check(proc.returncode == 0, "import perla_companion succeeds with PYTHONPATH=daemon",
+check(proc.returncode == 0, "from perla_companion.main import main succeeds with PYTHONPATH=daemon",
       proc.stderr.strip())
 
 # 6. The transitional bridge is gone. daemon.py was the catch-all that

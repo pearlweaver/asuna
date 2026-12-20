@@ -12,7 +12,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-# tests/ -> repo root. Both Nix files live at the root of perla-app.
+# tests/ -> repo root. Both Nix files live under nix/.
 REPO="$HERE/.."
 T1="$REPO/nix/perla.nix"
 T2="$REPO/nix/opencode-t2-config.nix"
