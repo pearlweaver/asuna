@@ -48,6 +48,7 @@ EXPECTED = {
     "drive": ["drive_list", "drive_save_upload", "_drive_resolve"],
     "system": ["execute_system_action", "resolve_app_target", "capture_screenshot"],
     "history": ["log_request", "get_history_for_day", "log_memory_mismatch"],
+    "reminders": ["get_reminders", "_append_reminder", "_cancel_reminder"],
 }
 ALLOWED_IMPORTS = {
     "config": [],
@@ -63,6 +64,7 @@ ALLOWED_IMPORTS = {
     "drive": ["config", "uploads"],
     "system": ["config"],
     "history": ["config"],
+    "reminders": ["config"],
 }
 
 failures = 0
