@@ -25,11 +25,9 @@ from .sessions import _persona_marker, read_persona
 # perla-textify — the standalone document-conversion module (PDF/PPTX page
 # rasterization, DOCX/XLSX/etc text extraction). Deployed as a SIBLING file
 # next to the launcher (~/.local/bin/perla-textify.py), not as a normal
-# installed package — the daemon itself is deployed as an extensionless
-# file (~/.local/bin/perla-companion) with no package structure around it,
-# so `import perla_textify` wouldn't find it via sys.path, and the on-disk
-# filename has a hyphen anyway (not a legal Python identifier to import
-# directly).
+# installed package: it is a hyphenated sibling that is not on sys.path, so
+# `import perla_textify` wouldn't find it, and the on-disk filename has a
+# hyphen anyway (not a legal Python identifier to import directly).
 #
 # The launcher (perla-companion.py) exports PERLA_TEXTIFY_PATH pointing at
 # its own directory's perla-textify.py, so that env var is the primary
