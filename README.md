@@ -15,11 +15,11 @@ This repo is Perla's home. The machine that runs it is configured by
 | `perla-config.nix` | The settings. They reach the daemon purely as `PERLA_*` environment variables. |
 | `perla-companion.py` | The daemon: OpenCode sessions, STT, TTS, the Drive, vault logging, reminders. |
 | `ui/perla-companion.html/css/js` | The web companion UI sources (assembled into one file at build time). |
-| `perla.sh` | The local hotkey/voice client. |
+| `client/perla.sh` | The local hotkey/voice client. |
 | `prompts/perla-agent.md`, `prompts/persona.md`, `prompts/tier1-instructions.md` | Prompts (see [The prompts are not dev docs](#the-prompts-are-not-dev-docs)). |
-| `perla-textify.py` | Document converter loaded by the daemon as a sibling file. |
-| `perla-*-mcp.py` | The four local MCP servers (view-screen, file, reminders, system-action). |
-| `perla-reminder-check.py` | The reminder delivery job. |
+| `tools/perla-textify.py` | Document converter loaded by the daemon as a sibling file. |
+| `mcp/perla-*-mcp.py` | The four local MCP servers (view-screen, file, reminders, system-action). |
+| `tools/perla-reminder-check.py` | The reminder delivery job. |
 | `opencode-t2-config.nix` | Tier 2's OpenCode config. |
 | `ui/profile.jpg` | Avatar shown in the companion UI. |
 | `tests/` | The test suite (see [Tests](#tests)). |
@@ -222,10 +222,10 @@ bridge, pinned to `obsidian-mcp-server@3.2.9` — do not revert it to bare
 | Server | Source | Tools |
 |---|---|---|
 | obsidian | external, `npx` | vault read/write (gives the model its memory) |
-| view-screen | `perla-view-screen-mcp.py` | `view_screen` |
-| file | `perla-file-mcp.py` | `send_file`, `list_files` |
-| reminders | `perla-reminders-mcp.py` | `create_reminder`, `list_reminders`, `cancel_reminder` |
-| system-action | `perla-system-action-mcp.py` | `system_action` |
+| view-screen | `mcp/perla-view-screen-mcp.py` | `view_screen` |
+| file | `mcp/perla-file-mcp.py` | `send_file`, `list_files` |
+| reminders | `mcp/perla-reminders-mcp.py` | `create_reminder`, `list_reminders`, `cancel_reminder` |
+| system-action | `mcp/perla-system-action-mcp.py` | `system_action` |
 
 They all reach the daemon's `/api/internal/*` routes with `PERLA_COMPANION_PORT`
 (default `8443`). Only `/api/internal/restart` is exempt from auth — deliberate

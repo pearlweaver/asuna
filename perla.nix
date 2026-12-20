@@ -215,7 +215,7 @@ in {
   # === Wrapper script ===
   home.file.".local/bin/perla" = {
     force = true;
-    source = ./perla.sh;
+    source = ./client/perla.sh;
     executable = true;
   };
 
@@ -579,7 +579,7 @@ in {
   # this script only exposes it as a tool the model can call. ===
   home.file.".local/bin/perla-view-screen-mcp-impl.py" = {
     force = true;
-    source = ./perla-view-screen-mcp.py;
+    source = ./mcp/perla-view-screen-mcp.py;
   };
 
   home.file.".local/bin/perla-view-screen-mcp" = {
@@ -616,7 +616,7 @@ in {
   # same thin shape as view-screen. ===
   home.file.".local/bin/perla-file-mcp-impl.py" = {
     force = true;
-    source = ./perla-file-mcp.py;
+    source = ./mcp/perla-file-mcp.py;
   };
 
   home.file.".local/bin/perla-file-mcp" = {
@@ -651,7 +651,7 @@ in {
   # the tool calls, same thin shape as the view-screen MCP server. ===
   home.file.".local/bin/perla-reminders-mcp-impl.py" = {
     force = true;
-    source = ./perla-reminders-mcp.py;
+    source = ./mcp/perla-reminders-mcp.py;
   };
 
   home.file.".local/bin/perla-reminders-mcp" = {
@@ -685,7 +685,7 @@ in {
   # thin shape as the reminders / view-screen MCP servers. ===
   home.file.".local/bin/perla-system-action-mcp-impl.py" = {
     force = true;
-    source = ./perla-system-action-mcp.py;
+    source = ./mcp/perla-system-action-mcp.py;
   };
 
   home.file.".local/bin/perla-system-action-mcp" = {
@@ -811,7 +811,7 @@ in {
   # (plain text/code, images) keeps working.
   home.file.".local/bin/perla-textify.py" = {
     force = true;
-    source = ./perla-textify.py;
+    source = ./tools/perla-textify.py;
   };
 
   # The ASSEMBLED page lands here, not the marker-bearing source: the path is
@@ -1051,7 +1051,7 @@ in {
   # warning and the desktop notification still fires).
   home.file.".local/bin/perla-reminder-check" = {
     force = true;
-    source = ./perla-reminder-check.py;
+    source = ./tools/perla-reminder-check.py;
     executable = true;
   };
 

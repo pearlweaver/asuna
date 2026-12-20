@@ -50,7 +50,7 @@ for nix_file in nix_files:
 check(audited > 0, "found at least one `source = ./...;` to audit",
       "the regex matched nothing, so the source audit checked nothing")
 
-for expected in ("ui", "prompts"):
+for expected in ("ui", "prompts", "mcp", "tools", "client"):
     check((repo / expected).is_dir(), f"source directory {expected}/ exists")
 
 check((repo / "flake.nix").is_file(), "flake.nix exists at the repo root")
