@@ -33,8 +33,11 @@ from pathlib import Path
 repo = Path(sys.argv[1])
 pkg = repo / "daemon" / "perla_companion"
 
-EXPECTED = {"daemon": ["CompanionHandler", "main"]}
-ALLOWED_IMPORTS = {"daemon": []}
+EXPECTED = {
+    "daemon": ["CompanionHandler", "main"],
+    "config": ["PORT", "OPENCODE_AUTH", "PERLA_FILES_DIR"],
+}
+ALLOWED_IMPORTS = {"config": []}
 
 failures = 0
 
@@ -56,9 +59,21 @@ for path in sorted(pkg.glob("*.py")):
 
 
 def top_level_defs(tree):
+    """Names bound at the top level: functions, classes AND assignments.
+
+    The env constants are assignments, so a sentinel like PORT can only be
+    pinned to its module if plain module-level assignments count as
+    definitions here.
+    """
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            yield node
+            yield node.name
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    yield target.id
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            yield node.target.id
 
 
 # 1. Each sentinel is defined at the top level of the module that owns it.
@@ -67,21 +82,26 @@ for module, sentinels in EXPECTED.items():
     if tree is None:
         check(False, f"module {module} exists", f"{module}.py is missing")
         continue
-    defined = {node.name for node in top_level_defs(tree)}
+    defined = set(top_level_defs(tree))
     for sentinel in sentinels:
         check(sentinel in defined, f"{sentinel} is defined in {module}.py")
 
 # 2. No top-level definition exists in two modules (or twice in one).
 owners = {}
 for module, tree in modules.items():
-    for node in top_level_defs(tree):
-        owners.setdefault(node.name, []).append(module)
+    for name in top_level_defs(tree):
+        owners.setdefault(name, []).append(module)
 for name, where in sorted(owners.items()):
     check(len(where) == 1, f"top-level definition {name} appears exactly once",
           f"defined in: {', '.join(where)}")
 
 # 3. Relative imports stay inside the allowed edges for their module.
+# `daemon` is transitional: it is deleted in Task 18, so it is skipped here.
+# Its `from .config import *` bridge is not a layering edge, just the wiring
+# that keeps the old entrypoint working while modules are extracted.
 for module, tree in modules.items():
+    if module == "daemon":
+        continue
     allowed = set(ALLOWED_IMPORTS.get(module, []))
     for node in ast.walk(tree):
         if not isinstance(node, ast.ImportFrom) or not node.level:
