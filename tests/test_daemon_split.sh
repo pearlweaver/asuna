@@ -41,8 +41,9 @@ EXPECTED = {
     "daemon": ["CompanionHandler", "main"],
     "config": ["PORT", "OPENCODE_AUTH", "PERLA_FILES_DIR"],
     "auth": ["SessionTokenStore", "LOCAL_TOKEN"],
+    "sessions": ["SessionManager", "session_mgr"],
 }
-ALLOWED_IMPORTS = {"config": [], "auth": ["config"]}
+ALLOWED_IMPORTS = {"config": [], "auth": ["config"], "sessions": ["config", "auth"]}
 
 failures = 0
 
