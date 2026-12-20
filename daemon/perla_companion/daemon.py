@@ -56,7 +56,6 @@ import os
 import random
 import re
 import shlex
-import signal
 import subprocess
 import tempfile
 import time
@@ -70,6 +69,13 @@ from urllib.parse import urlparse, parse_qs, quote, unquote
 import threading
 
 from .config import *  # transitional
+from . import auth
+# Explicit imports of the other names that now live in auth: SESSION_TTL and
+# SessionTokenStore are plain values (safe to bind by value); read_secret is
+# re-exported for the transitional daemon module. The TOKENS are deliberately
+# NOT imported here -- they are rebindable, so every use site reads
+# auth.LOCAL_TOKEN / auth.ELEVATE_TOKEN.
+from .auth import SESSION_TTL, SessionTokenStore, read_secret
 
 # ---------------------------------------------------------------------------
 # perla-textify — the standalone document-conversion module (PDF/PPTX page
@@ -109,104 +115,9 @@ except Exception as e:
 _TTS_COLD_SLEEPS = (0.5, 1.0, 1.5, 2.0)
 # Timestamp of the last "TTS service unreachable" warning, for rate limiting.
 _TTS_WARN_LAST = 0.0
-# Declared HERE, at module scope, rather than conjured by the `global`
-# statement inside _load_tokens(). That statement does not create a binding -
-# it only redirects an assignment to one, so the names came into existence as a
-# side effect of _load_tokens() being CALLED. It works (it is called at import,
-# below, before anything can reach them) but it is invisible to a static
-# reader, human or tool: 7 use sites looked undefined to a stricter analyzer
-# than pyright. Start as None; _load_tokens() overwrites both immediately.
-LOCAL_TOKEN = None
-ELEVATE_TOKEN = None
-
-
-def read_secret(name):
-    """Read a sops-decrypted secret file."""
-    path = os.path.join(SECRETS_DIR, name)
-    try:
-        with open(path, "r") as f:
-            return f.read().strip()
-    except FileNotFoundError:
-        print(f"WARNING: secret not found at {path}", flush=True)
-        return None
-
-
-def _load_tokens():
-    """Read (or re-read) secret tokens from disk. Called at startup and on SIGHUP."""
-    global LOCAL_TOKEN, ELEVATE_TOKEN
-    ELEVATE_TOKEN = read_secret("elevate-token")
-    # Fixed local token so perla.sh (running as the same user, on 127.0.0.1)
-    # doesn't have to go through the gate-password flow meant for remote/phone
-    # access. This never leaves the machine and is not the same secret as
-    # ELEVATE_TOKEN or the phone gate password.
-    LOCAL_TOKEN = read_secret("local-token") or "local-only-no-remote-exposure"
-    print(f"Tokens loaded (LOCAL_TOKEN={'set' if LOCAL_TOKEN != 'local-only-no-remote-exposure' else 'fallback'})", flush=True)
-
-
-_load_tokens()
-signal.signal(signal.SIGHUP, lambda *_: _load_tokens())
-
-
-# ---------------------------------------------------------------------------
-# Session token store (server-issued short-lived tokens, for REMOTE callers)
-# ---------------------------------------------------------------------------
-SESSION_TTL = int(os.environ.get("PERLA_SESSION_TTL", "86400"))  # 24 hours
-
-
-class SessionTokenStore:
-    """Manages short-lived session tokens issued after gate authentication."""
-
-    def __init__(self):
-        self._tokens = {}
-        self._elevated = set()
-        self._elevation_expiry = {}
-        self._lock = threading.Lock()
-
-    def create(self):
-        token = uuid.uuid4().hex
-        with self._lock:
-            self._tokens[token] = time.time() + SESSION_TTL
-        return token
-
-    def validate(self, token):
-        if token == LOCAL_TOKEN:
-            return True
-        with self._lock:
-            expiry = self._tokens.get(token)
-            if expiry is None:
-                return False
-            if time.time() > expiry:
-                del self._tokens[token]
-                self._elevated.discard(token)
-                self._elevation_expiry.pop(token, None)
-                return False
-            return True
-
-    def elevate(self, token):
-        with self._lock:
-            if token not in self._tokens:
-                return False
-            self._elevated.add(token)
-            self._elevation_expiry[token] = time.time() + ELEVATION_DURATION
-            return True
-
-    def is_elevated(self, token):
-        with self._lock:
-            if token not in self._elevated:
-                return False
-            expiry = self._elevation_expiry.get(token, 0)
-            if time.time() > expiry:
-                self._elevated.discard(token)
-                self._elevation_expiry.pop(token, None)
-                return False
-            return True
-
-    def elevation_remaining(self, token):
-        with self._lock:
-            expiry = self._elevation_expiry.get(token, 0)
-            return max(0, int(expiry - time.time()))
-
-
+# The rebindable tokens and the token store live in auth.py; use sites read
+# them as auth.LOCAL_TOKEN / auth.ELEVATE_TOKEN. This is the one process-wide
+# store instance shared by the HTTP handler.
 session_tokens = SessionTokenStore()
 
 
@@ -4353,12 +4264,12 @@ class CompanionHandler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def check_auth(self):
-        auth = self.headers.get("Authorization", "")
-        if auth.startswith("Bearer "):
-            token = auth[7:]
+        auth_header = self.headers.get("Authorization", "")
+        if auth_header.startswith("Bearer "):
+            token = auth_header[7:]
             if session_tokens.validate(token):
                 return True
-            if ELEVATE_TOKEN and token == ELEVATE_TOKEN:
+            if auth.ELEVATE_TOKEN and token == auth.ELEVATE_TOKEN:
                 return True
         self.send_json(401, {"error": "unauthorized"})
         return False
@@ -4366,8 +4277,8 @@ class CompanionHandler(BaseHTTPRequestHandler):
     def get_source(self):
         """Local (perla.sh, using LOCAL_TOKEN) vs remote (phone, gated
         session token) — used only for logging/labelling, not permissions."""
-        auth = self.headers.get("Authorization", "")
-        if auth.startswith("Bearer ") and auth[7:] == LOCAL_TOKEN:
+        auth_header = self.headers.get("Authorization", "")
+        if auth_header.startswith("Bearer ") and auth_header[7:] == auth.LOCAL_TOKEN:
             return "local"
         return "remote"
 
@@ -4385,12 +4296,12 @@ class CompanionHandler(BaseHTTPRequestHandler):
         string the caller should surface instead of silently reassigning
         the tier.
         """
-        auth = self.headers.get("Authorization", "")
-        if auth.startswith("Bearer ") and auth[7:] == LOCAL_TOKEN and requested_tier in (1, 2):
+        auth_header = self.headers.get("Authorization", "")
+        if auth_header.startswith("Bearer ") and auth_header[7:] == auth.LOCAL_TOKEN and requested_tier in (1, 2):
             return requested_tier, None
 
-        if auth.startswith("Bearer "):
-            token = auth[7:]
+        if auth_header.startswith("Bearer "):
+            token = auth_header[7:]
             elevated = session_tokens.validate(token) and session_tokens.is_elevated(token)
             if requested_tier == 1:
                 return 1, None
@@ -5878,7 +5789,7 @@ class CompanionHandler(BaseHTTPRequestHandler):
         return self._parse_multipart_field(raw, boundary, "audio")
 
     def handle_elevate(self):
-        if not ELEVATE_TOKEN:
+        if not auth.ELEVATE_TOKEN:
             self.send_json(403, {"error": "elevation not configured"})
             return
 
@@ -5889,16 +5800,16 @@ class CompanionHandler(BaseHTTPRequestHandler):
             return
 
         token = body.get("token", "")
-        if token != ELEVATE_TOKEN:
+        if token != auth.ELEVATE_TOKEN:
             self.send_json(403, {"error": "invalid elevation token"})
             return
 
-        auth = self.headers.get("Authorization", "")
-        if not auth.startswith("Bearer "):
+        auth_header = self.headers.get("Authorization", "")
+        if not auth_header.startswith("Bearer "):
             self.send_json(401, {"error": "no session token"})
             return
 
-        session_token = auth[7:]
+        session_token = auth_header[7:]
         if not session_tokens.validate(session_token):
             self.send_json(401, {"error": "invalid session token"})
             return
