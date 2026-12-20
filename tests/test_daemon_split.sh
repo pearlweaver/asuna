@@ -42,8 +42,15 @@ EXPECTED = {
     "config": ["PORT", "OPENCODE_AUTH", "PERLA_FILES_DIR"],
     "auth": ["SessionTokenStore", "LOCAL_TOKEN"],
     "sessions": ["SessionManager", "session_mgr"],
+    "uploads": ["build_opencode_body", "attachment_manifest_line", "decode_upload_images"],
 }
-ALLOWED_IMPORTS = {"config": [], "auth": ["config"], "sessions": ["config", "auth"]}
+ALLOWED_IMPORTS = {
+    "config": [],
+    "auth": ["config"],
+    "sessions": ["config", "auth"],
+    # R7: read_persona/_persona_marker stayed in sessions; uploads imports them.
+    "uploads": ["config", "sessions"],
+}
 
 failures = 0
 
