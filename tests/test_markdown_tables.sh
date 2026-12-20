@@ -12,8 +12,9 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 JS="$HERE/../ui/perla-companion.js"
-PY="$HERE/../perla-companion.py"
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
+PY="$WORK/daemon.py"
+"$HERE/daemon_source.sh" > "$PY"
 
 pass=0; fail=0
 ok()  { echo "  PASS  $1"; pass=$((pass + 1)); }

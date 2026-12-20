@@ -13,9 +13,10 @@
 # a file during the turn, WITHOUT depending on OpenCode's response shape.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SRC="$HERE/../perla-companion.py"
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 rm -rf "$WORK"; mkdir -p "$WORK"
+SRC="$WORK/daemon.py"
+"$HERE/daemon_source.sh" > "$SRC"
 
 pass=0; fail=0
 ok()  { echo "  PASS  $1"; pass=$((pass+1)); }

@@ -25,10 +25,12 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-PY="$HERE/../perla-companion.py"
 NIX="$HERE/../nix/perla.nix"
 CFG="$HERE/../nix/perla-config.nix"
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
+# The daemon is a package now; the tests read it as one concatenated stream.
+PY="$WORK/daemon.py"
+"$HERE/daemon_source.sh" > "$PY"
 
 pass=0; fail=0
 ok()  { echo "  PASS  $1"; pass=$((pass + 1)); }
