@@ -45,6 +45,7 @@ EXPECTED = {
     "uploads": ["build_opencode_body", "attachment_manifest_line", "decode_upload_images"],
     "speech": ["speech_text", "generate_tts", "speak_locally"],
     "transfer": ["resolve_send_file", "stage_file_for_sending"],
+    "drive": ["drive_list", "drive_save_upload", "_drive_resolve"],
 }
 ALLOWED_IMPORTS = {
     "config": [],
@@ -54,6 +55,10 @@ ALLOWED_IMPORTS = {
     "uploads": ["config", "sessions"],
     "speech": ["config"],
     "transfer": ["config"],
+    # R4: the plan listed only config, but drive's add-to-chat extension check
+    # reads the upload extension tables, and uploads is extracted before drive
+    # in the dependency order, so drive -> uploads is a downward edge.
+    "drive": ["config", "uploads"],
 }
 
 failures = 0
