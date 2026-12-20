@@ -41,9 +41,9 @@ let
   # git add them by name.
   companionHtml = builtins.replaceStrings
     [ "/* @@PERLA_CSS@@ */" "// @@PERLA_JS@@" ]
-    [ (builtins.readFile ./perla-companion.css)
-      (builtins.readFile ./perla-companion.js) ]
-    (builtins.readFile ./perla-companion.html);
+    [ (builtins.readFile ./ui/perla-companion.css)
+      (builtins.readFile ./ui/perla-companion.js) ]
+    (builtins.readFile ./ui/perla-companion.html);
 
   # === Warm TTS environment ===
   #
@@ -222,7 +222,7 @@ in {
   # === Persona prompt ===
   home.file.".config/perla/persona.md" = {
     force = true;
-    source = ./persona.md;
+    source = ./prompts/persona.md;
   };
 
   # === AGENTS.md for OpenCode Tier 1 ===
@@ -234,7 +234,7 @@ in {
   # part that is fixed - it stays exactly as it was.
   home.file.".config/perla/AGENTS.md" = {
     force = true;
-    source = ./tier1-instructions.md;
+    source = ./prompts/tier1-instructions.md;
   };
 
   # === Tier 2's Full Mode file-handling rules ===
@@ -277,7 +277,7 @@ in {
   # === OpenCode agent definition (provides Perla identity at position 5 — overrides default prompt) ===
   xdg.configFile."opencode/agent/perla.md" = {
     force = true;
-    source = ./perla-agent.md;
+    source = ./prompts/perla-agent.md;
   };
 
 # === OpenCode Tier 1 config (no superpowers — Obsidian MCP only) ===
@@ -367,7 +367,7 @@ in {
         perla = {
           description = "${cfg.assistant_name} — personal AI assistant";
           mode = "primary";
-          prompt = builtins.readFile ./perla-agent.md;
+          prompt = builtins.readFile ./prompts/perla-agent.md;
           permission = {
             # "ask", not "deny" — see the free-tier note above. This block is
             # active now that default_agent selects this agent, so a deny
@@ -825,7 +825,7 @@ in {
   # header, and favicon) ===
   home.file.".config/perla/profile.jpg" = {
     force = true;
-    source = ./profile.jpg;
+    source = ./ui/profile.jpg;
   };
 
   # === T1 OpenCode server (restricted — Obsidian MCP only, no shell) ===

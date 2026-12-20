@@ -14,8 +14,8 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-CSS="$HERE/../perla-companion.css"
-JS="$HERE/../perla-companion.js"
+CSS="$HERE/../ui/perla-companion.css"
+JS="$HERE/../ui/perla-companion.js"
 # The fonts this stylesheet names are installed by the machine config, which
 # lives outside this repo now. NIXOS_CONFIG overrides the default checkout so
 # the suite still works if nixos-config is ever somewhere else.

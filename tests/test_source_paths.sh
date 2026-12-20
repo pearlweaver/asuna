@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Audits the Nix source tree: every `source = ./...;` in a Nix file must
+# resolve to a file that exists, and the source directories the deployment
+# reads from must be present.
+#
+# Paths are resolved relative to EACH NIX FILE's own directory on purpose:
+# perla.nix moves into nix/ in a later task, and a repo-root-relative check
+# would silently keep passing there for the wrong reason.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$HERE/.." && pwd)"
+
+exec python3 - "$REPO" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+repo = Path(sys.argv[1])
+failures = 0
+
+
+def check(good, name, detail=""):
+    global failures
+    if good:
+        print(f"PASS {name}")
+    else:
+        failures += 1
+        print(f"FAIL {name}" + (f" {detail}" if detail else ""))
+
+
+# Root-level Nix files plus everything under nix/ (perla.nix moves there).
+nix_files = sorted(repo.glob("*.nix"))
+nix_dir = repo / "nix"
+if nix_dir.is_dir():
+    nix_files += sorted(nix_dir.rglob("*.nix"))
+
+source_re = re.compile(r"source\s*=\s*\./([^;\s]+)\s*;")
+audited = 0
+for nix_file in nix_files:
+    text = nix_file.read_text()
+    for match in source_re.finditer(text):
+        audited += 1
+        rel = match.group(1)
+        target = nix_file.parent / rel
+        check(target.exists(), f"{nix_file.relative_to(repo)}: source = ./{rel}",
+              f"-> {target} does not exist")
+
+# A regex that matched nothing would make the audit above vacuously green.
+check(audited > 0, "found at least one `source = ./...;` to audit",
+      "the regex matched nothing, so the source audit checked nothing")
+
+for expected in ("ui", "prompts"):
+    check((repo / expected).is_dir(), f"source directory {expected}/ exists")
+
+check((repo / "flake.nix").is_file(), "flake.nix exists at the repo root")
+
+print(f"\n{audited} source path(s) audited")
+sys.exit(1 if failures else 0)
+PY

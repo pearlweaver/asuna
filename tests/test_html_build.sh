@@ -24,9 +24,9 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$HERE/.."
-HTML="$SRC/perla-companion.html"
-CSS="$SRC/perla-companion.css"
-JS="$SRC/perla-companion.js"
+HTML="$SRC/ui/perla-companion.html"
+CSS="$SRC/ui/perla-companion.css"
+JS="$SRC/ui/perla-companion.js"
 DEPLOYED="$HOME/.config/perla/perla-companion.html"
 
 pass=0

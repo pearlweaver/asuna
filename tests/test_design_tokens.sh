@@ -20,9 +20,9 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-JS="$HERE/../perla-companion.js"
-CSS="$HERE/../perla-companion.css"
-JS="$HERE/../perla-companion.js"
+JS="$HERE/../ui/perla-companion.js"
+CSS="$HERE/../ui/perla-companion.css"
+JS="$HERE/../ui/perla-companion.js"
 
 pass=0; fail=0
 ok()  { echo "  PASS  $1"; pass=$((pass + 1)); }
@@ -956,7 +956,7 @@ fi
 # The in-flight state must not invent a percentage: the body is one JSON fetch
 # with the file inlined as a data URL, so no progress event exists. A fabricated
 # number would be worse than none.
-if grep -q "Uploading…" perla-companion.js 2>/dev/null || grep -q "Uploading…" "$JS" 2>/dev/null; then
+if grep -q "Uploading…" "$JS" 2>/dev/null; then
   ok "the upload state is an indeterminate 'Uploading…'"
 else
   bad "the upload state is an indeterminate 'Uploading…'" "not found in the JS"
