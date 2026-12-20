@@ -14,14 +14,14 @@ This repo is Perla's home. The machine that runs it is configured by
 | `perla.nix` | The home-manager deployment module: installed files, env vars, the MCP servers, the systemd units, the sops secret declarations. |
 | `perla-config.nix` | The settings. They reach the daemon purely as `PERLA_*` environment variables. |
 | `perla-companion.py` | The daemon: OpenCode sessions, STT, TTS, the Drive, vault logging, reminders. |
-| `perla-companion.html/css/js` | The web companion UI sources (assembled into one file at build time). |
+| `ui/perla-companion.html/css/js` | The web companion UI sources (assembled into one file at build time). |
 | `perla.sh` | The local hotkey/voice client. |
-| `perla-agent.md`, `persona.md`, `tier1-instructions.md` | Prompts (see [The prompts are not dev docs](#the-prompts-are-not-dev-docs)). |
+| `prompts/perla-agent.md`, `prompts/persona.md`, `prompts/tier1-instructions.md` | Prompts (see [The prompts are not dev docs](#the-prompts-are-not-dev-docs)). |
 | `perla-textify.py` | Document converter loaded by the daemon as a sibling file. |
 | `perla-*-mcp.py` | The four local MCP servers (view-screen, file, reminders, system-action). |
 | `perla-reminder-check.py` | The reminder delivery job. |
 | `opencode-t2-config.nix` | Tier 2's OpenCode config. |
-| `profile.jpg` | Avatar shown in the companion UI. |
+| `ui/profile.jpg` | Avatar shown in the companion UI. |
 | `tests/` | The test suite (see [Tests](#tests)). |
 | `flake.nix` | Exposes `homeManagerModules.default` so the module can be consumed as an input. |
 
@@ -161,24 +161,25 @@ commands; Tier 1's own prompt explicitly refuses those and points at it.
 
 ### The persona is a prompt, not a message
 
-`persona.md` (18 KB) and `tier1-instructions.md` (12 KB, deployed as
-`~/.config/perla/AGENTS.md`) are listed by **path** in Tier 1's
+`prompts/persona.md` (18 KB) and `prompts/tier1-instructions.md` (12 KB,
+deployed as `~/.config/perla/AGENTS.md`) are listed by **path** in Tier 1's
 `instructions` array. OpenCode resolves each entry as a file path, glob, or
 URL and silently skips ones that match nothing, so inline text never loads.
-Tier 2 lists `persona.md` and `tier2-instructions.md` the same way. It is a
-system prompt rather than a first message on purpose: a persona sent as a
-message can fade as the conversation grows. Editing `persona.md` changes the
-daemon's persona hash, which is how a long-lived session self-corrects.
+Tier 2 lists `prompts/persona.md` and `tier2-instructions.md` the same way. It
+is a system prompt rather than a first message on purpose: a persona sent as
+a message can fade as the conversation grows. Editing `prompts/persona.md`
+changes the daemon's persona hash, which is how a long-lived session
+self-corrects.
 
 ## The prompts are not dev docs
 
-`tier1-instructions.md` is **Perla's own runtime system prompt** — the Tier 1
+`prompts/tier1-instructions.md` is **Perla's own runtime system prompt** — the Tier 1
 operational instructions, deployed to `~/.config/perla/AGENTS.md` (the source
 is renamed here so that a root-level `AGENTS.md` in this repo is not mistaken
 for developer instructions; the deployed path is unchanged). It tells the
 model what Perla may and may not do. Editing it changes what the assistant is
-told, not what the code does. The same applies to `persona.md` (identity/voice)
-and `perla-agent.md` (the OpenCode agent definition).
+told, not what the code does. The same applies to `prompts/persona.md`
+(identity/voice) and `prompts/perla-agent.md` (the OpenCode agent definition).
 
 If you were sent to fix Perla's behaviour, check whether the bug is in the
 prompt or in the code before editing either.
@@ -299,8 +300,8 @@ parked turns: the model asked something, the client answered, the turn continues
 
 ## The single-file UI build (read this before touching HTML/CSS/JS)
 
-There is no bundler. `perla.nix` assembles `perla-companion.html` +
-`perla-companion.css` + `perla-companion.js` into a **single**
+There is no bundler. `perla.nix` assembles `ui/perla-companion.html` +
+`ui/perla-companion.css` + `ui/perla-companion.js` into a **single**
 `~/.config/perla/perla-companion.html` at build time, using
 `builtins.replaceStrings` on the markers `/* @@PERLA_CSS@@ */` and
 `// @@PERLA_JS@@`.

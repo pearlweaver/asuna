@@ -41,7 +41,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-JS="$HERE/../perla-companion.js"
+JS="$HERE/../ui/perla-companion.js"
 
 # harness file : harness name : expected assertion count
 #

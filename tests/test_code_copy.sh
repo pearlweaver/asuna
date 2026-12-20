@@ -23,8 +23,8 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-CSS="$HERE/../perla-companion.css"
-JS="$HERE/../perla-companion.js"
+CSS="$HERE/../ui/perla-companion.css"
+JS="$HERE/../ui/perla-companion.js"
 
 pass=0; fail=0
 ok()  { echo "  PASS  $1"; pass=$((pass + 1)); }

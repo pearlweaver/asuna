@@ -18,7 +18,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$HERE/.."
 NIX="$REPO/perla.nix"
 T2="$REPO/opencode-t2-config.nix"
-AGENT="$REPO/perla-agent.md"
+AGENT="$REPO/prompts/perla-agent.md"
 
 pass=0; fail=0
 ok()  { echo "  PASS  $1"; pass=$((pass + 1)); }

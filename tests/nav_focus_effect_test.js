@@ -43,8 +43,8 @@ const path = require("path");
 const HERE = __dirname;
 const SRC = path.join(HERE, "..");
 
-const htmlSrc = fs.readFileSync(path.join(SRC, "perla-companion.html"), "utf8");
-const jsSrc = fs.readFileSync(path.join(SRC, "perla-companion.js"), "utf8");
+const htmlSrc = fs.readFileSync(path.join(SRC, "ui", "perla-companion.html"), "utf8");
+const jsSrc = fs.readFileSync(path.join(SRC, "ui", "perla-companion.js"), "utf8");
 
 // The parser and its browser-faithful focus() live in the sibling, so there is
 // one definition of both. Required here rather than copied: two parsers would be

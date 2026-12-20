@@ -11,7 +11,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-JS="$HERE/../perla-companion.js"
+JS="$HERE/../ui/perla-companion.js"
 PY="$HERE/../perla-companion.py"
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 

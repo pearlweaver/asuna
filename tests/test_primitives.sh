@@ -20,9 +20,9 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-CSS="$HERE/../perla-companion.css"
-JS="$HERE/../perla-companion.js"
-HTML="$HERE/../perla-companion.html"
+CSS="$HERE/../ui/perla-companion.css"
+JS="$HERE/../ui/perla-companion.js"
+HTML="$HERE/../ui/perla-companion.html"
 
 pass=0; fail=0
 ok()  { echo "  PASS  $1"; pass=$((pass + 1)); }
@@ -1919,7 +1919,7 @@ echo "=== 14. no border-COLOUR is left pointing at nothing ==="
 # for the same element - from its own selector, or from another class on the same
 # element in real markup. Resolution has to consider co-occurring classes, or
 # .history-daypicker-btn.open is a false positive (it is a .btn).
-unresolved="$("$HERE"/border_source_audit.py "$CSS" "$HERE/../perla-companion.html" "$JS")"
+unresolved="$("$HERE"/border_source_audit.py "$CSS" "$HERE/../ui/perla-companion.html" "$JS")"
 if [ -z "$unresolved" ]; then
   ok "every border-colour-only rule has a border to paint (swept the whole file)"
 else
