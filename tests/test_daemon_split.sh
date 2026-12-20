@@ -43,6 +43,7 @@ EXPECTED = {
     "auth": ["SessionTokenStore", "LOCAL_TOKEN"],
     "sessions": ["SessionManager", "session_mgr"],
     "uploads": ["build_opencode_body", "attachment_manifest_line", "decode_upload_images"],
+    "speech": ["speech_text", "generate_tts", "speak_locally"],
 }
 ALLOWED_IMPORTS = {
     "config": [],
@@ -50,6 +51,7 @@ ALLOWED_IMPORTS = {
     "sessions": ["config", "auth"],
     # R7: read_persona/_persona_marker stayed in sessions; uploads imports them.
     "uploads": ["config", "sessions"],
+    "speech": ["config"],
 }
 
 failures = 0
