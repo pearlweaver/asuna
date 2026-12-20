@@ -49,6 +49,7 @@ EXPECTED = {
     "system": ["execute_system_action", "resolve_app_target", "capture_screenshot"],
     "history": ["log_request", "get_history_for_day", "log_memory_mismatch"],
     "reminders": ["get_reminders", "_append_reminder", "_cancel_reminder"],
+    "turns": ["_Turn", "run_opencode_turn", "_wait_session_idle"],
 }
 ALLOWED_IMPORTS = {
     "config": [],
@@ -65,6 +66,10 @@ ALLOWED_IMPORTS = {
     "system": ["config"],
     "history": ["config"],
     "reminders": ["config"],
+    # R4: the plan listed config/sessions/uploads, but the reply parser's
+    # send_file fallback reads the last-staged record transfer.py owns, and
+    # transfer is extracted before turns, so turns -> transfer is downward.
+    "turns": ["config", "sessions", "uploads", "transfer"],
 }
 
 failures = 0
