@@ -106,15 +106,18 @@ the file bodies back out before filing (see [The vault](#the-vault)).
 
 | Tier | Name | Config | Port | What it is |
 |---|---|---|---|---|
-| 1 | voice / quick | inline `xdg.configFile."opencode/opencode-t1.json"` in `perla.nix` | `13101` | Restricted. Top-level `deny` on `edit`, `bash`, `webfetch`, `websearch`, `task`, `todowrite`, `lsp`, `skill`. Keeps the Obsidian MCP + the local MCPs; no superpowers. |
+| 1 | voice / quick | inline `xdg.configFile."opencode/opencode-t1.json"` in `perla.nix` | `13101` | Restricted. `default_agent = "perla"`; top-level and agent-level `deny` on `edit`, `webfetch`, `websearch`, `task`, `todowrite`, `lsp`, `skill`, with `bash: "ask"` (see below). Keeps the Obsidian MCP + the local MCPs; no superpowers. |
 | 2 | "Full Mode" | `opencode-t2-config.nix` → `opencode-t2.json` | `13102` | Unrestricted. Superpowers + the same local MCPs + edit/bash. |
 
 Two details that are easy to break:
 
-- **Tier 1's denies are top-level in the config, not per-agent.** Tier-1
-  `opencode serve` sessions actually run as `agent=build`, so a deny nested
-  under `agent.perla` was never consulted on a single real turn — Tier 1 was
-  restricted by *instruction alone*. Both failure modes were observed live:
+- **Tier 1's denies are set at both levels.** `default_agent = "perla"` selects
+  the Perla agent, and the same permissions are repeated at the top level as
+  the baseline for any agent without its own block. Historically Tier-1
+  `opencode serve` sessions ran as `agent=build` (no agent was selected), so a
+  deny nested under `agent.perla` was never consulted on a single real turn —
+  Tier 1 was restricted by *instruction alone*. Both failure modes were
+  observed live:
   1. it would write files inside the workspace, straight through the boundary
      the Tier 1 prompt draws;
   2. asked to write *outside* the workspace (`/tmp`), the tool never returned
@@ -158,11 +161,14 @@ commands; Tier 1's own prompt explicitly refuses those and points at it.
 
 ### The persona is a prompt, not a message
 
-`persona.md` (18 KB) + `tier1-instructions.md` (12 KB) are concatenated into
-the Tier 1 **system prompt** in `perla.nix`. It is a system prompt rather than
-a first message on purpose: a persona sent as a message can fade as the
-conversation grows. Editing `persona.md` changes the daemon's persona hash,
-which is how a long-lived session self-corrects.
+`persona.md` (18 KB) and `tier1-instructions.md` (12 KB, deployed as
+`~/.config/perla/AGENTS.md`) are listed by **path** in Tier 1's
+`instructions` array. OpenCode resolves each entry as a file path, glob, or
+URL and silently skips ones that match nothing, so inline text never loads.
+Tier 2 lists `persona.md` and `tier2-instructions.md` the same way. It is a
+system prompt rather than a first message on purpose: a persona sent as a
+message can fade as the conversation grows. Editing `persona.md` changes the
+daemon's persona hash, which is how a long-lived session self-corrects.
 
 ## The prompts are not dev docs
 
