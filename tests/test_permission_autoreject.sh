@@ -26,8 +26,8 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PY="$HERE/../perla-companion.py"
-NIX="$HERE/../perla.nix"
-CFG="$HERE/../perla-config.nix"
+NIX="$HERE/../nix/perla.nix"
+CFG="$HERE/../nix/perla-config.nix"
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 
 pass=0; fail=0

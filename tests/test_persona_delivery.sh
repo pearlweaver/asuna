@@ -16,8 +16,8 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$HERE/.."
-NIX="$REPO/perla.nix"
-T2="$REPO/opencode-t2-config.nix"
+NIX="$REPO/nix/perla.nix"
+T2="$REPO/nix/opencode-t2-config.nix"
 AGENT="$REPO/prompts/perla-agent.md"
 
 pass=0; fail=0

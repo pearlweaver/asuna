@@ -5,14 +5,14 @@ reachable from a hotkey, a wake word, a web UI, and a phone over Tailscale.
 
 This repo is Perla's home. The machine that runs it is configured by
 `~/nixos-config`, which consumes this repo as a flake input and imports
-`perla.nix` (see [Deploying](#deploying)).
+`nix/perla.nix` (see [Deploying](#deploying)).
 
 ## Layout
 
 | Path | What it is |
 |---|---|
-| `perla.nix` | The home-manager deployment module: installed files, env vars, the MCP servers, the systemd units, the sops secret declarations. |
-| `perla-config.nix` | The settings. They reach the daemon purely as `PERLA_*` environment variables. |
+| `nix/perla.nix` | The home-manager deployment module: installed files, env vars, the MCP servers, the systemd units, the sops secret declarations. |
+| `nix/perla-config.nix` | The settings. They reach the daemon purely as `PERLA_*` environment variables. |
 | `perla-companion.py` | The daemon: OpenCode sessions, STT, TTS, the Drive, vault logging, reminders. |
 | `ui/perla-companion.html/css/js` | The web companion UI sources (assembled into one file at build time). |
 | `client/perla.sh` | The local hotkey/voice client. |
@@ -20,23 +20,23 @@ This repo is Perla's home. The machine that runs it is configured by
 | `tools/perla-textify.py` | Document converter loaded by the daemon as a sibling file. |
 | `mcp/perla-*-mcp.py` | The four local MCP servers (view-screen, file, reminders, system-action). |
 | `tools/perla-reminder-check.py` | The reminder delivery job. |
-| `opencode-t2-config.nix` | Tier 2's OpenCode config. |
+| `nix/opencode-t2-config.nix` | Tier 2's OpenCode config. |
 | `ui/profile.jpg` | Avatar shown in the companion UI. |
 | `tests/` | The test suite (see [Tests](#tests)). |
 | `flake.nix` | Exposes `homeManagerModules.default` so the module can be consumed as an input. |
 
 **The daemon reads no Nix config at runtime** — it reads `os.environ`. A new
-setting is a Nix change in `perla-config.nix`, not a code change.
+setting is a Nix change in `nix/perla-config.nix`, not a code change.
 
 ## Deploying
 
 The sops-encrypted secrets stay in the machine config (`~/nixos-config/secrets`),
-so `perla.nix` is a *curried* module: the outer call supplies the secrets
+so `nix/perla.nix` is a *curried* module: the outer call supplies the secrets
 directory, the inner one is the actual home-manager module. `~/nixos-config`
 imports it from `home/home.nix` (and the chillpill / sekaipop profiles) as:
 
 ```nix
-(import "${inputs.perla}/perla.nix" { perlaSecretsDir = ../secrets; })
+(import "${inputs.perla}/nix/perla.nix" { perlaSecretsDir = ../secrets; })
 ```
 
 with the input declared in its `flake.nix` as
@@ -106,8 +106,8 @@ the file bodies back out before filing (see [The vault](#the-vault)).
 
 | Tier | Name | Config | Port | What it is |
 |---|---|---|---|---|
-| 1 | voice / quick | inline `xdg.configFile."opencode/opencode-t1.json"` in `perla.nix` | `13101` | Restricted. `default_agent = "perla"`; top-level and agent-level `deny` on `edit`, `webfetch`, `websearch`, `task`, `todowrite`, `lsp`, `skill`, with `bash: "ask"` (see below). Keeps the Obsidian MCP + the local MCPs; no superpowers. |
-| 2 | "Full Mode" | `opencode-t2-config.nix` → `opencode-t2.json` | `13102` | Unrestricted. Superpowers + the same local MCPs + edit/bash. |
+| 1 | voice / quick | inline `xdg.configFile."opencode/opencode-t1.json"` in `nix/perla.nix` | `13101` | Restricted. `default_agent = "perla"`; top-level and agent-level `deny` on `edit`, `webfetch`, `websearch`, `task`, `todowrite`, `lsp`, `skill`, with `bash: "ask"` (see below). Keeps the Obsidian MCP + the local MCPs; no superpowers. |
+| 2 | "Full Mode" | `nix/opencode-t2-config.nix` → `opencode-t2.json` | `13102` | Unrestricted. Superpowers + the same local MCPs + edit/bash. |
 
 Two details that are easy to break:
 
@@ -141,7 +141,7 @@ Two details that are easy to break:
   The hang that made `ask` unusable is handled daemon-side instead: an
   unanswered permission is auto-rejected after
   `permission_timeout_seconds` (default 90), so a refused tool still surfaces
-  in seconds. **The earlier claim in `perla.nix` that this 403 "no longer
+  in seconds. **The earlier claim in `nix/perla.nix` that this 403 "no longer
   applies" was a false negative** — it was re-tested while the gateway
   happened not to be enforcing. The gate is applied *intermittently and
   per-request*, so it presents as a flaky 403, not a clean failure: the same
@@ -204,7 +204,7 @@ When adding a capability, follow the existing shape:
   argument *select among real units* — it is regex-validated against existing
   `systemd --user` units and never becomes a shell string.
 - **The Drive denylist has one source of truth.** `fs_read_exclude_paths` in
-  `perla-config.nix` (`.ssh`, `.gnupg`, `.config/sops`, `.password-store`,
+  `nix/perla-config.nix` (`.ssh`, `.gnupg`, `.config/sops`, `.password-store`,
   browser profiles, and the vault's `Memory/Long-Term`) is colon-joined into
   `PERLA_FS_READ_EXCLUDE` and enforced by the Drive browser — with a hardcoded
   fallback in the daemon so it is never silently empty. Edit the Nix list, not
@@ -300,7 +300,7 @@ parked turns: the model asked something, the client answered, the turn continues
 
 ## The single-file UI build (read this before touching HTML/CSS/JS)
 
-There is no bundler. `perla.nix` assembles `ui/perla-companion.html` +
+There is no bundler. `nix/perla.nix` assembles `ui/perla-companion.html` +
 `ui/perla-companion.css` + `ui/perla-companion.js` into a **single**
 `~/.config/perla/perla-companion.html` at build time, using
 `builtins.replaceStrings` on the markers `/* @@PERLA_CSS@@ */` and
@@ -371,9 +371,9 @@ stylesheet names are installed by `~/nixos-config/system/modules/fonts.nix`.
 - **`perla-textify.py` needs its deps declared in the module** if you touch
   document conversion; today they are an acknowledged gap, not an oversight you
   introduced. Its runtime deps (`pypdf2image`, `python-docx`, `python-pptx`,
-  `openpyxl`, `poppler-utils`, …) are commented in `perla.nix` as a known gap.
+  `openpyxl`, `poppler-utils`, …) are commented in `nix/perla.nix` as a known gap.
   If a `.pdf`/`.pptx`/`.docx` upload silently fails to convert, that is why.
-- `perla.nix` hardcodes `/home/thedreamdev/...` in several places (the sops key
+- `nix/perla.nix` hardcodes `/home/thedreamdev/...` in several places (the sops key
   path, the `audio_input` ALSA device, fastfetch's asset path), so the config is
   **not relocatable**.
 - Deferred known gaps: real microphone testing, `always` permission

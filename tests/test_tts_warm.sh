@@ -21,8 +21,8 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-# tests/ -> repo root. perla.nix sits at the root, beside tests/.
-NIX="$HERE/../perla.nix"
+# tests/ -> repo root -> nix/. perla.nix now lives in nix/, beside its siblings.
+NIX="$HERE/../nix/perla.nix"
 # tests/ -> repo root, so the daemon sits one level up from the test dir.
 PY="$HERE/../perla-companion.py"
 
