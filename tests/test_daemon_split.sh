@@ -50,6 +50,7 @@ EXPECTED = {
     "history": ["log_request", "get_history_for_day", "log_memory_mismatch"],
     "reminders": ["get_reminders", "_append_reminder", "_cancel_reminder"],
     "turns": ["_Turn", "run_opencode_turn", "_wait_session_idle"],
+    "conversation": ["process_message", "is_memory_worthy"],
 }
 ALLOWED_IMPORTS = {
     "config": [],
@@ -70,6 +71,14 @@ ALLOWED_IMPORTS = {
     # send_file fallback reads the last-staged record transfer.py owns, and
     # transfer is extracted before turns, so turns -> transfer is downward.
     "turns": ["config", "sessions", "uploads", "transfer"],
+    # R4: the plan listed config/turns/uploads/speech/reminders/system/history,
+    # but process_message resolves each tier's session through the shared
+    # session_mgr singleton that sessions.py owns, so conversation -> sessions
+    # is a downward edge.
+    "conversation": [
+        "config", "turns", "uploads", "speech", "reminders", "system",
+        "history", "sessions",
+    ],
 }
 
 failures = 0
