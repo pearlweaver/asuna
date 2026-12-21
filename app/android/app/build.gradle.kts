@@ -6,10 +6,15 @@ plugins {
 
 android {
     namespace = "dev.thedreamdev.perla"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications 23 compiles against SDK 37, and AGP 9
+    // requires every plugin to be built against the same (highest) platform.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        // flutter_local_notifications relies on desugaring for java.time on
+        // older Android versions.
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -46,4 +51,8 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
