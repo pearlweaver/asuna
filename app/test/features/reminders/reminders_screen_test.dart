@@ -1,0 +1,428 @@
+import 'package:dio/dio.dart';
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:perla/core/api/api_client.dart';
+import 'package:perla/core/clock.dart';
+import 'package:perla/core/connectivity/connectivity_controller.dart';
+import 'package:perla/core/notifications/notification_backend.dart';
+import 'package:perla/core/notifications/notification_service.dart';
+import 'package:perla/core/settings/settings_repository.dart';
+import 'package:perla/data/db/app_database.dart';
+import 'package:perla/data/models/actions.dart';
+import 'package:perla/data/models/reminders.dart';
+import 'package:perla/data/repositories/cached.dart';
+import 'package:perla/data/repositories/reminders_repository.dart';
+import 'package:perla/features/reminders/reminders_providers.dart';
+import 'package:perla/features/reminders/reminders_screen.dart';
+import 'package:perla/ui/theme/sao_theme.dart';
+import 'package:perla/ui/widgets/sao_window.dart';
+
+/// A pinned "now" so the default due time renders deterministically.
+class _FixedClock implements Clock {
+  _FixedClock(this.fixed);
+
+  final DateTime fixed;
+
+  @override
+  DateTime now() => fixed;
+}
+
+/// The fakes never reach the network, but the repository constructor needs a
+/// reachability seam.
+class _Offline implements OnlineStatus {
+  @override
+  bool get isOnline => false;
+}
+
+/// Fake of the concrete repository: every read and mutation returns the queued
+/// result and records the request, so the screen never touches the network.
+class _FakeRemindersRepository extends RemindersRepository {
+  _FakeRemindersRepository(AppDatabase db, Clock clock)
+    : super(
+        api: ApiClient(dio: Dio(BaseOptions(baseUrl: 'http://x'))),
+        db: db,
+        online: _Offline(),
+        clock: clock,
+      );
+
+  Cached<ReminderBuckets> loadResult = const Cached(
+    value: ReminderBuckets(pending: [], missed: [], delivered: []),
+  );
+  ActionResult createResult = const ActionResult(ok: true, output: 'r9');
+  ActionResult cancelResult = const ActionResult(ok: true, output: 'aa');
+
+  int loadCalls = 0;
+  final List<({String text, String due, String? repeat})> creates = [];
+  final List<String> cancels = [];
+
+  @override
+  Future<Cached<ReminderBuckets>> load({bool refresh = false}) async {
+    loadCalls++;
+    return loadResult;
+  }
+
+  @override
+  Future<ActionResult> create({
+    required String text,
+    required String due,
+    String? repeat,
+  }) async {
+    creates.add((text: text, due: due, repeat: repeat));
+    return createResult;
+  }
+
+  @override
+  Future<ActionResult> cancel(String id) async {
+    cancels.add(id);
+    return cancelResult;
+  }
+}
+
+/// The platform stub behind the fake service; it is never used.
+class _NoopBackend implements NotificationBackend {
+  @override
+  bool get supportsScheduling => true;
+
+  @override
+  Future<void> init() async {}
+
+  @override
+  Future<void> zonedSchedule({
+    required int id,
+    required String title,
+    required String body,
+    required String payload,
+    required DateTime when,
+  }) async {}
+
+  @override
+  Future<void> show({
+    required int id,
+    required String title,
+    required String body,
+    String? payload,
+  }) async {}
+
+  @override
+  Future<List<PendingNotification>> pending() async => const [];
+
+  @override
+  Future<void> cancel(int id) async {}
+}
+
+/// Records every resync the screen triggers.
+class _FakeNotificationService extends NotificationService {
+  _FakeNotificationService(Clock clock)
+    : super(backend: _NoopBackend(), clock: clock);
+
+  final List<ReminderBuckets> synced = [];
+
+  @override
+  Future<void> syncReminders(ReminderBuckets buckets) async {
+    synced.add(buckets);
+  }
+}
+
+Reminder reminder(
+  String id, {
+  String due = '2026-12-21T18:00',
+  String text = 'water plants',
+  bool overdue = false,
+  String? delivered,
+}) => Reminder(
+  id: id,
+  due: due,
+  text: text,
+  overdue: overdue,
+  delivered: delivered,
+);
+
+void main() {
+  late AppDatabase db;
+  late _FixedClock clock;
+  late _FakeRemindersRepository repo;
+  late _FakeNotificationService notifications;
+
+  setUp(() {
+    db = AppDatabase.forTesting(NativeDatabase.memory());
+    clock = _FixedClock(DateTime(2026, 12, 21, 10));
+    repo = _FakeRemindersRepository(db, clock);
+    notifications = _FakeNotificationService(clock);
+    repo.loadResult = Cached(
+      value: ReminderBuckets(
+        pending: [reminder('aa')],
+        missed: const [],
+        delivered: const [],
+      ),
+    );
+  });
+
+  tearDown(() => db.close());
+
+  Future<void> pumpReminders(
+    WidgetTester tester, {
+    bool isDesktop = true,
+    bool notificationsEnabled = true,
+  }) async {
+    final settings = SettingsRepository(kv: db.kvDao);
+    await settings.save(
+      AppSettings(notificationsEnabled: notificationsEnabled),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          remindersRepositoryProvider.overrideWithValue(repo),
+          notificationServiceProvider.overrideWithValue(notifications),
+          isDesktopProvider.overrideWithValue(isDesktop),
+          remindersClockProvider.overrideWithValue(clock),
+          settingsRepositoryProvider.overrideWithValue(settings),
+        ],
+        child: MaterialApp(theme: Sao.dark, home: const RemindersScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('pending reminders render with due times and overdue marking', (
+    tester,
+  ) async {
+    repo.loadResult = Cached(
+      value: ReminderBuckets(
+        pending: [
+          reminder('aa', due: '2026-12-21T18:00', text: 'water plants'),
+          reminder(
+            'bb',
+            due: '2026-12-21T09:00',
+            text: 'late thing',
+            overdue: true,
+          ),
+        ],
+        missed: [reminder('cc', due: '2026-12-20T09:00', text: 'missed one')],
+        delivered: [
+          reminder(
+            'dd',
+            due: '2026-12-20T08:00',
+            text: 'done one',
+            delivered: '2026-12-20T08:01',
+          ),
+        ],
+      ),
+    );
+    await pumpReminders(tester);
+
+    expect(find.text('PENDING'), findsOneWidget);
+    expect(find.text('MISSED'), findsOneWidget);
+    expect(find.text('DELIVERED'), findsOneWidget);
+    expect(find.text('water plants'), findsOneWidget);
+    expect(find.text('late thing'), findsOneWidget);
+    expect(find.text('missed one'), findsOneWidget);
+    expect(find.text('done one'), findsOneWidget);
+
+    expect(find.text('12-21 18:00'), findsOneWidget);
+    final normalDue = tester.widget<Text>(find.text('12-21 18:00'));
+    expect(normalDue.style?.color, SaoColors.dark.muted);
+
+    // Overdue pending rows are danger-toned and carry the warning glyph.
+    final overdueLabel = tester.widget<Text>(find.text('late thing'));
+    expect(overdueLabel.style?.color, SaoColors.dark.danger);
+    final overdueDue = tester.widget<Text>(find.text('12-21 09:00'));
+    expect(overdueDue.style?.color, SaoColors.dark.danger);
+    expect(find.byKey(const ValueKey('reminder-overdue-bb')), findsOneWidget);
+    expect(find.byKey(const ValueKey('reminder-overdue-aa')), findsNothing);
+
+    // Upcoming pending rows keep the normal text colour.
+    final normalLabel = tester.widget<Text>(find.text('water plants'));
+    expect(normalLabel.style?.color, SaoColors.dark.text);
+
+    // Live data carries no cached banner.
+    expect(find.byKey(const ValueKey('reminders-cached')), findsNothing);
+  });
+
+  testWidgets('create controls are hidden on Android', (tester) async {
+    await pumpReminders(tester, isDesktop: false);
+
+    expect(find.byKey(const ValueKey('reminder-create')), findsNothing);
+    expect(find.byKey(const ValueKey('reminder-cancel-aa')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('reminders-desktop-only')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('create and cancel controls render on desktop', (tester) async {
+    await pumpReminders(tester);
+
+    expect(find.byKey(const ValueKey('reminder-create')), findsOneWidget);
+    expect(find.byKey(const ValueKey('reminder-cancel-aa')), findsOneWidget);
+    expect(find.byKey(const ValueKey('reminders-desktop-only')), findsNothing);
+  });
+
+  testWidgets('a successful load resyncs notifications', (tester) async {
+    await pumpReminders(tester);
+
+    expect(notifications.synced, hasLength(1));
+    expect(notifications.synced.single.pending.single.id, 'aa');
+  });
+
+  testWidgets('with notifications off the load withdraws them', (tester) async {
+    await pumpReminders(tester, notificationsEnabled: false);
+
+    expect(notifications.synced, hasLength(1));
+    expect(notifications.synced.single.pending, isEmpty);
+  });
+
+  testWidgets('cached data shows its age and disables create and cancel', (
+    tester,
+  ) async {
+    repo.loadResult = Cached(
+      value: ReminderBuckets(
+        pending: [reminder('aa')],
+        missed: const [],
+        delivered: const [],
+      ),
+      fetchedAt: DateTime(2026, 12, 21, 9, 30),
+    );
+    await pumpReminders(tester);
+
+    expect(find.byKey(const ValueKey('reminders-cached')), findsOneWidget);
+    expect(find.text('as of 09:30'), findsOneWidget);
+
+    GestureDetector gestureOf(Key key) => tester.widget<GestureDetector>(
+      find.descendant(
+        of: find.byKey(key),
+        matching: find.byType(GestureDetector),
+      ),
+    );
+    expect(
+      gestureOf(const ValueKey('reminder-create')).onTap,
+      isNull,
+      reason: 'creating needs the daemon, so it is disabled offline',
+    );
+    expect(
+      gestureOf(const ValueKey('reminder-cancel-aa')).onTap,
+      isNull,
+      reason: 'cancelling stays enabled only while online',
+    );
+  });
+
+  testWidgets('creating posts the form, then reloads and resyncs', (
+    tester,
+  ) async {
+    await pumpReminders(tester);
+
+    await tester.enterText(find.byKey(const ValueKey('reminder-text')), 'tea');
+    await tester.enterText(
+      find.byKey(const ValueKey('reminder-repeat')),
+      'daily',
+    );
+    await tester.tap(find.byKey(const ValueKey('reminder-create')));
+    await tester.pumpAndSettle();
+
+    expect(repo.creates, hasLength(1));
+    expect(repo.creates.single.text, 'tea');
+    // The fixed clock is 10:00, so a new reminder defaults to an hour later.
+    expect(repo.creates.single.due, '2026-12-21T11:00');
+    expect(repo.creates.single.repeat, 'daily');
+    expect(repo.loadCalls, 2);
+    expect(notifications.synced, hasLength(2));
+
+    // The form clears, and an empty repeat field posts null.
+    await tester.enterText(
+      find.byKey(const ValueKey('reminder-text')),
+      'stand up',
+    );
+    await tester.tap(find.byKey(const ValueKey('reminder-create')));
+    await tester.pumpAndSettle();
+
+    expect(repo.creates.last.text, 'stand up');
+    expect(repo.creates.last.repeat, isNull);
+  });
+
+  testWidgets('a failed create shows the daemon error and does not reload', (
+    tester,
+  ) async {
+    repo.createResult = const ActionResult(ok: false, error: 'invalid due');
+    await pumpReminders(tester);
+
+    await tester.enterText(find.byKey(const ValueKey('reminder-text')), 'tea');
+    await tester.tap(find.byKey(const ValueKey('reminder-create')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('invalid due'), findsOneWidget);
+    expect(repo.loadCalls, 1);
+  });
+
+  testWidgets('cancelling asks first, then posts the id and reloads', (
+    tester,
+  ) async {
+    await pumpReminders(tester);
+
+    await tester.tap(find.byKey(const ValueKey('reminder-cancel-aa')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SaoWindow), findsOneWidget);
+    expect(repo.cancels, isEmpty);
+
+    await tester.tap(find.byKey(const ValueKey('window-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(repo.cancels, ['aa']);
+    expect(repo.loadCalls, 2);
+    expect(notifications.synced, hasLength(2));
+  });
+
+  testWidgets('dismissing the confirm keeps the reminder', (tester) async {
+    await pumpReminders(tester);
+
+    await tester.tap(find.byKey(const ValueKey('reminder-cancel-aa')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('window-cancel')));
+    await tester.pumpAndSettle();
+
+    expect(repo.cancels, isEmpty);
+    expect(repo.loadCalls, 1);
+  });
+
+  testWidgets('the refresh ring reloads the buckets', (tester) async {
+    await pumpReminders(tester);
+    expect(repo.loadCalls, 1);
+
+    await tester.tap(find.byKey(const ValueKey('reminders-refresh')));
+    await tester.pumpAndSettle();
+
+    expect(repo.loadCalls, 2);
+  });
+
+  testWidgets('empty buckets say so', (tester) async {
+    repo.loadResult = const Cached(
+      value: ReminderBuckets(pending: [], missed: [], delivered: []),
+    );
+    await pumpReminders(tester);
+
+    expect(find.text('NO REMINDERS'), findsOneWidget);
+  });
+
+  testWidgets('the due chips open the date and time pickers', (tester) async {
+    await pumpReminders(tester);
+
+    expect(find.text('2026-12-21'), findsOneWidget);
+    expect(find.text('11:00'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('reminder-due-date')));
+    await tester.pumpAndSettle();
+    expect(find.byType(DatePickerDialog), findsOneWidget);
+    await tester.tap(find.text('15'));
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(find.text('2026-12-15'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('reminder-due-time')));
+    await tester.pumpAndSettle();
+    expect(find.byType(TimePickerDialog), findsOneWidget);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(find.text('11:00'), findsOneWidget);
+  });
+}
