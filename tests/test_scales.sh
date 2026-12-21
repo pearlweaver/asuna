@@ -375,8 +375,8 @@ else
   bad "the root .app declares height: 100dvh" \
       "got: ${app_first:-<no rule>} - with no declared height the shell can grow past the viewport before the first viewport event"
 fi
-if printf '%s' "$app_first" | grep -q 'grid-template-columns: var(--sidebar-width) 1fr'; then
-  ok "the root .app is the two-column grid the sidebar sits in"
+if printf '%s' "$app_first" | grep -q 'grid-template-columns: var(--sidebar-col) 1fr'; then
+  ok "the root .app is the two-column grid the sidebar sits in, its first track --sidebar-col"
 else
   bad "the root .app is the two-column grid" "got: ${app_first:-<no rule>}"
 fi
@@ -388,31 +388,22 @@ else
       "got: ${app_last:-<no rule>} - keyboardResize's \`top\` would be written to a static element"
 fi
 
-# The COLLAPSED grid, which is the whole of the shift fix. The collapsed rail
-# leaves the grid (see .sidebar[data-collapsed="true"]), so this rule is what stops
-# .app-content auto-placing into the vacated FIRST track - which would trade a
-# 200px shift left for a 256px shift right.
+# The COLLAPSED grid. The rail stays in flow and the grid keeps its two columns:
+# collapsing changes ONE custom property, the width of the first track. A
+# `grid-template-columns` on the collapsed rule would be a second layout, which is
+# how the old rail came to shift the content column by 200px.
 #
-# A DIFFERENT SELECTOR SET from `.app`, which is why the count above still reads
-# two: `py_all_decls` keys on the exact set, so `.app[data-collapsed="true"]` is
-# not a second `.app` and .app's own two declarations are untouched. That is also
-# why the 100dvh fallback keyboardResize overrides is still the root rule and not
-# something buried behind an attribute selector.
-#
-# The literal `1fr` is load-bearing and the reason `:has()` was not used: an `auto`
-# track is sized by max-content, so one overlong `white-space: nowrap` nav row
-# would silently widen the column, which is the same class of bug as the fixed
-# 256px track this file already had.
 # Mutation: delete the rule -> red.
-# Mutation: `1fr` back to `var(--sidebar-width) 1fr` -> red.
+# Mutation: add `grid-template-columns: 1fr` to the collapsed rule -> red.
 # Mutation: a SECOND `.app[data-collapsed="true"]` rule -> red, on the count.
-out="$(py_last_decl '.app[data-collapsed="true"]' "grid-template-columns")"
+out="$(py_last_decl '.app[data-collapsed="true"]' "--sidebar-col")"
 n="${out%%$'\n'*}"; got="$(printf '%s\n' "$out" | tail -n +2)"
-if [ "$n" -eq 1 ] && [ "$got" = "1fr" ]; then
-  ok 'the collapsed grid is ONE 1fr column, declared exactly once'
+cols="$(py_last_decl '.app[data-collapsed="true"]' "grid-template-columns" | tail -n +2)"
+if [ "$n" -eq 1 ] && [ "$got" = "var(--sidebar-rail-width)" ] && [ -z "$cols" ]; then
+  ok 'the collapsed rule sets --sidebar-col to the rail width, once, and leaves the grid at two columns'
 else
-  bad 'the collapsed grid is ONE 1fr column' \
-      "got '$got' across $n declaration(s) - with the rail out of the flow the content column would auto-place into the vacated first track"
+  bad 'the collapsed rule sets --sidebar-col only' \
+      "got '$got' across $n declaration(s), grid-template-columns='$cols' - collapsing must change the track width and nothing else"
 fi
 
 # The DELETED half of that query: the desktop letterbox. It used to carry TWO

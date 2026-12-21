@@ -314,7 +314,16 @@
     const sidebarTrigger = document.getElementById("sidebarTrigger");
     const sidebarSheet = document.getElementById("sidebarSheet");
     const sidebarOverlay = document.getElementById("sidebarOverlay");
-    let sidebarCollapsed = sessionStorage.getItem("perla_sidebar_collapsed") === "1";
+    const SIDEBAR_KEY = "perla_sidebar_collapsed";
+    const narrowSidebarQuery = window.matchMedia ? window.matchMedia("(max-width: 900px)") : null;
+    let sidebarStored = null;
+    try { sidebarStored = localStorage.getItem(SIDEBAR_KEY); } catch (e) { /* storage blocked */ }
+    // sidebarChosen: the person has pressed the toggle at some point. Until then
+    // the rail follows the window width.
+    let sidebarChosen = sidebarStored === "0" || sidebarStored === "1";
+    let sidebarCollapsed = sidebarChosen
+      ? sidebarStored === "1"
+      : !!(narrowSidebarQuery && narrowSidebarQuery.matches);
 
     // Which nav row an open overlay means. activeOverlay is the OVERLAY's own
     // name and the nav row's key is the DESTINATION's, and the two spellings are
@@ -369,11 +378,9 @@
     const chatBtn = sidebar.querySelector('[data-destination="chat"]');
     if (chatBtn) chatBtn.addEventListener("click", () => { setDestination("chat"); });
 
-    // The ONE writer of the collapsed state, on BOTH elements that carry it, and
-    // they have to be written together: `grid-template-columns` on #app is what
-    // lets the content column keep the full viewport width once the rail leaves
-    // the grid, and there is no selector that could derive one from the other
-    // without :has(). Two elements, one function, so they cannot disagree.
+    // The ONE writer of the collapsed state, on BOTH elements that carry it
+    // (#sidebar for the rail styling, #app for the grid track), plus the toggle's
+    // own label. aria-expanded reports the persisted state and nothing else.
     function applySidebarCollapsed() {
       if (!sidebar) return;
       const flag = String(sidebarCollapsed);
@@ -384,165 +391,91 @@
       if (btn) {
         const verb = sidebarCollapsed ? "Expand" : "Collapse";
         btn.setAttribute("aria-label", verb + " navigation");
-        btn.setAttribute("title", verb + " navigation");
-        // aria-expanded tracks the PERSISTENT state and nothing else. The rail
-        // also opens on hover and on :focus-within, and neither can be operated
-        // from the keyboard, so promising "expanded" for a pointer gesture would
-        // be a lie to a screen reader that had no way to act on it. This says the
-        // one thing a keyboard user can actually change.
+        btn.setAttribute("data-tooltip", verb + " navigation");
         btn.setAttribute("aria-expanded", String(!sidebarCollapsed));
+        const label = btn.querySelector("span");
+        if (label) label.textContent = verb;
       }
     }
 
+    // A deliberate choice is remembered across visits (localStorage). With no
+    // choice made, a narrow window starts as a rail and follows the window width.
     function toggleSidebar() {
       sidebarCollapsed = !sidebarCollapsed;
-      sessionStorage.setItem("perla_sidebar_collapsed",
-        sidebarCollapsed ? "1" : "0");
-      // THE HOVER LOCK, set on the COLLAPSE direction and only then, and only
-      // when the pointer is actually over the rail. It is Item 4's fix, and the
-      // reason it lives here rather than in the focus half below is that focus was
-      // never what was holding the column open - see releaseSidebarFocus's comment
-      // and the measurement in ux-fix-5.
-      //
-      // WHAT WAS HAPPENING, measured in Firefox 156 with real pointer input
-      // rather than inferred: pressing the collapse control flipped
-      // data-collapsed, releaseSidebarFocus moved focus to <main> exactly as
-      // designed (document.activeElement really was MAIN and
-      // :focus-within really was false), and the column slid straight back out
-      // anyway - because the pointer was still sitting on the sidebar, on the
-      // control just pressed. `.sidebar[data-collapsed="true"]:hover` matched on
-      // the next recalculation. The user is not asked to move the mouse to make a
-      // button work.
-      //
-      // WHY data-hover-suppressed RATHER THAN A GRACE PERIOD. A timeout would have
-      // to be guessed at (how long is long enough?), it would have to be cleared
-      // when the user collapses twice, and it would still pop the column open
-      // under a pointer that never moved - the original bug, just later. "The
-      // pointer must LEAVE and come back" is the condition that actually matches
-      // the intent, it needs no constant, and it is a state a test can assert.
-      //
-      // ONLY WHEN :hover, because the flag means "the pointer is on the rail and
-      // must leave before it counts as a hover". Setting it on a keyboard collapse
-      // with the pointer elsewhere would leave a stale flag with nothing to clear
-      // it - no pointerleave ever fires for a pointer that was never inside - and
-      // the rail would then refuse to open on the next real hover.
-      //
-      // ON EXPAND the flag is left alone rather than deleted: expanding puts the
-      // column open at full width, where the rail's hover rules do not apply at
-      // all, and if the pointer was still over the sidebar the next collapse will
-      // re-arm it anyway. Deleting it here would only add a way for the two
-      // halves to disagree.
-      if (sidebarCollapsed && sidebar && sidebar.matches(":hover")) {
-        sidebar.dataset.hoverSuppressed = "true";
-      }
+      sidebarChosen = true;
+      try {
+        localStorage.setItem(SIDEBAR_KEY, sidebarCollapsed ? "1" : "0");
+      } catch (e) { /* storage blocked: the choice lasts for this page load */ }
+      hideRailTip();
       applySidebarCollapsed();
-      // Focus leaves on the COLLAPSE direction only, and the asymmetry is the
-      // point rather than an oversight. Collapsing from inside the sidebar is the
-      // only way to reach this, and the collapsed rail's `:focus-within` arm
-      // opens the column for as long as anything inside it holds focus - so the
-      // control just pressed is what kept the rail open. Expanding must NOT move
-      // focus: the user is reaching for that same control in the rail, focus
-      // inside the sidebar is precisely how the column re-opens, and a focus move
-      // here would collapse the column behind the button they are holding.
-      //
-      // This is still load-bearing after the hover lock, and it is the KEYBOARD
-      // half: a keyboard collapse has no pointer over the rail, so nothing sets
-      // data-hover-suppressed, and the `:focus-within` arm would open the column
-      // again on its own. Measured: with focus parked on #sidebarCollapse and the
-      // flag absent, :focus-within is true and the column is open.
-      if (sidebarCollapsed) releaseSidebarFocus();
     }
 
-    // THE FLAG'S ONLY CLEARER. pointerleave - not pointerout, and not a timer -
-    // because it is the event that means exactly the thing being waited for: the
-    // pointer has left the sidebar and everything inside it. `pointerout` would
-    // also fire when the pointer crosses from the rail onto one of its rows,
-    // which is not leaving at all.
-    //
-    // A NAMED function rather than an inline arrow, for no reason that is about
-    // this file's tests rather than about JavaScript: the effect harness compiles
-    // shipped functions out of the source and runs them, and an inline handler at
-    // top level is not a function it can extract, so the clearing would be the one
-    // part of the fix nothing could exercise.
-    function clearHoverLock() {
-      if (sidebar) delete sidebar.dataset.hoverSuppressed;
+    if (narrowSidebarQuery && narrowSidebarQuery.addEventListener) {
+      narrowSidebarQuery.addEventListener("change", () => {
+        if (sidebarChosen) return;
+        sidebarCollapsed = narrowSidebarQuery.matches;
+        applySidebarCollapsed();
+      });
     }
 
-    // Bound ONCE, here. A listener added inside toggleSidebar would accumulate
-    // one per press, and the second press's listener would go on clearing a flag
-    // the first press had never set.
-    if (sidebar) sidebar.addEventListener("pointerleave", clearHoverLock);
+    // ---------- Rail tooltip ----------
+    // One element for the whole rail. It reads the row's data-tooltip, which is
+    // the row's own label, and sits against the sidebar's right edge. It only
+    // exists while collapsed (expanded rows show their own text) and only for
+    // rows still inside #sidebar: the phone sheet moves them out, so none of
+    // these listeners fire there. The first tip waits briefly; moving between
+    // rows swaps instantly.
+    const railTip = document.getElementById("railTip");
+    let railTipRow = null;
+    let railTipTimer = null;
 
-    // WHY FOCUS HAS TO LEAVE AT ALL, since `data-collapsed` was true throughout
-    // and the rail was still open: the bug is not in the state, it is in the two
-    // states being in the same place. `.sidebar[data-collapsed="true"]
-    // :focus-within` matches while ANY descendant holds focus, and #sidebarCollapse
-    // - inside the sidebar - is what a click or an Enter leaves focused. So the
-    // press set the flag, the focus-within arm opened the column, and nothing
-    // appeared to happen until the user clicked elsewhere.
-    //
-    // THE `:not(:has(.sidebar-menu-button:focus-visible))` THIS USED TO QUOTE has
-    // been removed from the rule, and it is worth being precise about why that
-    // does not undo the fix. The carve-out existed so that tabbing onto a ROW
-    // would show that row's chip instead of opening the column - the chip is
-    // retired, so the carve-out went with it, and focus on a row now opens the
-    // column like everything else. But the collapse control was never a
-    // `.sidebar-menu-button` and still is not, so the `:not()` never applied to it
-    // in the first place: it saved the row case and never the button case. The
-    // guard that mattered was always releaseSidebarFocus, and that is unchanged.
-    //
-    // THIS IS THE KEYBOARD HALF ONLY, and ux-fix-5 measured that the mouse half
-    // had a second, independent cause: with a real pointer, the `:hover` arm
-    // re-opened the column after this function had already done its job. Hence
-    // data-hover-suppressed in toggleSidebar, which does not affect this path at
-    // all - a keyboard collapse never sets it.
-    //
-    // THE TARGET IS THE TRANSCRIPT, and `blur()` was rejected for a reason worth
-    // keeping: blurring drops focus on <body>, so the next Tab restarts at the top
-    // of the document. A keyboard user who collapsed the nav would be thrown back
-    // to the top-left, and Tab from there walks into the rail and re-opens it -
-    // the fix would trade a stuck-open column for a lost place. <main
-    // class="page"> is the region that just took the space the sidebar gave up,
-    // it is not a text field so this cannot summon an on-screen keyboard on a
-    // phone, and it is where forward navigation belongs. It carries
-    // tabindex="-1" for exactly this: programmatically focusable, not a stop in
-    // the Tab order.
-    //
-    // ONLY WHEN FOCUS IS ACTUALLY INSIDE. Reaching this function means the
-    // control was used, so it normally is - but the guard is what stops a
-    // transcript stealing the caret from a half-typed composer, and a caret is
-    // worth more than the collapsed column.
-    //
-    // THE FALLBACK IS NOT DEFENSIVE PROGRAMMING, it is the invariant. If <main>
-    // is renamed or removed and the only thing standing between a collapse and
-    // the original bug is one querySelector, the bug comes back silently. So the
-    // one job - focus is not inside the sidebar afterwards - does not depend on
-    // the target existing.
-    function releaseSidebarFocus() {
-      const active = document.activeElement;
-      if (!active || !active.closest(".sidebar")) return;
-      const landing = document.querySelector("main");
-      if (landing && typeof landing.focus === "function") landing.focus();
-      else if (typeof active.blur === "function") active.blur();
+    function hideRailTip() {
+      clearTimeout(railTipTimer);
+      railTipTimer = null;
+      railTipRow = null;
+      if (railTip) railTip.classList.remove("show");
     }
 
-    // THE HOVER SLIDE-OUT IS NOT ON THE OVERLAY STACK, deliberately, and this
-    // is where that decision is written down.
-    //
-    // pushOverlay/popOverlay exist to model a THING THE USER OPENED AND CAN CLOSE:
-    // it takes focus, marks the layer aria-modal, and Escape pops the top of the
-    // stack. The rail's hover slide-out is none of those. The user did not open
-    // it - they moved a pointer across a strip of icons - and they cannot close
-    // it with Escape any more than they opened it with the keyboard; the pointer
-    // leaving does it. Putting it on the stack would mean every Escape press
-    // consumed by something the user never asked for: a sheet open behind it
-    // would have to be dismissed twice, and an Escape with an empty stack would
-    // silently close the nav instead of doing nothing.
-    //
-    // :focus-within is the one case that DOES put focus inside the sidebar, and it
-    // closes itself when focus leaves - which is the same thing Escape would have
-    // done, reached the way a keyboard user reaches it. So the affordance is
-    // intact and the stack stays clean.
+    function showRailTip(row) {
+      if (!railTip || !sidebar || !sidebarCollapsed) return;
+      const text = row.getAttribute("data-tooltip");
+      if (!text) return;
+      railTipRow = row;
+      const edge = sidebar.getBoundingClientRect().right;
+      const box = row.getBoundingClientRect();
+      railTip.textContent = text;
+      railTip.style.left = (edge + 8) + "px";
+      railTip.style.top = (box.top + box.height / 2) + "px";
+      railTip.classList.add("show");
+    }
+
+    function railTipRowFor(target) {
+      return target && target.closest ? target.closest(".sidebar-menu-button") : null;
+    }
+
+    if (sidebar) {
+      sidebar.addEventListener("pointerover", (e) => {
+        if (e.pointerType !== "mouse" || !sidebarCollapsed) return;
+        const row = railTipRowFor(e.target);
+        if (!row) { hideRailTip(); return; }
+        if (row === railTipRow) return;
+        clearTimeout(railTipTimer);
+        if (railTip && railTip.classList.contains("show")) {
+          showRailTip(row);
+        } else {
+          railTipTimer = setTimeout(() => showRailTip(row), 300);
+        }
+      });
+      sidebar.addEventListener("pointerleave", hideRailTip);
+      sidebar.addEventListener("pointerdown", hideRailTip);
+      sidebar.addEventListener("focusin", (e) => {
+        const row = railTipRowFor(e.target);
+        if (row && e.target.matches(":focus-visible")) showRailTip(row);
+      });
+      sidebar.addEventListener("focusout", hideRailTip);
+      const railScroller = sidebar.querySelector(".sidebar-content");
+      if (railScroller) railScroller.addEventListener("scroll", hideRailTip, { passive: true });
+    }
 
     // Everything that has to change together when the sheet opens or closes, in
     // one routine because there are three callers - open, close, and Escape

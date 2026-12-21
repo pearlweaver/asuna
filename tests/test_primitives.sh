@@ -1379,7 +1379,6 @@ echo "=== 7. no undeclared property override ==="
 # selector | property | why the override is intentional
 DECLARED_OVERRIDES="
 body|background|the radial accent gradient is layered over the plain fill on purpose
-.sidebar[data-collapsed=\"true\"] .sidebar-menu-button::after|content|content: none deletes the rail chip's generated box, which is how the chip is retired from the UX at the user's request while every one of its rules is retained verbatim. It is the one override on this selector in the file, and it is load-bearing in the direction that matters: a later `opacity` on the same pseudo-element cannot bring back a box that is not generated, so the four rules above it are inert by construction rather than by a specificity race. Deleting this line restores the chip whole.
 "
 collisions=$(python3 - "$CSS" "$DECLARED_OVERRIDES" <<'PY'
 import re, sys
@@ -2586,46 +2585,9 @@ while IFS='|' read -r sel n body; do
       expect_n=2
       want="animation: none;" ;;
     '.sidebar')
-      want="display: flex; flex-direction: column; gap: var(--space-2); width: var(--sidebar-width); flex-shrink: 0; background: var(--muted); border-right: 1px solid var(--border); overflow: hidden; transition: padding-left var(--duration-slow) var(--ease), transform var(--duration-slow) var(--ease);" ;;
-    # The collapsed rail LEAVES THE GRID, which is the whole of the shift fix: a
-    # width on a var(--sidebar-width) track only moved the content column, and
-    # the paired `.app[data-collapsed="true"]` rule takes the grid to one column.
-    # Every one of these five is load-bearing and dropping any is a visible
-    # regression: without `position: fixed` the rail becomes a grid item again;
-    # without the three offsets it is pinned to nothing; without the width there
-    # is no rail; without `z-index: var(--z-raised)` the content column paints
-    # over it (it declares no z-index of its own) and the slide-out is invisible;
-    # without `overflow: visible` the rail tooltips are clipped in half by the
-    # base `overflow: hidden`.
-    '.sidebar[data-collapsed="true"]')
-      want="position: fixed; top: 0; left: 0; bottom: 0; width: var(--sidebar-width); padding-left: calc(var(--sidebar-width) - var(--sidebar-rail-width)); transform: translateX(calc(-1 * (var(--sidebar-width) - var(--sidebar-rail-width)))); z-index: var(--z-raised); overflow: visible;" ;;
+      want="display: flex; flex-direction: column; min-width: 0; overflow: hidden; background: var(--muted); box-shadow: var(--sidebar-edge);" ;;
     '.sidebar-menu-button[aria-current="page"]')
       want="background: var(--primary-subtle); color: var(--ring); font-weight: 600;" ;;
-    # THE SECOND CLIPPER, and the one that shipped eight of the ten rail chips
-    # invisible. `.sidebar-content` declares `overflow-y: auto`, and per CSS
-    # Overflow a `visible` on the other axis computes to `auto` whenever that axis
-    # is not visible - so this box clipped horizontally as well as vertically, and
-    # every chip whose row lives inside it (all but the two tier rows, which are in
-    # .sidebar-footer) was cut off at its inner edge. `overflow: visible` on the
-    # collapsed state is the whole fix, and it is pinned here because a third
-    # clipper added later is invisible to an assertion that names the two that
-    # already exist; nav_dom_test.js now asks the general question instead.
-    # Mutation: delete `overflow: visible` from this rule -> red.
-    #
-    # `width` joined them, and it is the fix for the reported "the icons jump when
-    # the sidebar is hovered". While collapsed, this box - and .sidebar-header and
-    # .sidebar-footer - is pinned to the RAIL's width instead of stretching to the
-    # panel's content box, which the animated `padding-left` carries continuously
-    # between 55px and 255px. Anything that places itself from the width rather
-    # than from the left edge then moves with it, and `justify-content: center` on
-    # a row is exactly that: measured in Firefox 156 with real pointer input, the
-    # icon centre used to travel 127.5 -> 27.5 on the way back out of the slide, and
-    # the collapse control 235 -> 27.5. `width` is read by nothing in this repo
-    # (see the count-only list below), so the pin is the only thing that can see
-    # this declaration disappear.
-    # Mutation: delete `width: calc(…)` from this rule -> red.
-    '.sidebar[data-collapsed="true"] .sidebar-content')
-      want="overflow: visible; width: calc(var(--sidebar-rail-width) - 1px);" ;;
     '.content-frame-body')
       want="flex: 1; min-height: 0; overflow-y: auto;" ;;
     # .app-content is the desktop shell's second grid column AND the CONTAINING
@@ -2700,7 +2662,7 @@ while IFS='|' read -r sel n body; do
     '.sidebar-tier')
       want="display: flex; flex-direction: column; gap: var(--space-1);" ;;
     '.sidebar-collapse')
-      want="margin-left: auto;" ;;
+      want="color: var(--muted-foreground);" ;;
     '.sidebar-menu-button.active')
       want="background: var(--primary-subtle); color: var(--ring); font-weight: 600;" ;;
     # Declared exactly once, body not pinned here.
@@ -2762,8 +2724,7 @@ while IFS='|' read -r sel n body; do
 done < <(py_axis_rules '.sidebar' '.sidebar-header' \
                       '.sidebar-content' '.sidebar-group' '.sidebar-group-label' \
                       '.sidebar-menu' '.sidebar-menu-button' '.sidebar-footer' \
-                      '.sidebar-trigger' '.sidebar[data-collapsed="true"]' \
-                      '.sidebar[data-collapsed="true"] .sidebar-content' \
+                      '.sidebar-trigger' \
                       '.sidebar-tier' '.sidebar-collapse' \
                       '.sidebar-menu-button[aria-current="page"]' \
                       '.sidebar-menu-button.active' \
