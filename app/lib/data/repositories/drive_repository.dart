@@ -66,9 +66,16 @@ class DriveRepository {
   }
 
   /// Moves [path] to the daemon's trash.
-  Future<void> delete(String path) async {
-    await _post('delete', {'path': path});
+  ///
+  /// Returns the trash name the daemon assigned to the entry (null when it
+  /// did not report one), so an undo can restore exactly that trash entry
+  /// instead of guessing from the file name.
+  Future<String?> delete(String path) async {
+    final body = await _post('delete', {'path': path});
     await refreshListing(_parent(path));
+    final trash = body['trash'];
+    final trashName = trash is Map ? trash['trash_name'] : null;
+    return trashName is String ? trashName : null;
   }
 
   /// Restores the trashed item named [path] to its original folder.

@@ -59,6 +59,9 @@ class _FakeDriveRepository extends DriveRepository {
 
   String viewResult = '';
 
+  /// What the daemon reports as the trash entry's name for a delete.
+  String? deleteTrashName;
+
   @override
   Future<Cached<DriveListing>> list(
     String path, {
@@ -79,8 +82,9 @@ class _FakeDriveRepository extends DriveRepository {
   }
 
   @override
-  Future<void> delete(String path) async {
+  Future<String?> delete(String path) async {
     deleted.add(path);
+    return deleteTrashName;
   }
 
   @override
@@ -270,6 +274,10 @@ void main() {
   testWidgets('a deleted entry stays listed as trashed and restores', (
     tester,
   ) async {
+    // The daemon may dedupe the trash name; restore must use its answer, not
+    // the entry's basename.
+    const trashName = '2026-12-22T10-00-00_items';
+    repo.deleteTrashName = trashName;
     repo.listings[''] = listing('', [entry('notes.txt')]);
     await pumpDrive(tester);
 
@@ -296,7 +304,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('drive-action-restore')));
     await tester.pumpAndSettle();
 
-    expect(repo.restored, ['notes.txt']);
+    expect(repo.restored, [trashName]);
     expect(find.text('TRASHED'), findsNothing);
   });
 }

@@ -192,7 +192,8 @@ void main() {
       }),
     );
     stubListing('docs');
-    await repo().delete('docs/old.txt');
+    final trashName = await repo().delete('docs/old.txt');
+    expect(trashName, 'old.txt');
     expect(await db.driveDao.listing('docs'), isNotNull);
   });
 

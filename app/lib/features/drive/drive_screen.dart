@@ -35,7 +35,8 @@ class DriveScreen extends ConsumerStatefulWidget {
 }
 
 class _DriveScreenState extends ConsumerState<DriveScreen> {
-  /// Entries deleted from this screen, keyed by full path to the trash name.
+  /// Entries deleted from this screen, keyed by full path to the exact trash
+  /// name the daemon returned for them.
   ///
   /// The daemon exposes no trash listing, so a restore is only offered while
   /// the row is still on screen; the daemon's own trash stays the fallback.
@@ -239,10 +240,14 @@ class _DriveScreenState extends ConsumerState<DriveScreen> {
     );
     if (confirmed != true || !mounted) return;
     try {
-      await ref.read(driveRepositoryProvider).delete(path);
+      final trashName = await ref.read(driveRepositoryProvider).delete(path);
       if (!mounted) return;
-      // The row is kept (no reload) so its menu can still offer a restore.
-      setState(() => _trashed[path] = name);
+      // The row is kept (no reload) so its menu can still offer a restore of
+      // exactly the trash entry the daemon named; without a name there is
+      // nothing safe to restore.
+      if (trashName != null) {
+        setState(() => _trashed[path] = trashName);
+      }
       _setStatus('Moved $name to trash', error: false);
     } on ApiException catch (e) {
       _setStatus(e.message, error: true);
