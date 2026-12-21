@@ -38,9 +38,9 @@ const path = require("path");
 const HERE = __dirname;
 const SRC = path.join(HERE, "..");
 
-const htmlPath = path.join(SRC, "perla-companion.html");
-const cssPath = path.join(SRC, "perla-companion.html").replace(/\.html$/, ".css");
-const jsPath = path.join(SRC, "perla-companion.js");
+const htmlPath = path.join(SRC, "ui", "perla-companion.html");
+const cssPath = path.join(SRC, "ui", "perla-companion.html").replace(/\.html$/, ".css");
+const jsPath = path.join(SRC, "ui", "perla-companion.js");
 
 let pass = 0;
 let fail = 0;

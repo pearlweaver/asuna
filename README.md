@@ -5,38 +5,35 @@ reachable from a hotkey, a wake word, a web UI, and a phone over Tailscale.
 
 This repo is Perla's home. The machine that runs it is configured by
 `~/nixos-config`, which consumes this repo as a flake input and imports
-`perla.nix` (see [Deploying](#deploying)).
+`nix/perla.nix` (see [Deploying](#deploying)).
 
 ## Layout
 
 | Path | What it is |
 |---|---|
-| `perla.nix` | The home-manager deployment module: installed files, env vars, the MCP servers, the systemd units, the sops secret declarations. |
-| `perla-config.nix` | The settings. They reach the daemon purely as `PERLA_*` environment variables. |
-| `perla-companion.py` | The daemon: OpenCode sessions, STT, TTS, the Drive, vault logging, reminders. |
-| `perla-companion.html/css/js` | The web companion UI sources (assembled into one file at build time). |
-| `perla.sh` | The local hotkey/voice client. |
-| `perla-agent.md`, `persona.md`, `tier1-instructions.md` | Prompts (see [The prompts are not dev docs](#the-prompts-are-not-dev-docs)). |
-| `perla-textify.py` | Document converter loaded by the daemon as a sibling file. |
-| `perla-*-mcp.py` | The four local MCP servers (view-screen, file, reminders, system-action). |
-| `perla-reminder-check.py` | The reminder delivery job. |
-| `opencode-t2-config.nix` | Tier 2's OpenCode config. |
-| `profile.jpg` | Avatar shown in the companion UI. |
+| `nix/` | Deployment. `perla.nix` is the home-manager module (installed files, env vars, the MCP servers, the systemd units, the sops secret declarations); `perla-config.nix` holds the settings, which reach the daemon purely as `PERLA_*` environment variables; `opencode-t2-config.nix` builds Tier 2's OpenCode config. See [`nix/README.md`](nix/README.md) for the deployed-path map. |
+| `daemon/` | The daemon. `perla-companion.py` is the thin launcher; `perla_companion/` is the package it starts (OpenCode sessions, STT, TTS, the Drive, vault logging, reminders). See [`daemon/perla_companion/README.md`](daemon/perla_companion/README.md) for module ownership. |
+| `client/` | `perla.sh`, the local hotkey/voice client. |
+| `mcp/` | The four local MCP servers (`perla-*-mcp.py`: view-screen, file, reminders, system-action). |
+| `tools/` | `perla-textify.py` (document converter loaded by the daemon as a sibling file) and `perla-reminder-check.py` (the reminder delivery job). |
+| `ui/` | The web companion UI sources (`perla-companion.html/css/js`, assembled into one file at build time) and `profile.jpg`, the avatar shown in the companion UI. |
+| `prompts/` | `perla-agent.md`, `persona.md` and `tier1-instructions.md` (see [The prompts are not dev docs](#the-prompts-are-not-dev-docs)). |
 | `tests/` | The test suite (see [Tests](#tests)). |
+| `docs/` | Design and plan notes under `docs/superpowers/`; gitignored scratch, not part of the deployed tree. |
 | `flake.nix` | Exposes `homeManagerModules.default` so the module can be consumed as an input. |
 
 **The daemon reads no Nix config at runtime** — it reads `os.environ`. A new
-setting is a Nix change in `perla-config.nix`, not a code change.
+setting is a Nix change in `nix/perla-config.nix`, not a code change.
 
 ## Deploying
 
 The sops-encrypted secrets stay in the machine config (`~/nixos-config/secrets`),
-so `perla.nix` is a *curried* module: the outer call supplies the secrets
+so `nix/perla.nix` is a *curried* module: the outer call supplies the secrets
 directory, the inner one is the actual home-manager module. `~/nixos-config`
 imports it from `home/home.nix` (and the chillpill / sekaipop profiles) as:
 
 ```nix
-(import "${inputs.perla}/perla.nix" { perlaSecretsDir = ../secrets; })
+(import "${inputs.perla}/nix/perla.nix" { perlaSecretsDir = ../secrets; })
 ```
 
 with the input declared in its `flake.nix` as
@@ -59,11 +56,11 @@ living in a separate repo.
 
 ## The central design idea: one brain, two sessions
 
-`perla-companion.py` is **the only process holding conversation state.** This
-replaced an older split where `perla.sh` talked to OpenCode directly and kept
-its own session file, while the daemon only served the phone — which meant a
-Tier 1 conversation started on your phone was a *different* session from the one
-your laptop hotkey continued.
+The daemon (`daemon/perla_companion/`) is **the only process holding
+conversation state.** This replaced an older split where `perla.sh` talked to
+OpenCode directly and kept its own session file, while the daemon only served
+the phone — which meant a Tier 1 conversation started on your phone was a
+*different* session from the one your laptop hotkey continued.
 
 Now:
 
@@ -106,15 +103,18 @@ the file bodies back out before filing (see [The vault](#the-vault)).
 
 | Tier | Name | Config | Port | What it is |
 |---|---|---|---|---|
-| 1 | voice / quick | inline `xdg.configFile."opencode/opencode-t1.json"` in `perla.nix` | `13101` | Restricted. Top-level `deny` on `edit`, `bash`, `webfetch`, `websearch`, `task`, `todowrite`, `lsp`, `skill`. Keeps the Obsidian MCP + the local MCPs; no superpowers. |
-| 2 | "Full Mode" | `opencode-t2-config.nix` → `opencode-t2.json` | `13102` | Unrestricted. Superpowers + the same local MCPs + edit/bash. |
+| 1 | voice / quick | inline `xdg.configFile."opencode/opencode-t1.json"` in `nix/perla.nix` | `13101` | Restricted. `default_agent = "perla"`; top-level and agent-level `deny` on `edit`, `webfetch`, `websearch`, `task`, `todowrite`, `lsp`, `skill`, with `bash: "ask"` (see below). Keeps the Obsidian MCP + the local MCPs; no superpowers. |
+| 2 | "Full Mode" | `nix/opencode-t2-config.nix` → `opencode-t2.json` | `13102` | Unrestricted. Superpowers + the same local MCPs + edit/bash. |
 
 Two details that are easy to break:
 
-- **Tier 1's denies are top-level in the config, not per-agent.** Tier-1
-  `opencode serve` sessions actually run as `agent=build`, so a deny nested
-  under `agent.perla` was never consulted on a single real turn — Tier 1 was
-  restricted by *instruction alone*. Both failure modes were observed live:
+- **Tier 1's denies are set at both levels.** `default_agent = "perla"` selects
+  the Perla agent, and the same permissions are repeated at the top level as
+  the baseline for any agent without its own block. Historically Tier-1
+  `opencode serve` sessions ran as `agent=build` (no agent was selected), so a
+  deny nested under `agent.perla` was never consulted on a single real turn —
+  Tier 1 was restricted by *instruction alone*. Both failure modes were
+  observed live:
   1. it would write files inside the workspace, straight through the boundary
      the Tier 1 prompt draws;
   2. asked to write *outside* the workspace (`/tmp`), the tool never returned
@@ -138,7 +138,7 @@ Two details that are easy to break:
   The hang that made `ask` unusable is handled daemon-side instead: an
   unanswered permission is auto-rejected after
   `permission_timeout_seconds` (default 90), so a refused tool still surfaces
-  in seconds. **The earlier claim in `perla.nix` that this 403 "no longer
+  in seconds. **The earlier claim in `nix/perla.nix` that this 403 "no longer
   applies" was a false negative** — it was re-tested while the gateway
   happened not to be enforcing. The gate is applied *intermittently and
   per-request*, so it presents as a flaky 403, not a clean failure: the same
@@ -158,21 +158,25 @@ commands; Tier 1's own prompt explicitly refuses those and points at it.
 
 ### The persona is a prompt, not a message
 
-`persona.md` (18 KB) + `tier1-instructions.md` (12 KB) are concatenated into
-the Tier 1 **system prompt** in `perla.nix`. It is a system prompt rather than
-a first message on purpose: a persona sent as a message can fade as the
-conversation grows. Editing `persona.md` changes the daemon's persona hash,
-which is how a long-lived session self-corrects.
+`prompts/persona.md` (18 KB) and `prompts/tier1-instructions.md` (12 KB,
+deployed as `~/.config/perla/AGENTS.md`) are listed by **path** in Tier 1's
+`instructions` array. OpenCode resolves each entry as a file path, glob, or
+URL and silently skips ones that match nothing, so inline text never loads.
+Tier 2 lists `prompts/persona.md` and `tier2-instructions.md` the same way. It
+is a system prompt rather than a first message on purpose: a persona sent as
+a message can fade as the conversation grows. Editing `prompts/persona.md`
+changes the daemon's persona hash, which is how a long-lived session
+self-corrects.
 
 ## The prompts are not dev docs
 
-`tier1-instructions.md` is **Perla's own runtime system prompt** — the Tier 1
+`prompts/tier1-instructions.md` is **Perla's own runtime system prompt** — the Tier 1
 operational instructions, deployed to `~/.config/perla/AGENTS.md` (the source
 is renamed here so that a root-level `AGENTS.md` in this repo is not mistaken
 for developer instructions; the deployed path is unchanged). It tells the
 model what Perla may and may not do. Editing it changes what the assistant is
-told, not what the code does. The same applies to `persona.md` (identity/voice)
-and `perla-agent.md` (the OpenCode agent definition).
+told, not what the code does. The same applies to `prompts/persona.md`
+(identity/voice) and `prompts/perla-agent.md` (the OpenCode agent definition).
 
 If you were sent to fix Perla's behaviour, check whether the bug is in the
 prompt or in the code before editing either.
@@ -197,7 +201,7 @@ When adding a capability, follow the existing shape:
   argument *select among real units* — it is regex-validated against existing
   `systemd --user` units and never becomes a shell string.
 - **The Drive denylist has one source of truth.** `fs_read_exclude_paths` in
-  `perla-config.nix` (`.ssh`, `.gnupg`, `.config/sops`, `.password-store`,
+  `nix/perla-config.nix` (`.ssh`, `.gnupg`, `.config/sops`, `.password-store`,
   browser profiles, and the vault's `Memory/Long-Term`) is colon-joined into
   `PERLA_FS_READ_EXCLUDE` and enforced by the Drive browser — with a hardcoded
   fallback in the daemon so it is never silently empty. Edit the Nix list, not
@@ -215,10 +219,10 @@ bridge, pinned to `obsidian-mcp-server@3.2.9` — do not revert it to bare
 | Server | Source | Tools |
 |---|---|---|
 | obsidian | external, `npx` | vault read/write (gives the model its memory) |
-| view-screen | `perla-view-screen-mcp.py` | `view_screen` |
-| file | `perla-file-mcp.py` | `send_file`, `list_files` |
-| reminders | `perla-reminders-mcp.py` | `create_reminder`, `list_reminders`, `cancel_reminder` |
-| system-action | `perla-system-action-mcp.py` | `system_action` |
+| view-screen | `mcp/perla-view-screen-mcp.py` | `view_screen` |
+| file | `mcp/perla-file-mcp.py` | `send_file`, `list_files` |
+| reminders | `mcp/perla-reminders-mcp.py` | `create_reminder`, `list_reminders`, `cancel_reminder` |
+| system-action | `mcp/perla-system-action-mcp.py` | `system_action` |
 
 They all reach the daemon's `/api/internal/*` routes with `PERLA_COMPANION_PORT`
 (default `8443`). Only `/api/internal/restart` is exempt from auth — deliberate
@@ -293,8 +297,8 @@ parked turns: the model asked something, the client answered, the turn continues
 
 ## The single-file UI build (read this before touching HTML/CSS/JS)
 
-There is no bundler. `perla.nix` assembles `perla-companion.html` +
-`perla-companion.css` + `perla-companion.js` into a **single**
+There is no bundler. `nix/perla.nix` assembles `ui/perla-companion.html` +
+`ui/perla-companion.css` + `ui/perla-companion.js` into a **single**
 `~/.config/perla/perla-companion.html` at build time, using
 `builtins.replaceStrings` on the markers `/* @@PERLA_CSS@@ */` and
 `// @@PERLA_JS@@`.
@@ -346,11 +350,14 @@ stylesheet names are installed by `~/nixos-config/system/modules/fonts.nix`.
 
 ## Conventions
 
-- The daemon is one large `perla-companion.py`; module boundaries are `# ===`
-  banner comments and long docstrings, not classes everywhere.
+- The daemon is a package, `daemon/perla_companion/`, one module per domain;
+  module boundaries are the files themselves, with `# ===` banner comments and
+  long docstrings inside them, not classes everywhere.
 - `perla-textify.py` rasterizes/converts uploaded documents. It is deployed as a
-  **sibling** file and loaded by explicit path — the daemon is installed as an
-  extensionless `~/.local/bin/perla-companion`, so a normal import can't work.
+  **sibling** of the launcher and loaded by explicit path
+  (`PERLA_TEXTIFY_PATH`, exported by the launcher) — the launcher is installed
+  as an extensionless `~/.local/bin/perla-companion`, so a normal import can't
+  work.
   The import is optional: if it fails, the daemon still starts and only document
   uploads report "not available".
 - `perla.sh` is the local hotkey/voice client and sources the same env file the
@@ -364,9 +371,9 @@ stylesheet names are installed by `~/nixos-config/system/modules/fonts.nix`.
 - **`perla-textify.py` needs its deps declared in the module** if you touch
   document conversion; today they are an acknowledged gap, not an oversight you
   introduced. Its runtime deps (`pypdf2image`, `python-docx`, `python-pptx`,
-  `openpyxl`, `poppler-utils`, …) are commented in `perla.nix` as a known gap.
+  `openpyxl`, `poppler-utils`, …) are commented in `nix/perla.nix` as a known gap.
   If a `.pdf`/`.pptx`/`.docx` upload silently fails to convert, that is why.
-- `perla.nix` hardcodes `/home/thedreamdev/...` in several places (the sops key
+- `nix/perla.nix` hardcodes `/home/thedreamdev/...` in several places (the sops key
   path, the `audio_input` ALSA device, fastfetch's asset path), so the config is
   **not relocatable**.
 - Deferred known gaps: real microphone testing, `always` permission

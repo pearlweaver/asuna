@@ -3,7 +3,7 @@
 # This repo owns the app, but not the machine's secrets: the sops-encrypted
 # YAML files stay in nixos-config/secrets, and this module only receives their
 # directory, e.g.
-#   (import "${inputs.perla}/perla.nix" { perlaSecretsDir = ../secrets; })
+#   (import "${inputs.perla}/nix/perla.nix" { perlaSecretsDir = ../secrets; })
 # The module is a curried function for that reason: the outer call supplies
 # perlaSecretsDir, the inner one is the actual home-manager module.
 { perlaSecretsDir }:
@@ -41,9 +41,9 @@ let
   # git add them by name.
   companionHtml = builtins.replaceStrings
     [ "/* @@PERLA_CSS@@ */" "// @@PERLA_JS@@" ]
-    [ (builtins.readFile ./perla-companion.css)
-      (builtins.readFile ./perla-companion.js) ]
-    (builtins.readFile ./perla-companion.html);
+    [ (builtins.readFile ../ui/perla-companion.css)
+      (builtins.readFile ../ui/perla-companion.js) ]
+    (builtins.readFile ../ui/perla-companion.html);
 
   # === Warm TTS environment ===
   #
@@ -215,14 +215,14 @@ in {
   # === Wrapper script ===
   home.file.".local/bin/perla" = {
     force = true;
-    source = ./perla.sh;
+    source = ../client/perla.sh;
     executable = true;
   };
 
   # === Persona prompt ===
   home.file.".config/perla/persona.md" = {
     force = true;
-    source = ./persona.md;
+    source = ../prompts/persona.md;
   };
 
   # === AGENTS.md for OpenCode Tier 1 ===
@@ -234,13 +234,50 @@ in {
   # part that is fixed - it stays exactly as it was.
   home.file.".config/perla/AGENTS.md" = {
     force = true;
-    source = ./tier1-instructions.md;
+    source = ../prompts/tier1-instructions.md;
+  };
+
+  # === Tier 2's Full Mode file-handling rules ===
+  #
+  # OpenCode's `instructions` config takes PATHS, not text (see the Tier 1
+  # config below), so the block that used to be interpolated into
+  # opencode-t2-config.nix is installed as a file and referenced from there.
+  # files_dir is baked in here because the T2 config builder no longer owns
+  # this text.
+  home.file.".config/perla/tier2-instructions.md" = {
+    force = true;
+    text = ''
+      ---
+
+      ## File handling (Full Mode)
+      When asked to create a file (a document, script, export, whatever),
+      save it under ${cfg.files_dir} by default unless the user names a different
+      location. After creating a file the user should receive, call the
+      `send_file` tool with its filename so it actually reaches them in the
+      chat — writing the file alone does not deliver it.
+
+      When asked to send, share, or deliver a file that already exists
+      ("send me X", "can I get that file", "send /path/to/thing.png"), you
+      MUST call the `send_file` tool — do not just describe, comment on, or
+      answer questions about the file instead of sending it, and do not
+      treat the request as answered until the tool has actually run.
+      `send_file` never opens or reads the file's contents (this applies to
+      every file type, including PDFs and images) — it only copies the raw
+      bytes for download, so there is no file type you can't send. Never
+      comment on, describe, or guess at a file's contents from its name
+      alone; you have not seen them. `send_file` also searches Downloads,
+      Documents, and Pictures in addition to ${cfg.files_dir}; if it comes back
+      with multiple or no candidates, ask the user which one they meant
+      rather than guessing, and if a specific path you tried comes back with
+      no matches, say plainly that the path doesn't exist or the name
+      doesn't match rather than inventing a different explanation.
+    '';
   };
 
   # === OpenCode agent definition (provides Perla identity at position 5 — overrides default prompt) ===
   xdg.configFile."opencode/agent/perla.md" = {
     force = true;
-    source = ./perla-agent.md;
+    source = ../prompts/perla-agent.md;
   };
 
 # === OpenCode Tier 1 config (no superpowers — Obsidian MCP only) ===
@@ -249,13 +286,21 @@ in {
         text = builtins.toJSON {
           "$schema" = "https://opencode.ai/config.json";
           model = cfg.opencode_model;
-          # Tier 1 must restrict these AT THE TOP LEVEL, not just on
-          # agent.perla.
+          # Select the Perla agent for every Tier 1 turn. Without this,
+          # `opencode serve` falls back to its default primary agent
+          # (`build`), so nothing under agent.perla below ever applied.
+          default_agent = "perla";
+          # Tier 1 restricts these at BOTH levels: top-level here and again
+          # under agent.perla below. default_agent makes the agent block
+          # active, while the top-level block remains the baseline for any
+          # agent selected without its own permissions. Keep the two in
+          # sync: an agent-level `deny` overrides a top-level `ask` and
+          # removes the tool from the request.
           #
-          # Tier-1 `opencode serve` sessions actually run as agent=build, so
-          # restricts scoped to agent.perla never applied to a single real turn
-          # — Tier 1 was unrestricted by instruction alone. Two consequences,
-          # both observed live:
+          # Before default_agent existed, sessions ran as agent=build and
+          # the agent.perla restricts were dead config — Tier 1 was
+          # restricted by instruction alone. Two consequences, both
+          # observed live:
           #   1. It would happily write files inside the workspace, straight
           #      through the boundary AGENTS.md draws.
           #   2. Asked to write OUTSIDE the workspace (/tmp, /var/tmp), the
@@ -308,17 +353,26 @@ in {
       # mid-history, so Perla's voice faded the longer a chat went on. A
       # system prompt is re-sent every request and can't drift. Tier 1 then
       # layers its operational rules (AGENTS.md) on top.
+      #
+      # These entries are PATHS. OpenCode resolves every `instructions` item
+      # as a file path, glob, or URL, and silently skips one that matches
+      # nothing. Passing the file CONTENTS here (the old builtins.readFile
+      # form) meant each 17KB blob was looked up as a path pattern, matched
+      # nothing, and loaded no persona at all.
       instructions = [
-        (builtins.readFile ./persona.md)
-        (builtins.readFile ./tier1-instructions.md)
+        cfg.persona_prompt
+        "${config.home.homeDirectory}/.config/perla/AGENTS.md"
       ];
       agent = {
         perla = {
           description = "${cfg.assistant_name} — personal AI assistant";
           mode = "primary";
-          prompt = builtins.readFile ./perla-agent.md;
+          prompt = builtins.readFile ../prompts/perla-agent.md;
           permission = {
-            bash = "deny";
+            # "ask", not "deny" — see the free-tier note above. This block is
+            # active now that default_agent selects this agent, so a deny
+            # here would strip bash from the request and trigger the 403.
+            bash = "ask";
             edit = "deny";
             webfetch = "deny";
             task = "deny";
@@ -520,12 +574,13 @@ in {
   # === view_screen MCP server (lets the model decide for itself when it
   # needs to look at the screen, e.g. "what song is playing on my
   # screen" — no fixed phrase list to keep out of date). The actual
-  # capture/lock-check logic lives entirely in perla-companion.py
-  # (capture_screenshot(), already used by the tier0 screenshot command);
+  # capture/lock-check logic lives entirely in the daemon
+  # (daemon/perla_companion/system.py, capture_screenshot(), already used by
+  # the tier0 screenshot command);
   # this script only exposes it as a tool the model can call. ===
   home.file.".local/bin/perla-view-screen-mcp-impl.py" = {
     force = true;
-    source = ./perla-view-screen-mcp.py;
+    source = ../mcp/perla-view-screen-mcp.py;
   };
 
   home.file.".local/bin/perla-view-screen-mcp" = {
@@ -558,11 +613,12 @@ in {
   # === file MCP server (send_file / list_files — lets Perla find and
   # hand back existing files, and lets Tier 2 deliver files it creates,
   # without needing shell/write access in Tier 1). All resolution/
-  # staging logic lives in perla-companion.py; this script only proxies,
+  # staging logic lives in the daemon (daemon/perla_companion/transfer.py);
+  # this script only proxies,
   # same thin shape as view-screen. ===
   home.file.".local/bin/perla-file-mcp-impl.py" = {
     force = true;
-    source = ./perla-file-mcp.py;
+    source = ../mcp/perla-file-mcp.py;
   };
 
   home.file.".local/bin/perla-file-mcp" = {
@@ -592,12 +648,13 @@ in {
   # Reminders.md by hand — the file lives at the vault root, outside the
   # Tier-1 writable allowlist in AGENTS.md, which caused voice/quick
   # replies to refuse or silently fake reminder writes). The schema and
-  # storage logic stay entirely in perla-companion.py (_append_reminder /
+  # storage logic stay entirely in the daemon
+  # (daemon/perla_companion/reminders.py, _append_reminder /
   # _cancel_reminder via POST /api/reminders); this script only proxies
   # the tool calls, same thin shape as the view-screen MCP server. ===
   home.file.".local/bin/perla-reminders-mcp-impl.py" = {
     force = true;
-    source = ./perla-reminders-mcp.py;
+    source = ../mcp/perla-reminders-mcp.py;
   };
 
   home.file.".local/bin/perla-reminders-mcp" = {
@@ -622,16 +679,18 @@ in {
   };
 
   # === system_action MCP server (Replaces the old pre-LLM //word-substring//
-  # tier0 dispatcher in perla-companion.py, which fired on accidental matches
+  # tier0 dispatcher that lived in the monolithic daemon (now
+  # daemon/perla_companion/), which fired on accidental matches
   # like "code block" -> lock screen. Now EVERY message goes to the model, and
   # system actions (lock, shutdown, restart, suspend, mute, unmute, open_app,
   # open_folder) only run when the model deliberately calls this tool. The
-  # allowlist + execution live in perla-companion.py (execute_system_action
-  # behind POST /api/internal/system-action); this script only proxies, same
+  # allowlist + execution live in the daemon
+  # (daemon/perla_companion/system.py, execute_system_action behind
+  # POST /api/internal/system-action); this script only proxies, same
   # thin shape as the reminders / view-screen MCP servers. ===
   home.file.".local/bin/perla-system-action-mcp-impl.py" = {
     force = true;
-    source = ./perla-system-action-mcp.py;
+    source = ../mcp/perla-system-action-mcp.py;
   };
 
   home.file.".local/bin/perla-system-action-mcp" = {
@@ -724,22 +783,35 @@ in {
   # conversation started on the phone continue seamlessly from the laptop
   # hotkey: there's exactly one OpenCode session per tier, not one per
   # surface.
+  # The entrypoint is a thin launcher; the daemon itself is a package. It is
+  # installed under ~/.local/lib/perla (NOT site-packages) because the launcher
+  # puts that directory on sys.path itself, which keeps the deployment path
+  # independent of the interpreter that happens to be on PATH.
   home.file.".local/bin/perla-companion" = {
     force = true;
-    source = ./perla-companion.py;
+    source = ../daemon/perla-companion.py;
     executable = true;
   };
 
+  # recursive: home.file normally takes a single file; this source is a
+  # directory, so every module in it is linked under the same target path.
+  home.file.".local/lib/perla/perla_companion" = {
+    force = true;
+    source = ../daemon/perla_companion;
+    recursive = true;
+  };
+
   # === Document converter (sibling module) ===
-  # perla-companion.py loads this by path next to itself at runtime (see
-  # the perla_textify import shim near the top of perla-companion.py) —
+  # The launcher (daemon/perla-companion.py) exports PERLA_TEXTIFY_PATH
+  # pointing at this file next to it, and the daemon
+  # (daemon/perla_companion/uploads.py) loads it by path at runtime —
   # it's deployed as a plain .py file (not executable, not on PATH)
   # because it's a library, not an entrypoint: PDF/PPTX get rasterized
   # into page-image PNGs and merged into the same attach path as a user-
   # uploaded image; DOCX/XLSX/ODT/IPYNB get extracted as text and inlined
   # into the prompt the same way a .py/.md upload already is. Missing
   # this file (or a missing runtime dependency it needs) degrades
-  # gracefully — perla-companion.py catches the import failure and just
+  # gracefully — the daemon catches the import failure and just
   # disables document-format uploads rather than failing to start.
   #
   # Runtime dependencies this module needs, NOT yet declared anywhere in
@@ -757,11 +829,12 @@ in {
   # (plain text/code, images) keeps working.
   home.file.".local/bin/perla-textify.py" = {
     force = true;
-    source = ./perla-textify.py;
+    source = ../tools/perla-textify.py;
   };
 
   # The ASSEMBLED page lands here, not the marker-bearing source: the path is
-  # hardcoded in perla-companion.py (_start_server) and cannot be renamed.
+  # hardcoded in the daemon (daemon/perla_companion/sessions.py,
+  # SessionManager._start_server) and cannot be renamed.
   home.file.".config/perla/perla-companion.html" = {
     force = true;
     text = companionHtml;
@@ -771,7 +844,7 @@ in {
   # header, and favicon) ===
   home.file.".config/perla/profile.jpg" = {
     force = true;
-    source = ./profile.jpg;
+    source = ../ui/profile.jpg;
   };
 
   # === T1 OpenCode server (restricted — Obsidian MCP only, no shell) ===
@@ -803,8 +876,8 @@ in {
 
   # === T2 OpenCode server (full mode — superpowers + the same local MCPs
   # as Tier 1, from its own isolated config dir). Spawned on demand by the
-  # companion daemon (perla-companion.py _start_server), NOT a systemd
-  # service — the exact lifecycle Tier 2 had when it ran plain
+  # companion daemon (daemon/perla_companion/sessions.py,
+  # SessionManager._start_server), NOT a systemd service — the exact lifecycle Tier 2 had when it ran plain
   # `opencode serve --port ...` against the hand-managed config, only with
   # the hand-managed config replaced by the repo-managed opencode-t2.json. ===
   home.file.".local/bin/perla-t2-server" = {
@@ -915,6 +988,9 @@ in {
     Service = {
       Type = "simple";
       Environment = [
+        # The package is linked read-only from the Nix store; writing
+        # __pycache__ next to it can never succeed, so do not try.
+        "PYTHONDONTWRITEBYTECODE=1"
         "PERLA_NAME=${cfg.assistant_name}"
         "PERLA_PERSONA=${cfg.persona_prompt}"
         "PERLA_MODEL=${cfg.opencode_model}"
@@ -997,7 +1073,7 @@ in {
   # warning and the desktop notification still fires).
   home.file.".local/bin/perla-reminder-check" = {
     force = true;
-    source = ./perla-reminder-check.py;
+    source = ../tools/perla-reminder-check.py;
     executable = true;
   };
 

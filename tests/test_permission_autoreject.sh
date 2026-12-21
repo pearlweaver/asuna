@@ -19,16 +19,18 @@
 # But `ask` reintroduces the hang documented in AGENTS.md: in headless serve
 # mode an unanswered permission has no UI to prompt in, so the turn sits until
 # the 900s turn timeout. Questions already have an auto-dismiss timer;
-# permissions had none (perla-companion.py: "unlike a question it has no timer
-# of its own"). So the fix is BOTH halves: bash becomes "ask", and an
-# unanswered permission is auto-rejected on a short timer.
+# permissions had none (daemon/perla_companion/turns.py: "unlike a question
+# it has no timer of its own"). So the fix is BOTH halves: bash becomes "ask",
+# and an unanswered permission is auto-rejected on a short timer.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-PY="$HERE/../perla-companion.py"
-NIX="$HERE/../perla.nix"
-CFG="$HERE/../perla-config.nix"
+NIX="$HERE/../nix/perla.nix"
+CFG="$HERE/../nix/perla-config.nix"
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
+# The daemon is a package now; the tests read it as one concatenated stream.
+PY="$WORK/daemon.py"
+"$HERE/daemon_source.sh" > "$PY"
 
 pass=0; fail=0
 ok()  { echo "  PASS  $1"; pass=$((pass + 1)); }

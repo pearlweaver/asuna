@@ -13,9 +13,10 @@
 # a file during the turn, WITHOUT depending on OpenCode's response shape.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SRC="$HERE/../perla-companion.py"
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 rm -rf "$WORK"; mkdir -p "$WORK"
+SRC="$WORK/daemon.py"
+"$HERE/daemon_source.sh" > "$SRC"
 
 pass=0; fail=0
 ok()  { echo "  PASS  $1"; pass=$((pass+1)); }
@@ -33,7 +34,10 @@ def block(start_idx):
     """Return source from start_idx through the end of that top-level block."""
     out = [lines[start_idx]]
     for l in lines[start_idx + 1:]:
-        if l.strip() and not l[0].isspace() and not l.lstrip().startswith("#"):
+        # Any top-level line ends the block -- including a section comment:
+        # comments inside a function body are indented, so a column-0 comment
+        # belongs to whatever comes next, not to this function.
+        if l.strip() and not l[0].isspace():
             break
         if l.strip() and l[0].isspace() and re.match(r"^\S", l):
             break
