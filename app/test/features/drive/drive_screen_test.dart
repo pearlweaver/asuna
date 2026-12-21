@@ -1,0 +1,302 @@
+import 'package:dio/dio.dart';
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:perla/core/api/api_client.dart';
+import 'package:perla/core/clock.dart';
+import 'package:perla/core/connectivity/connectivity_controller.dart';
+import 'package:perla/data/db/app_database.dart';
+import 'package:perla/data/models/drive.dart';
+import 'package:perla/data/repositories/cached.dart';
+import 'package:perla/data/repositories/drive_repository.dart';
+import 'package:perla/features/drive/drive_providers.dart';
+import 'package:perla/features/drive/drive_screen.dart';
+import 'package:perla/ui/theme/sao_theme.dart';
+import 'package:perla/ui/widgets/sao_window.dart';
+import 'package:perla/ui/widgets/selection_bar.dart';
+
+/// A pinned "now" so cache ages render deterministically.
+class _FixedClock implements Clock {
+  _FixedClock(this.fixed);
+
+  final DateTime fixed;
+
+  @override
+  DateTime now() => fixed;
+}
+
+/// The reachability seam, mutable so a test can flip the daemon offline.
+class _FakeOnline implements OnlineStatus {
+  _FakeOnline(this.online);
+
+  bool online;
+
+  @override
+  bool get isOnline => online;
+}
+
+/// Fake of the concrete repository: every read and mutation returns the queued
+/// result and records the request, so the screen never touches the network.
+class _FakeDriveRepository extends DriveRepository {
+  _FakeDriveRepository(AppDatabase db, Clock clock, OnlineStatus online)
+    : super(
+        api: ApiClient(dio: Dio(BaseOptions(baseUrl: 'http://x'))),
+        db: db,
+        online: online,
+        clock: clock,
+      );
+
+  /// The listing each directory returns; unset paths list as empty.
+  final Map<String, Cached<DriveListing>> listings = {};
+
+  final List<String> listRequests = [];
+  final List<String> viewed = [];
+  final List<String> deleted = [];
+  final List<String> restored = [];
+  final List<({String from, String to})> copies = [];
+  final List<({String from, String to})> moves = [];
+
+  String viewResult = '';
+
+  @override
+  Future<Cached<DriveListing>> list(
+    String path, {
+    bool hidden = false,
+    bool refresh = false,
+  }) async {
+    listRequests.add(path);
+    return listings[path] ??
+        Cached(
+          value: DriveListing(path: path, entries: const []),
+        );
+  }
+
+  @override
+  Future<String> view(String path) async {
+    viewed.add(path);
+    return viewResult;
+  }
+
+  @override
+  Future<void> delete(String path) async {
+    deleted.add(path);
+  }
+
+  @override
+  Future<void> restore(String path) async {
+    restored.add(path);
+  }
+
+  @override
+  Future<void> copy(String from, String to) async {
+    copies.add((from: from, to: to));
+  }
+
+  @override
+  Future<void> move(String from, String to) async {
+    moves.add((from: from, to: to));
+  }
+}
+
+DriveEntry entry(
+  String name, {
+  bool isDir = false,
+  int size = 0,
+  String modified = '2026-12-21T09:00:00',
+}) => DriveEntry(name: name, isDir: isDir, size: size, modified: modified);
+
+Cached<DriveListing> listing(
+  String path,
+  List<DriveEntry> entries, {
+  DateTime? fetchedAt,
+}) => Cached(
+  value: DriveListing(path: path, entries: entries),
+  fetchedAt: fetchedAt,
+);
+
+void main() {
+  late AppDatabase db;
+  late _FakeOnline online;
+  late _FakeDriveRepository repo;
+
+  setUp(() {
+    db = AppDatabase.forTesting(NativeDatabase.memory());
+    online = _FakeOnline(true);
+    repo = _FakeDriveRepository(
+      db,
+      _FixedClock(DateTime(2026, 12, 21, 10)),
+      online,
+    );
+  });
+
+  tearDown(() => db.close());
+
+  Future<void> pumpDrive(
+    WidgetTester tester, {
+    Size size = const Size(1200, 800),
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          driveRepositoryProvider.overrideWithValue(repo),
+          driveOnlineProvider.overrideWithValue(online),
+        ],
+        child: MaterialApp(theme: Sao.dark, home: const DriveScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('lists entries and descends into directories', (tester) async {
+    repo.listings[''] = listing('', [
+      entry('docs', isDir: true),
+      entry('notes.txt', size: 12, modified: '2026-12-21T09:05:00'),
+    ]);
+    repo.listings['docs'] = listing('docs', [entry('inner.txt', size: 3)]);
+    await pumpDrive(tester);
+
+    expect(find.text('docs'), findsOneWidget);
+    expect(find.text('notes.txt'), findsOneWidget);
+    // Wide layout carries the file's size and modified stamp.
+    expect(find.text('12B'), findsOneWidget);
+    expect(find.text('12-21 09:05'), findsOneWidget);
+    expect(find.byKey(const ValueKey('drive-crumb-root')), findsOneWidget);
+    expect(find.byKey(const ValueKey('drive-crumb-0')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('drive-entry-docs')));
+    await tester.pumpAndSettle();
+
+    expect(repo.listRequests, ['', 'docs']);
+    expect(find.text('inner.txt'), findsOneWidget);
+    expect(find.text('notes.txt'), findsNothing);
+    expect(find.byKey(const ValueKey('drive-crumb-0')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('drive-crumb-root')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('notes.txt'), findsOneWidget);
+    expect(find.text('inner.txt'), findsNothing);
+  });
+
+  testWidgets('offline cached listing disables mutations', (tester) async {
+    online.online = false;
+    repo.listings[''] = listing('', [
+      entry('notes.txt'),
+    ], fetchedAt: DateTime(2026, 12, 21, 9, 30));
+    await pumpDrive(tester);
+
+    expect(find.byKey(const ValueKey('drive-cached')), findsOneWidget);
+    expect(find.text('as of 09:30'), findsOneWidget);
+
+    GestureDetector ringOf(Key key) => tester.widget<GestureDetector>(
+      find.descendant(
+        of: find.byKey(key),
+        matching: find.byType(GestureDetector),
+      ),
+    );
+    expect(
+      ringOf(const ValueKey('drive-upload')).onTap,
+      isNull,
+      reason: 'uploading needs the daemon',
+    );
+    expect(
+      ringOf(const ValueKey('drive-new-folder')).onTap,
+      isNull,
+      reason: 'creating a folder needs the daemon',
+    );
+    expect(ringOf(const ValueKey('drive-refresh')).onTap, isNotNull);
+    expect(ringOf(const ValueKey('drive-hidden')).onTap, isNotNull);
+
+    await tester.tap(find.byKey(const ValueKey('drive-entry-notes.txt')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SaoWindow), findsOneWidget);
+    for (final action in [
+      'view',
+      'download',
+      'add-to-chat',
+      'copy',
+      'move',
+      'delete',
+    ]) {
+      expect(
+        tester
+            .widget<SaoSelectionRow>(
+              find.byKey(ValueKey('drive-action-$action')),
+            )
+            .onTap,
+        isNull,
+        reason: '$action needs the daemon',
+      );
+    }
+  });
+
+  testWidgets('viewing a text file shows its content in a SaoWindow', (
+    tester,
+  ) async {
+    repo.listings[''] = listing('', [entry('notes.txt')]);
+    repo.viewResult = 'hello from the daemon';
+    await pumpDrive(tester);
+
+    // A long press opens the same item menu as a tap.
+    await tester.longPress(find.byKey(const ValueKey('drive-entry-notes.txt')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('drive-action-view')));
+    await tester.pumpAndSettle();
+
+    expect(repo.viewed, ['notes.txt']);
+    expect(find.byType(SaoWindow), findsOneWidget);
+    expect(find.text('hello from the daemon'), findsOneWidget);
+  });
+
+  testWidgets('narrow layout drops the size and modified columns', (
+    tester,
+  ) async {
+    repo.listings[''] = listing('', [
+      entry('notes.txt', size: 12, modified: '2026-12-21T09:05:00'),
+    ]);
+    await pumpDrive(tester, size: const Size(400, 800));
+
+    expect(find.text('notes.txt'), findsOneWidget);
+    expect(find.text('12B'), findsNothing);
+    expect(find.text('12-21 09:05'), findsNothing);
+  });
+
+  testWidgets('a deleted entry stays listed as trashed and restores', (
+    tester,
+  ) async {
+    repo.listings[''] = listing('', [entry('notes.txt')]);
+    await pumpDrive(tester);
+
+    await tester.tap(find.byKey(const ValueKey('drive-entry-notes.txt')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('drive-action-delete')));
+    await tester.pumpAndSettle();
+
+    // Deleting asks first.
+    expect(find.byType(SaoWindow), findsOneWidget);
+    expect(repo.deleted, isEmpty);
+
+    await tester.tap(find.byKey(const ValueKey('window-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(repo.deleted, ['notes.txt']);
+    expect(find.text('TRASHED'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('drive-entry-notes.txt')));
+    await tester.pumpAndSettle();
+
+    // In the trash the menu offers restore instead of delete.
+    expect(find.byKey(const ValueKey('drive-action-delete')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('drive-action-restore')));
+    await tester.pumpAndSettle();
+
+    expect(repo.restored, ['notes.txt']);
+    expect(find.text('TRASHED'), findsNothing);
+  });
+}
