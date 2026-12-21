@@ -26,9 +26,10 @@ Path triangleConnectorPath({
 /// Selected rows are a full-bleed solid amber band with [SaoColors.onSelection]
 /// text; unselected rows are transparent with a single bottom hairline. The
 /// optional [leading] widget sits before [label] and inherits the row's icon
-/// colour. When [showConnector] is true a [triangleConnectorPath] triangle is
-/// painted in a 14px gutter to the left, vertically centred on the row, amber
-/// when selected and muted otherwise.
+/// colour; the optional [trailing] widget is right-aligned after it (e.g. an
+/// `ON` / `OFF` state label). When [showConnector] is true a
+/// [triangleConnectorPath] triangle is painted in a 14px gutter to the left,
+/// vertically centred on the row, amber when selected and muted otherwise.
 ///
 /// Plain [GestureDetector] by design: the theme disables ink splashes and the
 /// widget must not depend on the Material ink machinery.
@@ -37,6 +38,7 @@ class SaoSelectionRow extends StatelessWidget {
     super.key,
     required this.label,
     this.leading,
+    this.trailing,
     this.selected = false,
     this.onTap,
     this.showConnector = false,
@@ -44,6 +46,7 @@ class SaoSelectionRow extends StatelessWidget {
 
   final String label;
   final Widget? leading;
+  final Widget? trailing;
   final bool selected;
   final VoidCallback? onTap;
   final bool showConnector;
@@ -83,6 +86,7 @@ class SaoSelectionRow extends StatelessWidget {
                 style: textTheme.bodyMedium?.copyWith(color: foreground),
               ),
             ),
+            if (trailing != null) ...[const SizedBox(width: 8), trailing!],
           ],
         ),
       ),

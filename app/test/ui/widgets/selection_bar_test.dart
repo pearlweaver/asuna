@@ -62,6 +62,22 @@ void main() {
     expect(taps, 1);
   });
 
+  testWidgets('trailing widget is right-aligned after the label',
+      (tester) async {
+    await tester.pumpWidget(_app(
+      SaoSelectionRow(
+        label: 'TTS autoplay',
+        trailing: const Text('ON'),
+        onTap: () {},
+      ),
+    ));
+    expect(find.text('ON'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('ON')).dx,
+      greaterThan(tester.getTopRight(find.text('TTS autoplay')).dx),
+    );
+  });
+
   testWidgets('connector is vertically centered on the row', (tester) async {
     await tester.pumpWidget(_app(
       SaoSelectionRow(
