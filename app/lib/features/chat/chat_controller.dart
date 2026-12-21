@@ -237,6 +237,18 @@ class ChatController extends ChangeNotifier {
     await _queue.retry(itemId);
   }
 
+  /// Removes a message from the transcript and drops its outbox row.
+  ///
+  /// Used by the failed-message chip: the queue deletes the persisted item,
+  /// so the transcript and the outbox agree again.
+  Future<void> dismiss(String itemId) async {
+    if (_remove(itemId)) {
+      _lastError = null;
+      _publish();
+    }
+    await _queue.dismiss(itemId);
+  }
+
   @override
   void dispose() {
     _disposed = true;
@@ -319,6 +331,18 @@ class ChatController extends ChangeNotifier {
           messages[i] = update(messages[i]);
           return true;
         }
+      }
+    }
+    return false;
+  }
+
+  /// Drops the message with [id] from its tier's transcript.
+  bool _remove(String id) {
+    for (final messages in _byTier.values) {
+      final index = messages.indexWhere((message) => message.id == id);
+      if (index >= 0) {
+        messages.removeAt(index);
+        return true;
       }
     }
     return false;

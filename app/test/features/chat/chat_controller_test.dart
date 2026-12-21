@@ -416,6 +416,27 @@ void main() {
     expect(controller.state.lastError, isNull);
   });
 
+  test('dismiss drops the failed message and its outbox row', () async {
+    adapter.onPost(
+      '/api/text',
+      data: {'message': 'doomed', 'tier': 1},
+      (s) => s.throws(0, DioException(requestOptions: RequestOptions())),
+    );
+
+    await controller.sendText('doomed');
+    await waitIdle();
+    final failed = messages(1).single;
+    expect(failed.status, MessageStatus.failed);
+    expect(await db.outboxDao.all(), hasLength(1));
+
+    await controller.dismiss(failed.id);
+    await waitIdle();
+
+    expect(messages(1), isEmpty);
+    expect(await db.outboxDao.all(), isEmpty);
+    expect(controller.state.lastError, isNull);
+  });
+
   test('sendText carries image and text attachments to the queue', () async {
     adapter.onPost(
       '/api/text',

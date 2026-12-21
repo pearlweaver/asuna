@@ -43,9 +43,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   bool _recording = false;
   String? _composerError;
 
-  /// Failed messages the user dismissed from the transcript view.
-  final Set<String> _dismissed = {};
-
   @override
   void initState() {
     super.initState();
@@ -99,7 +96,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     });
   }
 
-  void _dismiss(String id) => setState(() => _dismissed.add(id));
+  void _dismiss(String id) =>
+      unawaited(ref.read(chatControllerProvider).dismiss(id));
 
   // --- microphone -----------------------------------------------------------
 
@@ -186,10 +184,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           child: ListenableBuilder(
             listenable: controller,
             builder: (context, _) {
-              final messages = controller.state
-                  .messagesFor(_tier)
-                  .where((message) => !_dismissed.contains(message.id))
-                  .toList();
+              final messages = controller.state.messagesFor(_tier);
               final busy = messages.any(
                 (message) => message.status == MessageStatus.pending,
               );

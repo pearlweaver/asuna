@@ -59,6 +59,7 @@ class _FakeChatController extends ChangeNotifier implements ChatController {
   final List<String> permissionAnswers = [];
   final List<bool> confirms = [];
   final List<String> retried = [];
+  final List<String> dismissed = [];
   final List<int> interrupted = [];
 
   @override
@@ -102,6 +103,24 @@ class _FakeChatController extends ChangeNotifier implements ChatController {
   @override
   Future<void> retry(String itemId) async {
     retried.add(itemId);
+  }
+
+  @override
+  Future<void> dismiss(String itemId) async {
+    dismissed.add(itemId);
+    emit(
+      ChatState(
+        byTier: {
+          for (final entry in _state.byTier.entries)
+            entry.key: [
+              for (final message in entry.value)
+                if (message.id != itemId) message,
+            ],
+        },
+        prompt: _state.prompt,
+        lastError: _state.lastError,
+      ),
+    );
   }
 }
 
@@ -370,6 +389,7 @@ void main() {
 
     await tester.tap(inChip('bad', 'outbox-dismiss'));
     await tester.pump();
+    expect(chat.dismissed, ['bad']);
     expect(find.text('broken'), findsNothing);
   });
 
