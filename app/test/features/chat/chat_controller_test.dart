@@ -1,0 +1,479 @@
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http_mock_adapter/http_mock_adapter.dart';
+import 'package:perla/core/api/api_client.dart';
+import 'package:perla/core/api/api_exception.dart';
+import 'package:perla/core/clock.dart';
+import 'package:perla/core/notifications/notification_service.dart';
+import 'package:perla/data/db/app_database.dart';
+import 'package:perla/data/models/history.dart';
+import 'package:perla/data/queue/send_item.dart';
+import 'package:perla/data/queue/send_queue.dart';
+import 'package:perla/data/repositories/cached.dart';
+import 'package:perla/data/repositories/history_repository.dart';
+import 'package:perla/features/chat/chat_controller.dart';
+import 'package:perla/features/chat/chat_message.dart';
+
+class _Clock implements Clock {
+  _Clock([DateTime? now]) : _now = now ?? DateTime(2026, 12, 21, 10);
+
+  final DateTime _now;
+
+  @override
+  DateTime now() => _now;
+}
+
+/// Fake of the narrow [HistoryReader] seam (R7): no concrete repo needed.
+class _History implements HistoryReader {
+  _History([List<HistoryEntry>? entries]) : entries = entries ?? [];
+
+  final List<HistoryEntry> entries;
+  final List<String> days = [];
+
+  /// When set, [day] throws it instead of returning [entries].
+  Object? error;
+
+  @override
+  Future<Cached<List<HistoryEntry>>> day(
+    String date, {
+    bool refresh = false,
+  }) async {
+    days.add(date);
+    final error = this.error;
+    if (error != null) throw error;
+    return Cached(value: entries);
+  }
+}
+
+/// Fake of the narrow [ReplyNotifier] seam (R7).
+class _Notifier implements ReplyNotifier {
+  final List<String> replies = [];
+
+  @override
+  Future<void> notifyReply(String text) async {
+    replies.add(text);
+  }
+}
+
+void main() {
+  late Dio dio;
+  late DioAdapter adapter;
+  late AppDatabase db;
+  late SendQueue queue;
+  late _History history;
+  late _Notifier notifier;
+  late ChatController controller;
+  late bool visible;
+
+  setUp(() {
+    db = AppDatabase.forTesting(NativeDatabase.memory());
+    dio = Dio(BaseOptions(baseUrl: 'http://x'));
+    adapter = DioAdapter(dio: dio);
+    queue = SendQueue(
+      api: ApiClient(dio: dio),
+      outbox: db.outboxDao,
+      clock: _Clock(),
+    );
+    history = _History();
+    notifier = _Notifier();
+    visible = true;
+    controller = ChatController(
+      queue: queue,
+      history: history,
+      notifier: notifier,
+      clock: _Clock(),
+      isVisible: () => visible,
+    );
+    queue.setOnline(true);
+    queue.setForeground(true);
+  });
+
+  tearDown(() async {
+    controller.dispose();
+    await queue.disposeQueue();
+    await db.close();
+  });
+
+  Future<void> waitIdle() => pumpEventQueue();
+
+  List<ChatMessage> messages(int tier) => controller.state.messagesFor(tier);
+
+  Map<String, dynamic> questionPayload() => {
+    'question_required': true,
+    'request_id': 'que_1',
+    'questions': [
+      {
+        'key': 'k',
+        'question': 'Q?',
+        'description': '',
+        'multiple': false,
+        'custom': true,
+        'options': <Object>[],
+      },
+    ],
+    'tier': 1,
+  };
+
+  test('a reply appends an assistant message to the right tier', () async {
+    adapter.onPost(
+      '/api/text',
+      data: {'message': 'hi', 'tier': 1},
+      (s) => s.reply(200, {'text': 'yo', 'tier': 1}),
+    );
+
+    await controller.sendText('hi');
+    await waitIdle();
+
+    final tier1 = messages(1);
+    expect(tier1.map((m) => m.role), [MessageRole.user, MessageRole.assistant]);
+    expect(tier1.map((m) => m.text), ['hi', 'yo']);
+    expect(tier1.first.status, MessageStatus.sent);
+    expect(tier1.last.status, MessageStatus.sent);
+  });
+
+  test(
+    'a question sets state.prompt and the answered turn appends the reply',
+    () async {
+      adapter.onPost(
+        '/api/text',
+        data: {'message': 'hi', 'tier': 1},
+        (s) => s.reply(200, questionPayload()),
+      );
+      // The exact body is the assertion: http_mock_adapter only matches a
+      // request whose payload equals this map (R20).
+      adapter.onPost(
+        '/api/question',
+        data: {
+          'tier': 1,
+          'request_id': 'que_1',
+          'answers': [
+            ['yes'],
+          ],
+          'dismiss': false,
+        },
+        (s) => s.reply(200, {'text': 'done', 'tier': 1}),
+      );
+
+      await controller.sendText('hi');
+      await waitIdle();
+
+      final prompt = controller.state.prompt;
+      expect(prompt, isA<QuestionPrompt>());
+      expect((prompt! as QuestionPrompt).requestId, 'que_1');
+
+      await controller.answerQuestion([
+        ['yes'],
+      ]);
+      await waitIdle();
+
+      expect(controller.state.prompt, isNull);
+      expect(messages(1).last.role, MessageRole.assistant);
+      expect(messages(1).last.text, 'done');
+    },
+  );
+
+  test('a failed item shows an error chip on the user message', () async {
+    adapter.onPost(
+      '/api/text',
+      data: {'message': 'hi', 'tier': 1},
+      (s) => s.throws(0, DioException(requestOptions: RequestOptions())),
+    );
+
+    await controller.sendText('hi');
+    await waitIdle();
+
+    final user = messages(1).single;
+    expect(user.role, MessageRole.user);
+    expect(user.status, MessageStatus.failed);
+    expect(controller.state.lastError, contains('check history'));
+  });
+
+  test(
+    'tiers are isolated: a tier 2 reply never lands in the tier 1 transcript',
+    () async {
+      adapter.onPost(
+        '/api/text',
+        data: {'message': 'two', 'tier': 2},
+        (s) => s.reply(200, {'text': 'reply two', 'tier': 2}),
+      );
+
+      await controller.sendText('two', tier: 2);
+      await waitIdle();
+
+      expect(messages(2).map((m) => m.text), ['two', 'reply two']);
+      expect(messages(1), isEmpty);
+    },
+  );
+
+  test('loadToday seeds each tier from today\'s history in order, skipping empties', () async {
+    history.entries.addAll([
+      HistoryEntry(
+        time: '09:00',
+        tier: 1,
+        source: 'text',
+        input: 'hello',
+        response: 'hi there',
+      ),
+      HistoryEntry(
+        time: '09:05',
+        tier: 2,
+        source: 'voice',
+        input: '',
+        response: 'only reply',
+      ),
+      HistoryEntry(
+        time: '09:10',
+        tier: 1,
+        source: 'text',
+        input: 'again',
+        response: '',
+      ),
+      HistoryEntry(
+        time: '09:15',
+        tier: 1,
+        source: 'text',
+        input: '',
+        response: '',
+      ),
+    ]);
+
+    await controller.loadToday();
+
+    expect(history.days, ['2026-12-21']);
+    expect(messages(1).map((m) => '${m.role.name}:${m.text}'), [
+      'user:hello',
+      'assistant:hi there',
+      'user:again',
+    ]);
+    expect(messages(2).map((m) => '${m.role.name}:${m.text}'), [
+      'assistant:only reply',
+    ]);
+    expect(messages(1).first.at, DateTime(2026, 12, 21, 9));
+    expect(messages(1).first.status, MessageStatus.sent);
+  });
+
+  test('loadToday keeps the transcript when history fails', () async {
+    history.entries.add(
+      HistoryEntry(
+        time: '09:00',
+        tier: 1,
+        source: 'text',
+        input: 'kept',
+        response: '',
+      ),
+    );
+    await controller.loadToday();
+    expect(messages(1), hasLength(1));
+
+    history.error = const ApiException(message: 'offline');
+    await controller.loadToday();
+
+    expect(controller.state.lastError, 'offline');
+    expect(messages(1).single.text, 'kept');
+  });
+
+  test('sendVoice queues the clip and settles its bubble on the reply', () async {
+    final file = File(
+      '${Directory.systemTemp.path}/chat_voice_${DateTime.now().microsecondsSinceEpoch}.webm',
+    );
+    await file.writeAsBytes([1, 2, 3]);
+    addTearDown(file.deleteSync);
+    adapter.onPost(
+      '/api/voice',
+      data: Matchers.any,
+      (s) => s.reply(200, {'text': 'heard you', 'tier': 1}),
+    );
+
+    await controller.sendVoice(file.path);
+    await waitIdle();
+
+    expect(messages(1).map((m) => m.text), ['Voice message', 'heard you']);
+    expect(messages(1).first.status, MessageStatus.sent);
+  });
+
+  test(
+    'a reply notifies through ReplyNotifier only while not visible',
+    () async {
+      adapter.onPost(
+        '/api/text',
+        data: {'message': 'one', 'tier': 1},
+        (s) => s.reply(200, {'text': 'first', 'tier': 1}),
+      );
+      adapter.onPost(
+        '/api/text',
+        data: {'message': 'two', 'tier': 1},
+        (s) => s.reply(200, {'text': 'second', 'tier': 1}),
+      );
+
+      visible = false;
+      await controller.sendText('one');
+      await waitIdle();
+
+      visible = true;
+      await controller.sendText('two');
+      await waitIdle();
+
+      expect(notifier.replies, ['first']);
+    },
+  );
+
+  test(
+    'interrupt clears the prompt and marks in-flight messages interrupted',
+    () async {
+      adapter.onPost(
+        '/api/text',
+        data: {'message': 'hi', 'tier': 1},
+        (s) => s.reply(200, questionPayload()),
+      );
+      adapter.onPost(
+        '/api/interrupt',
+        data: {'tier': 1},
+        (s) => s.reply(200, {'ok': true}),
+      );
+
+      await controller.sendText('hi');
+      await waitIdle();
+      expect(controller.state.prompt, isA<QuestionPrompt>());
+
+      await controller.interrupt(1);
+      await waitIdle();
+
+      expect(controller.state.prompt, isNull);
+      expect(messages(1).single.status, MessageStatus.interrupted);
+    },
+  );
+
+  test('rejecting a confirm appends a cancelled assistant message', () async {
+    adapter.onPost(
+      '/api/text',
+      data: {'message': 'delete it', 'tier': 1},
+      (s) =>
+          s.reply(200, {'text': 'Sure?', 'confirm_required': true, 'tier': 1}),
+    );
+
+    await controller.sendText('delete it');
+    await waitIdle();
+    expect(controller.state.prompt, isA<ConfirmPrompt>());
+
+    await controller.confirm(false);
+    await waitIdle();
+
+    expect(controller.state.prompt, isNull);
+    expect(messages(1).last.role, MessageRole.assistant);
+    expect(messages(1).last.text, 'cancelled');
+  });
+
+  test('confirming resends the turn and appends its reply', () async {
+    adapter.onPost(
+      '/api/text',
+      data: {'message': 'delete it', 'tier': 1},
+      (s) =>
+          s.reply(200, {'text': 'Sure?', 'confirm_required': true, 'tier': 1}),
+    );
+    adapter.onPost(
+      '/api/text',
+      data: {'message': 'delete it', 'tier': 1, 'confirm': true},
+      (s) => s.reply(200, {'text': 'done', 'tier': 1}),
+    );
+
+    await controller.sendText('delete it');
+    await waitIdle();
+    expect(controller.state.prompt, isA<ConfirmPrompt>());
+
+    await controller.confirm(true);
+    await waitIdle();
+
+    expect(controller.state.prompt, isNull);
+    expect(messages(1).last.text, 'done');
+  });
+
+  test('retry re-pends a failed message and the reply settles it', () async {
+    adapter.onPost(
+      '/api/text',
+      data: {'message': 'hi', 'tier': 1},
+      (s) => s.throws(0, DioException(requestOptions: RequestOptions())),
+    );
+
+    await controller.sendText('hi');
+    await waitIdle();
+    final id = messages(1).single.id;
+    expect(messages(1).single.status, MessageStatus.failed);
+
+    adapter.reset();
+    adapter.onPost(
+      '/api/text',
+      data: {'message': 'hi', 'tier': 1},
+      (s) => s.reply(200, {'text': 'yo', 'tier': 1}),
+    );
+
+    await controller.retry(id);
+    await waitIdle();
+
+    expect(messages(1).map((m) => m.text), ['hi', 'yo']);
+    expect(controller.state.lastError, isNull);
+  });
+
+  test('sendText carries image and text attachments to the queue', () async {
+    adapter.onPost(
+      '/api/text',
+      data: {
+        'message': 'look',
+        'tier': 2,
+        'images': ['data:image/png;base64,AA'],
+        'text_files': [
+          {'filename': 'a.txt', 'data': 'data:text/plain;base64,QQ=='},
+        ],
+      },
+      (s) => s.reply(200, {'text': 'seen', 'tier': 2}),
+    );
+
+    await controller.sendText(
+      'look',
+      tier: 2,
+      imageDataUrls: ['data:image/png;base64,AA'],
+      textFiles: [
+        const TextAttachment(
+          filename: 'a.txt',
+          dataUrl: 'data:text/plain;base64,QQ==',
+        ),
+      ],
+    );
+    await waitIdle();
+
+    expect(messages(2).first.imageUrl, 'data:image/png;base64,AA');
+    expect(messages(2).first.tier, 2);
+  });
+
+  test('a permission prompt delegates the exact answer to the queue', () async {
+    adapter.onPost(
+      '/api/text',
+      data: {'message': 'hi', 'tier': 1},
+      (s) => s.reply(200, {
+        'permission_required': true,
+        'request_id': 'per_1',
+        'permission': 'bash',
+        'patterns': <Object>[],
+        'directories': <Object>[],
+        'tier': 1,
+      }),
+    );
+    adapter.onPost(
+      '/api/permission',
+      data: {'tier': 1, 'request_id': 'per_1', 'reply': 'once'},
+      (s) => s.reply(200, {'text': 'ok', 'tier': 1}),
+    );
+
+    await controller.sendText('hi');
+    await waitIdle();
+    expect(controller.state.prompt, isA<PermissionPrompt>());
+
+    await controller.answerPermission('once');
+    await waitIdle();
+
+    expect(controller.state.prompt, isNull);
+    expect(messages(1).last.text, 'ok');
+  });
+}
