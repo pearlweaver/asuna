@@ -322,8 +322,8 @@ void main() {
 
     expect(repo.creates, hasLength(1));
     expect(repo.creates.single.text, 'tea');
-    // The fixed clock is 10:00, so a new reminder defaults to an hour later.
-    expect(repo.creates.single.due, '2026-12-21T11:00');
+    // The fixed clock is 10:00, so the due defaults to the next quarter hour.
+    expect(repo.creates.single.due, '2026-12-21T10:15');
     expect(repo.creates.single.repeat, 'daily');
     expect(repo.loadCalls, 2);
     expect(notifications.synced, hasLength(2));
@@ -404,25 +404,93 @@ void main() {
     expect(find.text('NO REMINDERS'), findsOneWidget);
   });
 
-  testWidgets('the due chips open the date and time pickers', (tester) async {
+  testWidgets('the due chip opens the SAO editor and applies a valid entry', (
+    tester,
+  ) async {
     await pumpReminders(tester);
 
-    expect(find.text('2026-12-21'), findsOneWidget);
-    expect(find.text('11:00'), findsOneWidget);
+    expect(find.text('2026-12-21 10:15'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('reminder-due-date')));
+    await tester.tap(find.byKey(const ValueKey('reminder-due')));
     await tester.pumpAndSettle();
-    expect(find.byType(DatePickerDialog), findsOneWidget);
-    await tester.tap(find.text('15'));
-    await tester.tap(find.text('OK'));
-    await tester.pumpAndSettle();
-    expect(find.text('2026-12-15'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('reminder-due-time')));
+    expect(find.byType(SaoWindow), findsOneWidget);
+    TextField fieldOf(Key key) => tester.widget<TextField>(find.byKey(key));
+    expect(
+      fieldOf(const ValueKey('reminder-due-date-field')).controller!.text,
+      '2026-12-21',
+    );
+    expect(
+      fieldOf(const ValueKey('reminder-due-time-field')).controller!.text,
+      '10:15',
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('reminder-due-date-field')),
+      '2026-12-24',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('reminder-due-time-field')),
+      '07:45',
+    );
+    await tester.tap(find.byKey(const ValueKey('window-confirm')));
     await tester.pumpAndSettle();
-    expect(find.byType(TimePickerDialog), findsOneWidget);
-    await tester.tap(find.text('OK'));
+
+    expect(find.byType(SaoWindow), findsNothing);
+    expect(find.text('2026-12-24 07:45'), findsOneWidget);
+
+    // The edited due is what a created reminder posts.
+    await tester.enterText(find.byKey(const ValueKey('reminder-text')), 'tea');
+    await tester.tap(find.byKey(const ValueKey('reminder-create')));
     await tester.pumpAndSettle();
-    expect(find.text('11:00'), findsOneWidget);
+    expect(repo.creates.single.due, '2026-12-24T07:45');
+  });
+
+  testWidgets('an invalid due entry shows an error and keeps the window open', (
+    tester,
+  ) async {
+    await pumpReminders(tester);
+
+    await tester.tap(find.byKey(const ValueKey('reminder-due')));
+    await tester.pumpAndSettle();
+
+    // 2026-02-30 is well-shaped but impossible; 25:00 is out of range.
+    await tester.enterText(
+      find.byKey(const ValueKey('reminder-due-date-field')),
+      '2026-02-30',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('reminder-due-time-field')),
+      '25:00',
+    );
+    await tester.tap(find.byKey(const ValueKey('window-confirm')));
+    await tester.pumpAndSettle();
+
+    final error = tester.widget<Text>(
+      find.byKey(const ValueKey('reminder-due-error')),
+    );
+    expect(error.style?.color, SaoColors.dark.danger);
+    expect(find.byType(SaoWindow), findsOneWidget);
+    expect(find.text('2026-12-21 10:15'), findsOneWidget);
+
+    // A well-shaped but impossible day is rejected too.
+    await tester.enterText(
+      find.byKey(const ValueKey('reminder-due-time-field')),
+      '09:30',
+    );
+    await tester.tap(find.byKey(const ValueKey('window-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reminder-due-error')), findsOneWidget);
+
+    // Correcting the entry closes the window and updates the chip.
+    await tester.enterText(
+      find.byKey(const ValueKey('reminder-due-date-field')),
+      '2026-12-22',
+    );
+    await tester.tap(find.byKey(const ValueKey('window-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SaoWindow), findsNothing);
+    expect(find.text('2026-12-22 09:30'), findsOneWidget);
   });
 }

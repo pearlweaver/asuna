@@ -33,50 +33,24 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
   ({String text, bool error})? _cancelStatus;
 
   Future<void> _confirmCancel(Reminder reminder) async {
-    final sao = context.sao;
-    final confirmed = await showGeneralDialog<bool>(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: 'Dismiss',
-      barrierColor: sao.canvas.withValues(alpha: .7),
-      transitionDuration: const Duration(milliseconds: 160),
-      pageBuilder: (dialogContext, animation, secondaryAnimation) => SafeArea(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              // Material-transparent, exactly like showSaoWindow.
-              child: Material(
-                type: MaterialType.transparency,
-                child: SaoWindow(
-                  title: 'Cancel reminder',
-                  confirmTooltip: 'Cancel the reminder',
-                  cancelTooltip: 'Keep it',
-                  onConfirm: () => Navigator.of(dialogContext).pop(true),
-                  onCancel: () => Navigator.of(dialogContext).pop(false),
-                  child: Text(
-                    reminder.text,
-                    style: TextStyle(
-                      fontFamily: 'SAOUI',
-                      fontSize: 13,
-                      height: 1.35,
-                      color: sao.text,
-                    ),
-                  ),
-                ),
-              ),
-            ),
+    final confirmed = await _showSaoDialog<bool>(
+      context,
+      builder: (dialogContext) => SaoWindow(
+        title: 'Cancel reminder',
+        confirmTooltip: 'Cancel the reminder',
+        cancelTooltip: 'Keep it',
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        onCancel: () => Navigator.of(dialogContext).pop(false),
+        child: Text(
+          reminder.text,
+          style: TextStyle(
+            fontFamily: 'SAOUI',
+            fontSize: 13,
+            height: 1.35,
+            color: context.sao.text,
           ),
         ),
       ),
-      transitionBuilder: (context, animation, secondaryAnimation, child) {
-        final curved = CurvedAnimation(
-          parent: animation,
-          curve: Curves.easeOut,
-        );
-        return FadeTransition(opacity: curved, child: child);
-      },
     );
     if (confirmed != true || !mounted) return;
 
@@ -298,8 +272,8 @@ class _CreateFormState extends ConsumerState<_CreateForm> {
   @override
   void initState() {
     super.initState();
-    // Sensible default: an hour from now, adjustable with the pickers.
-    _due = ref.read(remindersClockProvider).now().add(const Duration(hours: 1));
+    // The next quarter hour: a sensible default the due editor adjusts.
+    _due = _nextQuarterHour(ref.read(remindersClockProvider).now());
   }
 
   @override
@@ -309,53 +283,17 @@ class _CreateFormState extends ConsumerState<_CreateForm> {
     super.dispose();
   }
 
-  String get _dateLabel {
-    final y = _due.year.toString().padLeft(4, '0');
-    final m = _due.month.toString().padLeft(2, '0');
-    final d = _due.day.toString().padLeft(2, '0');
-    return '$y-$m-$d';
-  }
+  String get _dateLabel => _formatDate(_due);
 
-  String get _timeLabel {
-    final h = _due.hour.toString().padLeft(2, '0');
-    final m = _due.minute.toString().padLeft(2, '0');
-    return '$h:$m';
-  }
+  String get _timeLabel => _formatTime(_due);
 
-  Future<void> _pickDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _due,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100),
+  Future<void> _editDue() async {
+    final picked = await _showSaoDialog<DateTime>(
+      context,
+      builder: (_) => _DueEditor(initial: _due),
     );
     if (picked == null || !mounted) return;
-    setState(
-      () => _due = DateTime(
-        picked.year,
-        picked.month,
-        picked.day,
-        _due.hour,
-        _due.minute,
-      ),
-    );
-  }
-
-  Future<void> _pickTime() async {
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(_due),
-    );
-    if (picked == null || !mounted) return;
-    setState(
-      () => _due = DateTime(
-        _due.year,
-        _due.month,
-        _due.day,
-        picked.hour,
-        picked.minute,
-      ),
-    );
+    setState(() => _due = picked);
   }
 
   Future<void> _create() async {
@@ -418,45 +356,28 @@ class _CreateFormState extends ConsumerState<_CreateForm> {
             spacing: 8,
             children: [
               const SaoSectionLabel('New reminder'),
-              TextField(
+              _field(
+                context,
                 key: const ValueKey('reminder-text'),
                 controller: _text,
+                hint: 'What should I remind you about?',
                 enabled: canEdit,
-                style: TextStyle(
-                  fontFamily: 'SAOUI',
-                  fontSize: 13,
-                  color: sao.text,
-                ),
-                decoration: const InputDecoration(
-                  hintText: 'What should I remind you about?',
-                ),
               ),
               Row(
                 spacing: 8,
                 children: [
                   _DueChip(
-                    key: const ValueKey('reminder-due-date'),
-                    label: _dateLabel,
-                    onTap: canEdit ? _pickDate : null,
-                  ),
-                  _DueChip(
-                    key: const ValueKey('reminder-due-time'),
-                    label: _timeLabel,
-                    onTap: canEdit ? _pickTime : null,
+                    key: const ValueKey('reminder-due'),
+                    label: '$_dateLabel $_timeLabel',
+                    onTap: canEdit ? _editDue : null,
                   ),
                   Expanded(
-                    child: TextField(
+                    child: _field(
+                      context,
                       key: const ValueKey('reminder-repeat'),
                       controller: _repeat,
+                      hint: 'Repeat (optional)',
                       enabled: canEdit,
-                      style: TextStyle(
-                        fontFamily: 'SAOUI',
-                        fontSize: 13,
-                        color: sao.text,
-                      ),
-                      decoration: const InputDecoration(
-                        hintText: 'Repeat (optional)',
-                      ),
                     ),
                   ),
                 ],
@@ -514,7 +435,7 @@ class _DesktopOnlyNote extends StatelessWidget {
   }
 }
 
-/// A bordered tappable value, used for the due date and time.
+/// A bordered tappable value, used for the combined due date and time.
 class _DueChip extends StatelessWidget {
   const _DueChip({super.key, required this.label, this.onTap});
 
@@ -541,6 +462,185 @@ class _DueChip extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Shows [builder]'s window over the SAO barrier and returns its result.
+///
+/// The builder receives the dialog's context so its actions pop the dialog,
+/// not the screen underneath; the content is Material-transparent, exactly
+/// like [showSaoWindow].
+Future<T?> _showSaoDialog<T>(
+  BuildContext context, {
+  required Widget Function(BuildContext dialogContext) builder,
+}) {
+  final sao = context.sao;
+  return showGeneralDialog<T>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: 'Dismiss',
+    barrierColor: sao.canvas.withValues(alpha: .7),
+    transitionDuration: const Duration(milliseconds: 160),
+    pageBuilder: (dialogContext, animation, secondaryAnimation) => SafeArea(
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Material(
+              type: MaterialType.transparency,
+              child: builder(dialogContext),
+            ),
+          ),
+        ),
+      ),
+    ),
+    transitionBuilder: (context, animation, secondaryAnimation, child) {
+      final curved = CurvedAnimation(parent: animation, curve: Curves.easeOut);
+      return FadeTransition(opacity: curved, child: child);
+    },
+  );
+}
+
+/// The SAO due editor: `YYYY-MM-DD` and `HH:MM` fields inside a [SaoWindow].
+///
+/// Confirming validates both fields; invalid input shows an inline danger
+/// message and leaves the window open. No Material pickers or icons.
+class _DueEditor extends StatefulWidget {
+  const _DueEditor({required this.initial});
+
+  final DateTime initial;
+
+  @override
+  State<_DueEditor> createState() => _DueEditorState();
+}
+
+class _DueEditorState extends State<_DueEditor> {
+  late final _date = TextEditingController(text: _formatDate(widget.initial));
+  late final _time = TextEditingController(text: _formatTime(widget.initial));
+  String? _error;
+
+  @override
+  void dispose() {
+    _date.dispose();
+    _time.dispose();
+    super.dispose();
+  }
+
+  void _confirm() {
+    final due = _parseDue(_date.text.trim(), _time.text.trim());
+    if (due == null) {
+      setState(
+        () => _error = 'Enter a valid date (YYYY-MM-DD) and time (HH:MM).',
+      );
+      return;
+    }
+    Navigator.of(context).pop(due);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sao = context.sao;
+    return SaoWindow(
+      title: 'Due',
+      confirmTooltip: 'Set the due time',
+      cancelTooltip: 'Keep the current due time',
+      onConfirm: _confirm,
+      onCancel: () => Navigator.of(context).pop(),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: [
+          Row(
+            spacing: 8,
+            children: [
+              Expanded(
+                child: _field(
+                  context,
+                  key: const ValueKey('reminder-due-date-field'),
+                  controller: _date,
+                  hint: 'YYYY-MM-DD',
+                ),
+              ),
+              SizedBox(
+                width: 90,
+                child: _field(
+                  context,
+                  key: const ValueKey('reminder-due-time-field'),
+                  controller: _time,
+                  hint: 'HH:MM',
+                ),
+              ),
+            ],
+          ),
+          if (_error != null)
+            Text(
+              _error!,
+              key: const ValueKey('reminder-due-error'),
+              style: TextStyle(
+                fontFamily: 'SAOUI',
+                fontSize: 11,
+                color: sao.danger,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A themed [TextField] shared by the create form and the due editor.
+Widget _field(
+  BuildContext context, {
+  required Key key,
+  required TextEditingController controller,
+  required String hint,
+  bool enabled = true,
+}) {
+  final sao = context.sao;
+  return TextField(
+    key: key,
+    controller: controller,
+    enabled: enabled,
+    style: TextStyle(fontFamily: 'SAOUI', fontSize: 13, color: sao.text),
+    decoration: InputDecoration(hintText: hint),
+  );
+}
+
+/// [at] moved to the next quarter hour, strictly after it.
+DateTime _nextQuarterHour(DateTime at) => DateTime(
+  at.year,
+  at.month,
+  at.day,
+  at.hour,
+).add(Duration(minutes: ((at.minute ~/ 15) + 1) * 15));
+
+String _formatDate(DateTime at) =>
+    '${at.year.toString().padLeft(4, '0')}-'
+    '${at.month.toString().padLeft(2, '0')}-'
+    '${at.day.toString().padLeft(2, '0')}';
+
+String _formatTime(DateTime at) =>
+    '${at.hour.toString().padLeft(2, '0')}:'
+    '${at.minute.toString().padLeft(2, '0')}';
+
+final _dateInput = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+final _timeInput = RegExp(r'^\d{2}:\d{2}$');
+
+/// The due instant typed as `YYYY-MM-DD` + `HH:MM`, or null when invalid.
+///
+/// The regexes pin the shape; the round trip through [DateTime] rejects
+/// impossible days like 2026-02-30 that the parser would roll over.
+DateTime? _parseDue(String date, String time) {
+  if (!_dateInput.hasMatch(date) || !_timeInput.hasMatch(time)) return null;
+  final day = DateTime.tryParse(date);
+  if (day == null) return null;
+  final hour = int.parse(time.substring(0, 2));
+  final minute = int.parse(time.substring(3));
+  if (hour > 23 || minute > 59) return null;
+  final due = DateTime(day.year, day.month, day.day, hour, minute);
+  if (_formatDate(due) != date) return null;
+  return due;
 }
 
 /// `as of HH:MM`: the age of cached data, never shown for live results.
