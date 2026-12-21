@@ -53,36 +53,10 @@
              and an empty src re-requests the page URL in several browsers. -->
         <span id="brandMark" class="brand-mark">P</span>
         <span class="brand-name">Perla</span>
-        <!-- The ONE collapse control, in both states: this is where it lives
-             expanded (trailing edge, opposite the brand), and when the sidebar is
-             collapsed the rail IS the top-left of the content area, so the same
-             button is still the top-left of the content area - there is no second
-             button and no second id. aria-expanded tracks the persistent collapsed
-             state, NOT the hover: the slide-out is a pointer affordance that
-             cannot be operated by keyboard, so promising it here would be a lie
-             to a screen reader. applySidebarCollapsed() is the one writer. -->
-        <button class="btn-icon btn-icon-24 sidebar-collapse" id="sidebarCollapse" type="button"
-          aria-label="Collapse navigation" title="Collapse navigation" aria-controls="sidebar" aria-expanded="true">
-          <svg viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
-            stroke-linejoin="round" width="15" height="15">
-            <polyline points="14 17 7 11 14 5" />
-            <line x1="17" y1="19" x2="21" y2="19" />
-          </svg>
-        </button>
       </div>
       <div class="sidebar-content scroll-area">
         <div class="sidebar-group">
-          <!-- data-short is the RAIL form of this label, and the only reason the
-               element carries a second string. Measured in Firefox 156 at
-               --text-2xs uppercase with its 0.06em of tracking, "NAVIGATE" is
-               59.3px wide against the collapsed rail's 55px content box, so the
-               full word cannot render there at any rung on the declared type
-               scale - it is a WIDTH fact, not a size choice. The rail paints
-               the ::after form instead; the full word stays in the DOM and in
-               the accessibility tree for the 256px column, and for the sheet.
-               nav_dom_test.js asserts the two agree, the same way it keeps
-               data-tooltip and each row's own label in step. -->
-          <div class="sidebar-group-label" data-short="Nav">Navigate</div>
+          <div class="sidebar-group-label">Navigate</div>
           <nav class="sidebar-menu" aria-label="Destinations">
             <button class="sidebar-menu-button" type="button" data-destination="chat" aria-current="page" data-tooltip="Chat">
               <svg viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"
@@ -121,11 +95,7 @@
           </nav>
         </div>
         <div class="sidebar-group">
-          <!-- The second label, and the same two-string arrangement as Navigate
-               above: "SESSION" measures 52.1px in the rail's own type against a
-               55px box, so it fits only just and not with its own 6px of side
-               padding. "SES" is 22.7px. -->
-          <div class="sidebar-group-label" data-short="Ses">Session</div>
+          <div class="sidebar-group-label">Session</div>
           <nav class="sidebar-menu" aria-label="Session">
             <button class="sidebar-menu-button" type="button" id="clearChatBtn" data-tooltip="Clear chat">
               <svg viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"
@@ -181,6 +151,20 @@
             </svg></span>
           </button>
         </div>
+        <!-- The one collapse control, last in the footer so it sits in the same
+             place expanded and as a rail. The label span is the expanded text
+             and the accessible name in both states; applySidebarCollapsed() is
+             the only writer of it, of aria-label and of aria-expanded.
+             aria-expanded reports the persisted state and nothing else. -->
+        <button class="sidebar-menu-button sidebar-collapse" id="sidebarCollapse" type="button"
+          data-tooltip="Expand navigation" aria-label="Collapse navigation" aria-controls="sidebar" aria-expanded="true">
+          <svg viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"
+            stroke-linejoin="round" width="19" height="19">
+            <polyline points="10 17 5 11 10 5" />
+            <polyline points="17 17 12 11 17 5" />
+          </svg>
+          <span>Collapse</span>
+        </button>
         <!-- THE STATUS ROW IS GONE, at the user's request, and it took three
              live things with it. Recorded here rather than deleted silently,
              because each was the ONLY surface of something that still happens:
@@ -221,6 +205,8 @@
              consumer. -->
       </div>
     </aside>
+    <!-- The rail's one tooltip, filled and placed by showRailTip() in the script. -->
+    <div class="rail-tip" id="railTip" role="presentation" aria-hidden="true"></div>
 
     <!-- The content column. The header is absolutely positioned against THIS,
          not against the viewport: as position:fixed it spanned the whole window

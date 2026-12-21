@@ -43,6 +43,15 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 JS="$HERE/../ui/perla-companion.js"
 
+# SIDEBAR REDESIGN (one layout, two widths). The collapsed rail used to be a 256px
+# panel parked behind padding-left and translateX, opened by :hover and
+# :focus-within, with a hover lock and a focus release to stop it re-opening under
+# the pointer that had just collapsed it. That mechanism is gone, and so are the
+# assertions that pinned it: nav_dom_test 144 -> 117 (44 removed, 4 stale ones
+# pruned afterwards, 20 added in section 12), nav_focus_effect_test 41 -> 35 (the
+# focus-release and hover-lock checks replaced by toggle, persistence, tooltip and
+# no-focus-theft checks). The names removed were diffed, not counted.
+#
 # harness file : harness name : expected assertion count
 #
 # The expected count is PER HARNESS and named, which is what the earlier shape
@@ -227,8 +236,8 @@ JS="$HERE/../ui/perla-companion.js"
 # handler's own BODY name pushOverlay/popOverlay/closeTopOverlay? A handler that
 # cannot name them cannot touch the stack, whatever event it listens for.
 HARNESSES=(
-  "nav_dom_test.js:nav_dom_test:144"
-  "nav_focus_effect_test.js:nav_focus_effect_test:41"
+  "nav_dom_test.js:nav_dom_test:117"
+  "nav_focus_effect_test.js:nav_focus_effect_test:35"
 )
 
 pass=0; fail=0
