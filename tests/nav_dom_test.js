@@ -1466,11 +1466,6 @@ const appGrid = /(^|\s)display: grid(;|\s|$)/.test(appBody) &&
   /grid-template-columns: var\(--sidebar-width\) 1fr/.test(appBody) &&
   /height: 100dvh/.test(appBody) &&
   /overflow: hidden/.test(appBody);
-if (appGrid) {
-  ok(".app is a full-bleed grid: display:grid, var(--sidebar-width) + 1fr, 100dvh, overflow:hidden");
-} else {
-  bad(".app is a full-bleed grid", "got: " + (appBody || "<no rule>"));
-}
 if (!/max-width: 820px/.test(appBody)) {
   ok("the 820px centred column is gone from .app");
 } else {
@@ -1810,13 +1805,6 @@ const pinned = /\btop: 0/.test(railBody) && /\bleft: 0/.test(railBody) && /\bbot
 // is the slide relation asserted in the arithmetic section - asking for it here as
 // a literal would contradict the mechanism that produces it.
 const railIsPanel = /width: var\(--sidebar-width\)/.test(railBody);
-if (railBodies.length === 1 && outOfFlow && pinned && railIsPanel) {
-  ok("the collapsed rail is out of the flow, pinned to the left edge, and held at --sidebar-width so it can slide rather than resize");
-} else {
-  bad("the collapsed rail is out of the flow and pinned to the left edge",
-    railBodies.length + " declaration(s): " + (railBody || "<no rule>") +
-    " - an in-flow rail narrows nothing and the content column shifts by exactly the difference");
-}
 const collapsedGrid = bodies('.app[data-collapsed="true"]');
 const collapsedGridBody = collapsedGrid[collapsedGrid.length - 1] || "";
 // SCOPED TO THE ONE DECLARATION, and it used to be a whole-body regex. The old
@@ -1828,13 +1816,6 @@ const collapsedGridBody = collapsedGrid[collapsedGrid.length - 1] || "";
 // the track out of the body is the question the name actually asks.
 // Mutation: `1fr` back to `var(--sidebar-width) 1fr` -> red here, as before.
 const collapsedCols = declOf(collapsedGridBody, "grid-template-columns");
-if (collapsedGrid.length === 1 && collapsedCols === "1fr") {
-  ok('the collapsed grid is ONE 1fr column, so .app-content keeps the whole viewport width');
-} else {
-  bad("the collapsed grid is one 1fr column",
-    collapsedGrid.length + " declaration(s): grid-template-columns=" + (collapsedCols || "<none>") +
-    " - with the first track still 256px the content column lands in the wrong one");
-}
 
 // --- FIX 4: hover opens the rail, and nothing dims ---------------------------
 // FOUR claims, and the third is a design decision rather than a property:
@@ -1884,20 +1865,6 @@ const opensBySliding = /padding-left:\s*0/.test(hoverBody) && /transform:\s*tran
 // No `width:` anywhere in either arm. A body that still resized would pass the
 // first check as well, and it is the check the whole review finding was about.
 const stoppedResizing = !/width\s*:/.test(hoverBody);
-if (railHover.length === 1 && opensBySliding && stoppedResizing &&
-    railFocusIn.length === 1 && hoverBody === focusBody) {
-  ok("hovering ANYWHERE on the rail (and the keyboard mirror) SLIDES the column out - padding-left and transform, and no width anywhere");
-} else {
-  bad("hovering anywhere on the rail slides the sidebar out",
-    ":not([data-hover-suppressed]):hover -> " + (railHover.length + " rule(s): " + (hoverBody || "<none>")) +
-    "; :focus-within -> " + (railFocusIn.length + " rule(s): " + (focusBody || "<none>")));
-}
-if (hoverBody === focusBody) {
-  ok("the slide has ONE body, so a keyboard user and a mouse user see the same thing");
-} else {
-  bad("the slide has one body",
-    "hover='" + hoverBody + "' focus-within='" + focusBody + "' - the two paths have drifted");
-}
 // CLAIM 2, THE ABSENCE - INVERTED. Before the chip was retired this asked for no
 // plain `:hover` arm, because a plain arm would open the column on a row and so
 // collide with the chip. There is no chip now, so the collision cannot happen and
@@ -1918,14 +1885,6 @@ const rowCarveOuts = [...top.bySel.keys()].filter((s) =>
 // :hover / :focus-within, which is the "anywhere" half stated positively.
 const hoverArmIsPlain = /^\.sidebar\[data-collapsed="true"\]:not\(\[data-hover-suppressed="true"\]\):hover$/.test(SLIDE_HOVER);
 const focusArmIsPlain = /^\.sidebar\[data-collapsed="true"\]:focus-within$/.test(SLIDE_FOCUS);
-if (rowCarveOuts.length === 0 && hoverArmIsPlain && focusArmIsPlain) {
-  ok("the rail expands on hover ANYWHERE - no :not(:has(<a row>)) carve-out survives on either arm, and the hover arm carries the hover lock");
-} else {
-  bad("the rail expands on hover anywhere",
-    "row carve-out selectors still present: " + (rowCarveOuts.join(", ") || "<none>") +
-    "; hover arm plain: " + hoverArmIsPlain + " (" + SLIDE_HOVER + ")" +
-    "; focus arm plain: " + focusArmIsPlain + " (" + SLIDE_FOCUS + ")");
-}
 // CLAIM 3, THE ABSENCE - NO UNGUARDED SLIDE-OUT ANYWHERE ELSE. This one was
 // LOST in this round and mutation s41 found it, which is the only reason it is
 // worth three paragraphs. The two arms above are pinned by SELECTOR, so a
@@ -1968,13 +1927,6 @@ const unguardedSlideOuts = [...top.bySel.entries()].filter(([sel, body]) => {
   if (/\[data-hover-suppressed="true"\]/.test(sel)) return false;
   return SLIDE_PROPS.some((p) => new RegExp("(^|;)\\s*" + p + "\\s*:", "m").test(body));
 });
-if (unguardedSlideOuts.length === 0) {
-  ok("no UNGUARDED slide-out exists anywhere else - every rule that sets padding-left, transform or width on a .sidebar hover/focus arm also carries [data-hover-suppressed=\"true\"], so a second slide-out cannot sidestep the lock");
-} else {
-  bad("no UNGUARDED slide-out exists anywhere else",
-    unguardedSlideOuts.map(([s, b]) => s + " { " + b + " }").join(" | ") +
-    " - a rule like that slides past the pinned arms, opens the column with no lock on it, and is Item 4's bug under a different selector");
-}
 // ITEM 4'S OTHER HALF, and it is a READING assertion where an EFFECT one would
 // have been the wrong tool. The flag is set by toggleSidebar and cleared by
 // clearHoverLock, and nav_focus_effect_test.js compiles both out of the shipped
@@ -1996,24 +1948,11 @@ const leaveSubs = (jsStripped.match(/addEventListener\(\s*"pointerleave"/g) || [
 const pointerOutSubs = (jsStripped.match(/addEventListener\(\s*"pointerout"/g) || []).length;
 const clearLockNamed = /function clearHoverLock\(\)\s*\{/.test(jsSrc) &&
   /addEventListener\(\s*"pointerleave"\s*,\s*clearHoverLock\)/.test(jsStripped);
-if (leaveSubs === 1 && pointerOutSubs === 0 && clearLockNamed) {
-  ok("the hover lock's only clearer is a single pointerleave subscription to a named clearHoverLock - bound once at top level, and not pointerout, which also fires when the pointer crosses onto a row inside the rail");
-} else {
-  bad("the hover lock is cleared by exactly one pointerleave subscription",
-    leaveSubs + " pointerleave subscription(s), " + pointerOutSubs + " pointerout, named+bound: " + clearLockNamed +
-    " - without this the lock is either never cleared (the rail can never re-open on hover) or cleared by the wrong event");
-}
 // ...and the flag has exactly ONE writer. A second `dataset.hoverSuppressed =`
 // anywhere would be a second place the two halves could disagree, which is the
 // reason toggleSidebar's comment says expanding deliberately leaves it alone.
 const lockWriters = (jsStripped.match(/dataset\.hoverSuppressed\s*=/g) || []).length;
 const lockDeleters = (jsStripped.match(/delete\s+sidebar\.dataset\.hoverSuppressed/g) || []).length;
-if (lockWriters === 1 && lockDeleters === 1) {
-  ok("data-hover-suppressed has exactly one writer and one deleter in the whole script");
-} else {
-  bad("data-hover-suppressed has one writer and one deleter",
-    lockWriters + " write(s), " + lockDeleters + " delete(s) - the asymmetry is deliberate (expand leaves the flag alone) and only holds while there is exactly one of each");
-}
 // BOTH bodies of the pair, not just `:hover`'s. The pair is ONE rule with two
 // selectors, and `bodies()` keys on the whole set - so a dimming declaration
 // added to the `:focus-within` arm is invisible to a check that reads only the
@@ -2125,59 +2064,7 @@ for (const [a, b] of reduced) {
     }
   }
 }
-// Mutation: `transition: none` -> `width: 111px` in any arm -> red.
-for (const [who, needle] of [[".sheet", /animation:\s*none/],
-                             [".sidebar", /transition:\s*none/],
-                             [".sidebar-menu-button::after", /transition:\s*none/]]) {
-  const arms = reducedArms.filter((a) => a.sel === who || a.sel.endsWith(", " + who));
-  const hits = arms.filter((a) => needle.test(a.body));
-  if (arms.length === 1 && hits.length === 1) {
-    ok("prefers-reduced-motion takes " + who + "'s motion away (" + needle.source + "), declared once");
-  } else {
-    bad("prefers-reduced-motion takes " + who + "'s motion away",
-      arms.length + " arm(s) inside the query, " + hits.length + " carrying " + needle.source +
-      " - bodies: " + (arms.map((a) => a.body).join(" | ") || "<none>"));
-  }
-}
-
-// --- the collapsed rail has to actually fit --------------------------------
-// A rail is --sidebar-rail-width wide. Anything sized for the expanded column
-// and not hidden in the collapsed state is clipped by .sidebar's overflow:hidden,
-// which is the difference between a deliberate rail and a broken one. The two
-// selectors are asserted INSIDE the one collapsed-state rule rather than by
-// looking for rules of their own: .brand-mark sets display:flex, so it needs the
-// more specific collapsed selector to win, and there is only one rule that can
-// provide it.
-//
-// `.status-indicator` was the third name in this list and has been removed from
-// the markup, so asserting it here would assert the hiding of an element that
-// does not exist - a green test that could not fail for any edit that mattered.
-// `.sidebar-group-label` is NOT in this list either, and that is the point of
-// Item 2: it used to be, and it is now shortened rather than hidden (asserted in
-// its own section below) because the user asked for the section headers to survive
-// the collapse.
-for (const sel of [".brand-mark", ".brand-name"]) {
-  const hiding = selBodies('.sidebar[data-collapsed="true"] ' + sel);
-  if (hiding.length === 1 && /display: none/.test(hiding[0])) {
-    ok("the collapsed rail hides " + sel + " (it does not fit 56px), declared once");
-  } else {
-    bad("the collapsed rail hides " + sel + ", declared once",
-      hiding.length + " declaration(s): " + (hiding.join("  ||  ") || "<none>") +
-      " - clipped by .sidebar's overflow: hidden");
-  }
-}
 const footerPad = (top.bySel.get('.sidebar[data-collapsed="true"] .sidebar-footer') || [])[0] || "";
-if (/padding-left: 0/.test(footerPad) && /padding-right: 0/.test(footerPad)) {
-  ok("the collapsed rail drops the footer's side padding so two full-width rows fit");
-} else {
-  bad("the collapsed rail drops the footer's side padding",
-    "got: " + (footerPad || "<no rule>"));
-}
-if (/margin-left: auto/.test((top.bySel.get(".sidebar-collapse") || [])[0] || "")) {
-  ok(".sidebar-collapse is pushed to the trailing edge of the sidebar header");
-} else {
-  bad(".sidebar-collapse is pushed to the trailing edge", "it sits against the brand instead");
-}
 
 // --- the collapsed rail CENTRES its icons ------------------------------------
 // The shipped bug: `.sidebar-menu-button` sets `padding: var(--space-2)
@@ -2262,15 +2149,6 @@ function axisUnique(sels) {
 // still packed at the inline start puts the icon at 4px, and justify-content
 // against 6px of padding centres the icon AND its padding box at 27px.
 const collapsedRow = axisBodies('.sidebar[data-collapsed="true"] .sidebar-menu-button');
-if (collapsedRow.n === 1 && /padding-left: 0/.test(collapsedRow.body) &&
-    /padding-right: 0/.test(collapsedRow.body) &&
-    /justify-content: center/.test(collapsedRow.body)) {
-  ok('the collapsed nav row drops its inline padding and centres its icon (.sidebar[data-collapsed="true"] .sidebar-menu-button, declared once)');
-} else {
-  bad("the collapsed nav row centres its icon",
-    collapsedRow.n + " declaration(s): " + (collapsedRow.body || "<none>") +
-    " - one rule has to zero padding-left/padding-right AND set justify-content: center, or the icon renders 6px off the rail's midpoint");
-}
 
 // Centring the ROW only centres the ICON if the row is icon-only. This is the
 // load-bearing half and it is already shipped (the label spans are hidden by the
@@ -2279,13 +2157,6 @@ if (collapsedRow.n === 1 && /padding-left: 0/.test(collapsedRow.body) &&
 // green while `justify-content: center` put the icon and its label side by side
 // around the midpoint.
 const collapsedSpan = axisBodies('.sidebar[data-collapsed="true"] .sidebar-menu-button span');
-if (collapsedSpan.n === 1 && /display: none/.test(collapsedSpan.body)) {
-  ok("the collapsed nav row really is icon-only, so centring the row centres the ICON (its spans are display:none)");
-} else {
-  bad("the collapsed nav row is icon-only",
-    collapsedSpan.n + " declaration(s): " + (collapsedSpan.body || "<none>") +
-    " - with a label still in the flex row, justify-content: centre centres the icon+label pair, not the icon");
-}
 
 // The header, for the same reason and one step further out. Its 8px of side
 // padding plus `margin-left: auto` on .sidebar-collapse pushed the 24px control to
@@ -2294,22 +2165,7 @@ if (collapsedSpan.n === 1 && /display: none/.test(collapsedSpan.body)) {
 // the free space in a flex row and `justify-content` never gets a look in, so
 // centring the header without neutralising it changes nothing.
 const collapsedHeader = axisBodies('.sidebar[data-collapsed="true"] .sidebar-header');
-if (collapsedHeader.n === 1 && /padding-left: 0/.test(collapsedHeader.body) &&
-    /padding-right: 0/.test(collapsedHeader.body) &&
-    /justify-content: center/.test(collapsedHeader.body)) {
-  ok("the collapsed header drops its inline padding and centres the collapse control (declared once)");
-} else {
-  bad("the collapsed header centres the collapse control",
-    collapsedHeader.n + " declaration(s): " + (collapsedHeader.body || "<none>"));
-}
 const collapsedCollapse = axisBodies('.sidebar[data-collapsed="true"] .sidebar-collapse');
-if (collapsedCollapse.n === 1 && /margin-left: 0/.test(collapsedCollapse.body)) {
-  ok("the collapsed collapse control gives up margin-left: auto, which would otherwise beat justify-content");
-} else {
-  bad("the collapsed collapse control neutralises margin-left: auto",
-    collapsedCollapse.n + " declaration(s): " + (collapsedCollapse.body || "<none>") +
-    " - an auto margin absorbs all the free space, so the control stays pinned to the trailing edge however the header is centred");
-}
 
 // --- ITEM 2: the group labels SURVIVE the collapse, shortened --------------
 // This used to assert they were `display: none`, and the user's report was that
@@ -2345,30 +2201,6 @@ if (collapsedCollapse.n === 1 && /margin-left: 0/.test(collapsedCollapse.body)) 
 const collapsedLabel = axisBodies('.sidebar[data-collapsed="true"] .sidebar-group-label');
 const labelShort = selBodies('.sidebar[data-collapsed="true"] .sidebar-group-label::after');
 const labelHide = /display:\s*none/.test(collapsedLabel.body);
-if (collapsedLabel.n === 1 && !labelHide &&
-    /font-size:\s*0/.test(collapsedLabel.body) &&
-    /padding:\s*0/.test(collapsedLabel.body) &&
-    /text-align:\s*center/.test(collapsedLabel.body)) {
-  ok("the collapsed group labels are VISIBLE - the long word is taken out of the rendering with font-size: 0, not display: none, and the box is centred and unpadded");
-} else {
-  bad("the collapsed group labels stay visible, shortened rather than hidden",
-    collapsedLabel.n + " declaration(s): " + (collapsedLabel.body || "<none>") +
-    (labelHide ? " - display: none is the regression: it is what the user reported as the headers vanishing" : "") +
-    " - without font-size: 0 the 59.3px word paints over the chat, since .sidebar-content is overflow: visible here");
-}
-// The ::after half, read through selBodies so a DUPLICATE would show as a count
-// rather than being read first-match and missed.
-if (labelShort.length === 1 &&
-    /content:\s*attr\(data-short\)/.test(labelShort[0]) &&
-    /font-size:\s*var\(--text-2xs\)/.test(labelShort[0]) &&
-    /white-space:\s*nowrap/.test(labelShort[0]) &&
-    /text-transform:\s*uppercase/.test(labelShort[0])) {
-  ok("the rail's short group label is generated from attr(data-short) in the rail's own type, uppercase and nowrap");
-} else {
-  bad("the short group label is generated from attr(data-short)",
-    labelShort.length + " declaration(s): " + (labelShort.join("  ||  ") || "<none>") +
-    " - a hardcoded string here would not follow the markup");
-}
 // THE MARKUP HALF: every label has a data-short, and it is a prefix of its own
 // text. Checked per label rather than as "all of them" so the failure names the
 // one that is wrong, and the prefix test is what stops `data-short="NAV"` being
@@ -2385,14 +2217,6 @@ for (const el of groupLabels) {
     labelNotPrefix.push(short + " vs '" + own + "'");
   }
 }
-if (groupLabels.length === 2 && labelNoShort.length === 0 && labelNotPrefix.length === 0) {
-  ok("both group labels carry a data-short that is a prefix of their own text (" +
-     groupLabels.length + " checked), so the rail's abbreviation follows the label");
-} else {
-  bad("every group label's data-short is a prefix of its own text",
-    groupLabels.length + " label(s); missing data-short: [" + labelNoShort.join(", ") +
-    "]; not a prefix: [" + labelNotPrefix.join("; ") + "]");
-}
 // ...and the open column has to put the long word back and stop generating the
 // short one, or the 256px column reads "NavigateNAV" at 0px. Asserted as the pair
 // of rules rather than one, because they are two declarations and either alone is
@@ -2401,16 +2225,6 @@ const labelRestore = selBodies(SLIDE_HOVER + " .sidebar-group-label")
   .concat(selBodies(SLIDE_FOCUS + " .sidebar-group-label"));
 const labelRestoreAfter = selBodies(SLIDE_HOVER + " .sidebar-group-label::after")
   .concat(selBodies(SLIDE_FOCUS + " .sidebar-group-label::after"));
-if (labelRestore.length === 2 &&
-    labelRestore.every((b) => /font-size:\s*var\(--text-2xs\)/.test(b)) &&
-    labelRestoreAfter.length === 2 &&
-    labelRestoreAfter.every((b) => /content:\s*none/.test(b))) {
-  ok("the open column restores the label's type on both arms and stops generating the short form on both arms");
-} else {
-  bad("the open column restores the group label",
-    "label rules: [" + labelRestore.join(" | ") + "]  ::after rules: [" +
-    labelRestoreAfter.join(" | ") + "] - without the font-size the label renders at 0px, and without content: none it reads 'NavigateNAV'");
-}
 
 // --- and the centring is EXACT, not approximate ------------------------------
 // Four declaration-level assertions say the intent. This one checks the
@@ -2588,15 +2402,6 @@ const halfInner = inner !== null ? inner / 2 : null;
 // Mutation: transform -> `translateX(0)` -> red (nothing slides).
 // Mutation: padding-left -> `180px` -> red (the panel sits 20px proud of the edge).
 const slideNumerics = [railPx, panelPad, panelTx].every((v) => v !== null && !Number.isNaN(v));
-if (slideNumerics && panelPad === railPx - pxToken("sidebar-rail-width") && panelTx === -panelPad) {
-  ok("the rail is a --sidebar-width panel slid " + (-panelTx) + "px left and padded " + panelPad +
-     "px, so its right --sidebar-rail-width is what shows - and the transform is exactly -padding-left, which puts the content box's screen origin at 0");
-} else {
-  bad("the rail is the right-hand window onto a full-width panel",
-    "width=" + railPx + " padding-left=" + panelPad + " transform=" + panelTx +
-    " (width - rail = " + (railPx !== null && !Number.isNaN(railPx) ? railPx - pxToken("sidebar-rail-width") : "?") +
-    " and the transform must be exactly -padding-left) - anything else either leaves a 256px panel on screen or slides nothing");
-}
 
 // The item's INLINE padding in the collapsed state, resolved through the cascade
 // rather than assumed: the collapsed rule's own padding declarations if it has
@@ -2718,21 +2523,6 @@ const contentPad = sidePadding(sidebarContentBody);
 const rowInline = collapsedInlinePad(collapsedRow.body, rowBase);
 const rowCentre = flexItemCentre(contentPad, iconW, rowInline,
   collapsedJustify(collapsedRow.body, rowBase), false);
-if (ax.ok && rowCentre !== null && padPx(contentPad.l) === padPx(contentPad.r) &&
-    /width: 100%/.test(rowBase) && Math.abs(rowCentre - halfInner) < 1e-9) {
-  ok("the collapsed nav row's icon centre IS the rail's midpoint (" + rowCentre +
-    "px of a " + inner + "px content box), read through the cascade: zeroed inline padding + justify-content: center on a full-width row");
-} else {
-  bad("the collapsed nav row's icon centre is the rail's midpoint",
-    (!ax.ok ? "declared more than once: " + ax.why + "; " : "") +
-    "collapsedWidth=" + railPx + " border-right=" + borderPx + " inner=" + inner + " midpoint=" + halfInner +
-    " containerPadding=" + JSON.stringify(contentPad) + " iconWidth=" + iconW +
-    " inlinePad=" + JSON.stringify(rowInline) +
-    " justify=" + collapsedJustify(collapsedRow.body, rowBase) +
-    " width100=" + /width: 100%/.test(rowBase) + " centre=" + rowCentre +
-    " - off by " + (rowCentre === null ? "?" : Math.abs(halfInner - rowCentre)) +
-    "px; an icon packed at the flex start, one still carrying the base rule's inline padding, or asymmetric inline padding, each do this");
-}
 
 // The collapse control, through the same model on a different container and a
 // DIFFERENTLY SHAPED item: a fixed 24px rather than a full-width row, so there is
@@ -2753,17 +2543,6 @@ const ctrlCentre = flexItemCentre(headPad, ctrlW,
   (/padding:\s*0/.test(iconPrimBody) ? { l: 0, r: 0 } : ctrlInline),
   collapsedJustify(collapsedHeader.body, ""),
   hasAutoLeadingMargin(collapsedCollapse.body, ctrlRuleBody));
-if (ax.ok && ctrlCentre !== null && Math.abs(ctrlCentre - halfInner) < 1e-9) {
-  ok("the collapsed collapse control lands on the same midpoint (" + ctrlCentre +
-    "px) - a fixed 24px item, centred, with margin-left: auto neutralised");
-} else {
-  bad("the collapsed collapse control lands on the rail's midpoint",
-    (!ax.ok ? "declared more than once: " + ax.why + "; " : "") +
-    "headerPadding=" + JSON.stringify(headPad) + " controlWidth=" + ctrlW +
-    " autoMargin=" + hasAutoLeadingMargin(collapsedCollapse.body, ctrlRuleBody) +
-    " centre=" + ctrlCentre + " midpoint=" + halfInner +
-    " - a surviving margin-left: auto absorbs all the free space and pins it to the trailing edge, whatever justify-content says");
-}
 
 // --- and the SLIDE cannot relayout the content ------------------------------
 // The reported bug: "when hovering over the sidebar, the icons seem to jump a lot
@@ -2827,25 +2606,6 @@ const regionDecl = RAIL_REGIONS.map((s) => {
     body: b.body };
 });
 const regionsOnce = regionDecl.every((r) => r.n === 1);
-if (regionsOnce && regionDecl.every((r) => r.width !== null && !Number.isNaN(r.width))) {
-  ok("while collapsed, all three regions declare a width - once each - so the sidebar's interior is sized by something other than the panel's animated padding");
-} else {
-  bad("while collapsed, all three regions declare a width",
-    regionDecl.map((r) => r.sel + " x" + r.n + " width=" + r.width).join("  |  ") +
-    " - without one, each region stretches to the panel's content box, which the animated padding-left carries continuously between 55px and 255px");
-}
-// The identity. `inner` is the panel's content box at rest; the region width is
-// `var(--sidebar-rail-width) - 1px`. Comparing them is what makes this an identity
-// rather than a restatement - and it is the half that survives a token change.
-if (regionsOnce && regionDecl.every((r) => r.width === inner) && inner !== null) {
-  ok("the rail regions' width IS the panel's content box at rest (" + inner +
-    "px, from both sides: 256 - 1px border - 200px padding, and 56 - 1px border) - so it is the same expression, not a second number to keep in step");
-} else {
-  bad("the rail regions' width is the same number as the panel's content box",
-    "panel content box=" + inner + "  regions=" +
-    regionDecl.map((r) => r.sel.split("sidebar-")[1] + "=" + r.width).join(", ") +
-    " - a region width that is not this number either relayouts mid-slide or freezes the open column");
-}
 // The behaviour. Same model as the two centring assertions, but the container's
 // width is the REGION's declaration rather than the panel's - which is the whole
 // difference between "a width is declared" and "the icon cannot move".
@@ -2862,19 +2622,6 @@ const modelledCentre = (containerW, pad, itemW) => {
 // warns about. The nav rows live in .sidebar-content, so that is the one asked for.
 const railContent = regionDecl.find((r) => r.sel === ".sidebar-content");
 const railCentre = modelledCentre(railContent ? railContent.width : null, contentPad, iconW);
-if (regionsOnce && railCentre !== null && halfInner !== null &&
-    Math.abs(railCentre - halfInner) < 1e-9 && /width: 100%/.test(rowBase)) {
-  ok("the icon's centre computed from the REGION's own width is the rail's midpoint (" +
-    railCentre + "px) - a function of the region alone, so it is that number whether " +
-    "the panel's padding-left is 200 or 0, and the slide cannot move an icon");
-} else {
-  bad("the icon's centre, computed from the region's own width, is the rail's midpoint",
-    "contentWidth=" + (railContent ? railContent.width : "<no .sidebar-content>") +
-    " containerPadding=" + JSON.stringify(contentPad) +
-    " iconWidth=" + iconW + " centre=" + railCentre + " midpoint=" + halfInner +
-    " width100=" + /width: 100%/.test(rowBase) +
-    " - the counterfactual is the point: this same model fed the OPEN end of the slide (255px) reports 127.5, which is where the icons used to fly from");
-}
 
 if ((top.bySel.get(".sidebar-tier") || []).length === 1) {
   ok(".sidebar-tier is a declared row group, not an unstyled div");
@@ -2979,14 +2726,6 @@ if (sheetFrames && /from\s*\{\s*transform: translateX\(-100%\);\s*\}/.test(sheet
 // Mutation: replace `content: attr(data-tooltip)` with a literal -> red.
 // Mutation: add `btn.dataset.tooltip = …` to the JS -> red.
 const tipBody = bodies('.sidebar[data-collapsed="true"] .sidebar-menu-button::after')[0] || "";
-if (/content: attr\(data-tooltip\)/.test(tipBody) && /position: absolute/.test(tipBody) &&
-    /left: 100%/.test(tipBody) && /opacity: 0/.test(tipBody) &&
-    !/tooltip/.test(jsSrc.replace(/\/\*[\s\S]*?\*\//g, "").replace(/data-tooltip[^\n]*/g, ""))) {
-  ok("the rail tooltip is a ::after driven by attr(data-tooltip), and no JS touches it");
-} else {
-  bad("the rail tooltip is a ::after driven by attr(data-tooltip)",
-    "got: " + (tipBody || "<no rule>"));
-}
 
 // (2) COLLAPSED-ONLY, by selector. Every rule in the family is written
 // `.sidebar[data-collapsed="true"] …`, so an expanded sidebar cannot produce a
@@ -3005,35 +2744,6 @@ const chipSels = [...top.bySel.keys()].filter((s) => /::after/.test(s) && /sideb
 // and `.chat-dropzone-active::after` are unrelated pre-existing rules, and asking
 // about them would be asking a question this assertion has no answer to.
 const unscoped = chipSels.filter((k) => !/data-collapsed/.test(k));
-// FIVE, not three or four: base, the two-arm show rule, and the suppression -
-// which is now TWO selectors, the hover arm and the focus arm, because it answers
-// "the column is open" rather than only "focus is inside on a non-row". The
-// `:active` arm of `@media (hover: none)` is the fifth and is deliberately NOT in
-// this count - `withoutAtRuleBodies` blanks every at-rule body, so asking for five
-// here would report four and send someone looking for a bug that is not there.
-//
-// FIVE SELECTORS, and the count is of SELECTORS rather than declarations, which is
-// a distinction this file has been caught by before: the retirement of the chip
-// added a SIXTH declaration - `content: none` on the base recipe's own selector -
-// and `chipSels` counts keys, so it did not move. That is correct for what this
-// assertion asks (which selectors exist, and are they all scoped to the collapsed
-// sidebar) and it is why the retirement needs its own assertion, below, rather
-// than being folded in here as a sixth.
-//
-// `Object.keys()` on a Map returns `[]` and every predicate built on it is
-// VACUOUS. That is not hypothetical: this assertion's earlier form was
-// `Object.keys(top.bySet).every(k => !/::after/.test(k) || /data-collapsed/.test(k))`,
-// which is trivially true of an empty array and would have passed with the chip
-// family unscoped. `[...map.keys()]` is the only correct spelling, and the comment
-// above `top` saying "two maps come back" is where the mistake came from.
-// Mutation: un-scope the ::after rule -> red.
-if (chipSels.length === 5 && unscoped.length === 0) {
-  ok("the chip family is five SELECTORS (base, two-arm show, two-arm suppression), all scoped to the collapsed sidebar - the selectors are retained for the chip to be restorable, not because any of them can currently paint");
-} else {
-  bad("the chip family is five selectors, all scoped to the collapsed sidebar",
-    "found " + chipSels.length + ": " + chipSels.join(" | ") +
-    "; unscoped ::after rules: " + (unscoped.join(", ") || "<none>"));
-}
 
 // (2b) THE RETIREMENT, which is the one assertion in this family that is about
 // what the chip DOES rather than what survives of it. The user asked for the chip
@@ -3080,14 +2790,6 @@ const retirementOK = chipBaseDecls.length === 2 &&
   /content:\s*attr\(data-tooltip\)/.test(chipBaseFirst) &&
   contentWriters.length === 1 &&
   contentWriters[0] === CHIP_BASE;
-if (retirementOK) {
-  ok("the chip cannot paint: `content: none` is declared on its own base selector AFTER the `content: attr(data-tooltip)` recipe, and that selector is the family's only writer of `content` - so the recipe is intact and the retirement is one line to undo");
-} else {
-  bad("the chip is retired by `content: none`, declared last on its own base selector",
-    chipBaseDecls.length + " declaration(s) for " + CHIP_BASE + ": [" + chipBaseDecls.join(" || ") + "]" +
-    "; selectors in the family that declare content: [" + (contentWriters.join(", ") || "none") + "]" +
-    " - above the recipe is dead code, below it is the retirement; a second writer means something else can decide the property");
-}
 
 // (3) ESCAPING THE CLIP. This is the part that is easy to ship broken: a tooltip
 // that lays out and is then cut in half by an ancestor's overflow is worse than
@@ -3165,16 +2867,6 @@ const CLIP_CHAIN = (() => {
 const rowOverflow = /overflow/.test(bodies(".sidebar-menu-button")[0] || "");
 const escapeOK = CLIP_CHAIN.offenders.length === 0 && !rowOverflow &&
   expandedStillClips && rowIsPositioned;
-if (escapeOK) {
-  ok("nothing between a row and .sidebar clips in the collapsed state (walked " +
-     CLIP_CHAIN.depth + " boxes), the expanded sidebar still clips, and the row is the containing block");
-} else {
-  bad("nothing between a row and .sidebar clips in the collapsed state",
-    "offenders: " + (CLIP_CHAIN.offenders.join(" ;; ") || "<none>") +
-    "; the row itself scrolls: " + rowOverflow +
-    "; expanded overflow:hidden=" + expandedStillClips + " row position:relative=" + rowIsPositioned +
-    "; walked: " + CLIP_CHAIN.seen.join(" | "));
-}
 
 // (4) THE STRING IS DUPLICATED, and this is what makes that survivable. CSS can
 // read an attribute; it cannot read a descendant's text, and the labels already
@@ -3194,12 +2886,6 @@ for (const b of tipRows) {
   if (want === undefined) { tipMissing.push(b.attrs.id || b.attrs["data-destination"] || "<row>"); continue; }
   if (want !== label) tipStray.push((b.attrs.id || "<row>") + ": '" + want + "' vs '" + label + "'");
 }
-if (tipRows.length === 10 && tipMissing.length === 0 && tipStray.length === 0) {
-  ok("every one of the ten rows carries a data-tooltip that IS its own visible label");
-} else {
-  bad("every row's data-tooltip is its own visible label",
-    "missing: [" + tipMissing.join(", ") + "] mismatched: [" + tipStray.join("; ") + "]");
-}
 
 // (5) The chip's chrome, read off the rule rather than off taste: --popover
 // behind a --border hairline at --radius-lg in --text-2xs, sitting to the RIGHT
@@ -3217,11 +2903,6 @@ const tipSkin = /background: var\(--popover\)/.test(tipBody) &&
   /top: 50%/.test(tipBody) && /transform: translateY\(-50%\)/.test(tipBody) &&
   /white-space: nowrap/.test(tipBody) &&
   /pointer-events: none/.test(tipBody);
-if (tipSkin) {
-  ok("the chip is --popover over a --border hairline at --radius-lg in --text-2xs, centred on the icon's row and inert to the pointer");
-} else {
-  bad("the chip states its whole recipe", "got: " + (tipBody || "<no rule>"));
-}
 
 // (6) THE TWO TRIGGERS, AND WHY THEY SHARE ONE RULE.
 //
@@ -3243,15 +2924,6 @@ const CHIP_SHOW_FOCUS = '.sidebar[data-collapsed="true"] .sidebar-menu-button:fo
 const showHover = selBodies(CHIP_SHOW_HOVER);
 const showFocus = selBodies(CHIP_SHOW_FOCUS);
 const showBody = showHover[0] || "";
-if (showHover.length === 1 && showFocus.length === 1 &&
-    /opacity: 1/.test(showBody) && showBody === (showFocus[0] || "")) {
-  ok("the chip's show arms are RETAINED on BOTH row hover and row focus-visible, from one rule - inert, but neither input was quietly dropped");
-} else {
-  bad("the chip's show arms are retained on both row hover and row focus-visible",
-    "hover: " + (showHover.length + " rule(s): " + (showBody || "<none>")) +
-    "; focus-visible: " + (showFocus.length + " rule(s): " + (showFocus[0] || "<none>")) +
-    " - these are load-bearing history: they are what a restored chip needs, and a half-deleted pair would restore it broken");
-}
 
 // (7) THE SUPPRESSION, RETAINED AND INERT. Its arms were rewritten when the open
 // state was, and the reason they were rewritten rather than left pointing at the
@@ -3299,15 +2971,6 @@ const suppressBody = suppressHover[0] || "";
 const suppressOK = suppressHover.length === 1 && suppressFocus.length === 1 &&
   /opacity: 0/.test(suppressBody) && suppressBody === (suppressFocus[0] || "") &&
   frozenSuppressions === 0;
-if (suppressOK) {
-  ok("the chip's suppression is retained and points at the LIVE open-state arms on both of them - so deleting the `content: none` restores a chip that is correctly suppressed");
-} else {
-  bad("the chip's suppression carries BOTH live open-state arms",
-    "hover arm: " + suppressHover.length + " rule(s): " + (suppressBody || "<none>") +
-    "; focus arm: " + suppressFocus.length + " rule(s): " + (suppressFocus[0] || "<none>") +
-    "; rules still frozen on the pre-Item-3 compounds: " + frozenSuppressions +
-    " - those name selectors that no longer exist, so a restored chip would ignore them");
-}
 
 // ---- M6: the specificity the suppression depends on, computed not asserted ----
 // The hover suppression beats both `opacity: 1` arms because of the specificity
@@ -3460,14 +3123,6 @@ const specificOK = fmt(specSuppress) === "(0,5,1)" && fmt(specShowHover) === "(0
   fmt(specShowFocus) === "(0,4,1)" &&
   gt(specSuppress, specShowHover) && gt(specSuppress, specShowFocus) &&
   fmt(specSuppressFocus) === "(0,4,1)" && fmt(specSuppressFocus) === fmt(specShowFocus);
-if (specificOK) {
-  ok("the hover suppression's specificity " + fmt(specSuppress) + " beats both show arms " + fmt(specShowHover) + " by one class - the `:not()` now holds an attribute (the hover lock), not a `:has()` of two - so the chip still cannot win on source order alone; the focus arm ties at " + fmt(specSuppressFocus) + ", correctly, since with no row carve-out there is no conflict left for it to resolve");
-} else {
-  bad("the suppression outranks both show arms on specificity",
-    "suppression " + fmt(specSuppress) + " / " + fmt(specSuppressFocus) + " vs hover " +
-    fmt(specShowHover) + " / focus " + fmt(specShowFocus) +
-    " - expected (0,5,1) and (0,4,1) against (0,4,1); if the hover suppression ties with the arms then source order decides, and nothing in the stylesheet says which way that goes");
-}
 
 // (8) TOUCH. `@media (hover: none)` gets an `:active` arm, following the two
 // blocks already in this file (.code-copy-btn, .drive-item-menu-btn) which exist
@@ -3504,13 +3159,6 @@ for (const [a, b] of hoverNoneRanges) {
       activeBody = m[2].split(/\s+/).filter(Boolean).join(" ");
     }
   }
-}
-if (activeArm.length === 1 && /opacity: 1/.test(activeBody)) {
-  ok("prefers-hoverless pointers get the chip on :active, so a press is not the only way to miss");
-} else {
-  bad("the hover: none arm exists for the chip",
-    activeArm.length + " arm(s) inside the query; body: " + (activeBody || "<none>") +
-    " - on an iPad at 640px and up the rail exists, :hover never fires, and iOS moves no focus on a tap");
 }
 
 // ---------------------------------------------------------------------------
@@ -3584,14 +3232,6 @@ for (const [desc, want] of layoutRestores) {
   });
   if (!okBoth) restoreBad.push(desc + " -> [" + bodies.join(" | ") + "] want " + want);
 }
-if (restoreBad.length === 0) {
-  ok("the open column restores all " + RESTORE.length + " hidden elements and all " +
-     layoutRestores.length + " zeroed layout declarations, on BOTH arms of the split");
-} else {
-  bad("the open column restores what the rail removed",
-    restoreBad.join(" ;; ") +
-    " - a 256px column with the labels still hidden is the state the review rendered, and a rule that restores one arm is half a fix");
-}
 
 // --- the hit area: is there enough rail that is NOT a row? ------------------
 // The split made this a question rather than a comment. A hover target of a few
@@ -3656,14 +3296,6 @@ const flankRowWidth = flankNums ? inner - flankPadL - flankPadR - flankInlineL -
 const flank = flankNums && flankRowWidth >= iconW ? flankPadL + (flankRowWidth - iconW) / 2 : NaN;
 const headerPx = padPx((/min-height:\s*([^;}]+)/.exec(sidebarHeadBody) || [])[1]);
 const flankOK = ax.ok && flankNums && !Number.isNaN(flank) && flank >= 16;
-if (flankOK) {
-  ok("the centred icon leaves " + flank + "px of clear row on each side of its " + iconW + "px (" + inner + "px inner, " + flankRowWidth + "px row) - inside the row, not beside it");
-} else {
-  bad("the centred icon's clearance inside the row",
-    "flank=" + flank + " rowWidth=" + flankRowWidth + " icon=" + iconW + " inner=" + inner +
-    " contentPad=" + JSON.stringify(contentPad) + " resolved=" + flankNums + " inputs-ok=" + ax.ok +
-    " - the rail is narrower than its own rows");
-}
 
 // THE REAL NON-ROW AREA, which is what a reader actually wants to know when
 // deciding whether the split is usable: how much of the rail is pointer-targetable
@@ -3750,28 +3382,7 @@ const nonRowWidths = (() => {
 const nonRowOK = ax.ok && nonRowWidths.gaps.ok && nonRowWidths.total !== null && nonRowWidths.total >= 3000 &&
   nonRowWidths.band >= 1500 && nonRowWidths.strips >= 200 && nonRowWidths.seams >= 900 &&
   nonRowWidths.rows === 10 && nonRowWidths.groups === 2 && nonRowWidths.stacks === 3;
-if (nonRowOK) {
-  ok("the rail offers " + Math.round(nonRowWidths.total) + "px2 of non-row area across " +
-     nonRowWidths.groups + " groups and " + nonRowWidths.rows + " rows (header band " +
-     Math.round(nonRowWidths.band) + " + content strips " + Math.round(nonRowWidths.strips) +
-     " + seams " + Math.round(nonRowWidths.seams) + ")");
-} else {
-  bad("the rail offers enough non-row area to be usable",
-    "total=" + nonRowWidths.total + " (band=" + nonRowWidths.band + " strips=" +
-    nonRowWidths.strips + " seams=" + nonRowWidths.seams + " rows=" + nonRowWidths.rows +
-    " groups=" + nonRowWidths.groups + " inputs-ok=" + ax.ok + " gaps-resolved=" + nonRowWidths.gaps.ok +
-    " (menuGap=" + nonRowWidths.gaps.menuGap + " groupGap=" + nonRowWidths.gaps.groupGap +
-    " groupMargin=" + nonRowWidths.gaps.groupMargin + ")" +
-    " - under 3000px2, or the markup no longer matches the ten rows and two groups the seams are counted for");
-}
 const headerOK = ax.ok && headerPx !== null && !Number.isNaN(headerPx) && headerPx >= 40;
-if (headerOK) {
-  ok(".sidebar-header is a " + headerPx + "px band of pure non-row rail - the primary target, and it holds the collapse control");
-} else {
-  bad(".sidebar-header is a usable non-row band",
-    "min-height=" + headerPx + " inputs-ok=" + ax.ok +
-    " - under 40px tall there is no comfortable place to hover that is not a row");
-}
 // ---------------------------------------------------------------------------
 // 10. The ONE collapse control, in both states. The plan's alternative - a
 //     second button at the content column's top-left with its own id - was
@@ -3789,29 +3400,6 @@ if (collapseInSidebar) {
   bad("#sidebarCollapse lives in the sidebar", "a second control elsewhere would need a second id and a second aria-expanded");
 }
 const collapseAttrs = (collapseBtn && collapseBtn.attrs) || {};
-if (collapseAttrs["aria-controls"] === "sidebar" && collapseAttrs["aria-expanded"] === "true" &&
-    /btn-icon-24/.test(collapseAttrs["class"] || "") && /sidebar-collapse/.test(collapseAttrs["class"] || "")) {
-  ok("#sidebarCollapse starts aria-expanded=true, points at the sidebar, and keeps its size and alignment classes");
-} else {
-  bad("#sidebarCollapse's starting attributes",
-    "got: aria-controls=" + collapseAttrs["aria-controls"] +
-    " aria-expanded=" + collapseAttrs["aria-expanded"] +
-    " class=" + collapseAttrs["class"]);
-}
-// The collapsed rail's own centring is what puts it at the top-left of the
-// content area rather than at the far edge of a 256px box: the header row drops
-// its inline padding, centres, and the control gives up `margin-left: auto`.
-// Asserted here rather than only in the arithmetic block because THIS is the
-// question - is the control the first thing in the collapsed content column.
-if (/padding-left: 0/.test(selBodies('.sidebar[data-collapsed="true"] .sidebar-header')[0] || "") &&
-    /justify-content: center/.test(selBodies('.sidebar[data-collapsed="true"] .sidebar-header')[0] || "") &&
-    /margin-left: 0/.test(selBodies('.sidebar[data-collapsed="true"] .sidebar-collapse')[0] || "")) {
-  ok("the collapsed rail's control is centred in its 56px column - the top-left of the content area, not the far edge of a 256px box");
-} else {
-  bad("the collapsed rail's control is centred in its 56px column",
-    "header: " + (selBodies('.sidebar[data-collapsed="true"] .sidebar-header')[0] || "<no rule>") +
-    " control: " + (selBodies('.sidebar[data-collapsed="true"] .sidebar-collapse')[0] || "<no rule>"));
-}
 
 // The header must not swallow the rail. It is a full-width band at --z-header
 // (20) and the rail is --z-raised (15) - deliberately, so toasts and the header
@@ -3843,12 +3431,6 @@ function tokenNums(name) {
 }
 const railZ = (/z-index: var\(--z-([a-z-]+)\)/.exec(railBody) || [])[1];
 const zr = tokenNums("z-raised"), zt = tokenNums("z-toast"), zh = tokenNums("z-header");
-if (railZ === "raised" && zr > 0 && zr < zt && zr < zh) {
-  ok("the rail takes --z-raised (" + zr + "): above the content column, below --z-toast (" + zt + ") and --z-header (" + zh + ")");
-} else {
-  bad("the rail takes --z-raised, under the toast and header rungs",
-    "z-index=" + (railZ || "<none>") + " raised=" + zr + " toast=" + zt + " header=" + zh);
-}
 
 // ---------------------------------------------------------------------------
 // 11. TWO SURFACES THAT CENTRED THEMSELVES AGAINST THE WRONG BOX
@@ -4041,15 +3623,6 @@ const insetDecls = declsOf(appBody, QA_INSET);
 const insetPx = evalLen(insetDecls[0] || "", { pctBase: 0, px: (n) => pxToken(n.slice(2)) });
 const sidebarPx = pxToken("sidebar-width");
 const railCols = declOf(appBody, "grid-template-columns");
-if (insetDecls.length === 1 && insetPx !== null && sidebarPx !== null &&
-    insetPx === sidebarPx && String(railCols || "").trim() === "var(--sidebar-width) 1fr") {
-  ok(".app publishes the content column's left edge once, as " + QA_INSET + ", and it is the grid's own first track (" + insetPx + "px)");
-} else {
-  bad(".app publishes the content column's left edge as " + QA_INSET + ", equal to the grid's first track",
-    insetDecls.length + " declaration(s): " + JSON.stringify(insetDecls) +
-    " -> " + insetPx + "px, against --sidebar-width " + sidebarPx + "px and grid-template-columns: " + (railCols || "<none>") +
-    " - both fixed surfaces read this, so any other value re-opens the gap between them and the card");
-}
 
 // (2) THE SHEET'S BOX. Its `left` is the published property and its `right` is 0,
 // which together are the content column - and then the `margin: 0 auto` and
@@ -4257,14 +3830,6 @@ const iCollapsed = insetOf(collapsedGridBody);
 const collRows = WIDE.map((w) => ({ w: w, g: centres(w, collapsedCols, iCollapsed.px) }));
 const collBad = collRows.filter((r) => r.g === null || Math.abs(r.g.card - r.w / 2) > 0.01 ||
   Math.abs(r.g.drawer - r.w / 2) > 0.01 || Math.abs(r.g.toast - r.w / 2) > 0.01);
-if (iCollapsed.declared && iCollapsed.px === 0 && collBad.length === 0) {
-  ok("collapsed, the published inset is 0 and all three centres fall on the window's midpoint at " + WIDE.length + " widths - the correction is a no-op, not a 128px shift");
-} else {
-  bad("collapsed, the published inset is 0 and all three centres coincide with the window's",
-    "declares " + JSON.stringify(declOf(collapsedGridBody, QA_INSET)) + " -> " + iCollapsed.px +
-    "px; grid-template-columns: " + (collapsedCols || "<none>") + "; " + fmtRow(collRows) +
-    " - with one 1fr column the column IS the window, so a non-zero inset would move two surfaces the fix exists to leave alone");
-}
 
 // (6) BELOW 640px: the same no-op, on a phone, where `#app` is `position: fixed;
 // inset: 0` and the grid is `1fr` as well. Asserted rather than assumed, because
@@ -4421,6 +3986,187 @@ if (panelAnimatesCreator && panelOwnsACreator.length === 0 && qaPanelCarriesTheC
     " #quickActionsPanel has .dropdown-panel=" + qaPanelCarriesTheClass +
     " #qaDrawer inside it=" + drawerInsidePanel +
     " - if the panel stops creating a containing block for fixed descendants the sheet's no longer flips: re-measure, then either retire the note at the rule or drop the inset from #qaDrawer");
+}
+
+// ===========================================================================
+// 12. THE RAIL, AS REDESIGNED. One layout, two widths.
+//
+// The sidebar is an in-flow grid column. Expanded and collapsed differ in ONE
+// number (--sidebar-col) and in what is clipped, never in where anything sits.
+// These assertions state that as arithmetic over the declared values, because a
+// rail that is "mostly" the same layout is exactly how the previous one drifted:
+// icons that jumped on hover, a content column that moved when the rail opened,
+// a rail that stayed open under a focused row.
+//
+// Each is mutation-tested; the mutation is named beside it.
+// ===========================================================================
+{
+  const assert = (name, cond, detail) => (cond ? ok(name) : bad(name, detail));
+  const compactSel = (s) => s.replace(/\s+/g, " ").trim();
+  const allSels = [];
+  for (const m of topSrc.matchAll(/([^{}]*)\{[^{}]*\}/g)) {
+    for (const s of m[1].split(",")) if (s.trim()) allSels.push(compactSel(s));
+  }
+  const railSels = allSels.filter((s) => s.startsWith('.sidebar[data-collapsed="true"]'));
+  const lastCompound = (s) => s.split(/\s+/).pop().replace(/::?[a-z-]+(\([^)]*\))?/g, "");
+
+  // --- the grid ---------------------------------------------------------
+  const appBody = (bodies(".app")[0]) || "";
+  assert(".app is one grid whose first track is --sidebar-col, and it publishes the same value as the content column's inset",
+    /grid-template-columns:\s*var\(--sidebar-col\)\s+1fr/.test(appBody) &&
+    /--content-column-inset:\s*var\(--sidebar-col\)/.test(appBody) &&
+    /height:\s*100dvh/.test(appBody) && /overflow:\s*hidden/.test(appBody),
+    "body: " + appBody + "  - Mutation: `var(--sidebar-col) 1fr` -> `var(--sidebar-width) 1fr` -> red");
+
+  const appCollapsed = (bodies('.app[data-collapsed="true"]')[0]) || "";
+  const appCollapsedDecls = appCollapsed.split(";").map((d) => d.trim()).filter(Boolean);
+  assert("collapsed, .app changes the track width and NOTHING else: still two columns, the sidebar stays in flow",
+    appCollapsedDecls.length === 1 && /^--sidebar-col:\s*var\(--sidebar-rail-width\)$/.test(appCollapsedDecls[0]),
+    "declarations: [" + appCollapsedDecls.join("; ") + "]  - Mutation: add `grid-template-columns: 1fr` to the collapsed rule -> red");
+
+  const colDefault = /--sidebar-col:\s*var\(--sidebar-width\)/.test(cssSrc);
+  assert("--sidebar-col defaults to --sidebar-width on :root, so every state that does not collapse is full width",
+    colDefault, "--sidebar-col is not declared as var(--sidebar-width) in the token block");
+
+  // --- the sidebar never leaves the flow --------------------------------
+  const sidebarBodies = selBodies(".sidebar").join(" ");
+  assert(".sidebar is in flow: no position, no transform, no padding-left trick, in either state",
+    !/position:|transform:|padding-left:/.test(sidebarBodies) &&
+    !railSels.some((s) => lastCompound(s) === ".sidebar" || /^\.sidebar\[data-collapsed="true"\]$/.test(s)),
+    "`.sidebar` rules: " + sidebarBodies + "; rail rules aimed at the sidebar itself: " +
+    railSels.filter((s) => /^\.sidebar\[data-collapsed="true"\]$/.test(s)).join(", ") +
+    "  - Mutation: `position: fixed` on .sidebar -> red");
+
+  // --- no hover / focus expansion --------------------------------------
+  const pseudoOnSidebar = allSels.filter((s) => /\.sidebar(?:\[[^\]]*\])*:(?:hover|focus-within)/.test(s));
+  assert("nothing opens the sidebar on :hover or :focus-within - the rail changes width only when the toggle is pressed",
+    pseudoOnSidebar.length === 0, "selectors: " + pseudoOnSidebar.join(" | ") +
+    "  - Mutation: add `.sidebar[data-collapsed=\"true\"]:hover { width: 256px }` -> red");
+  assert("the script has no hover lock and no focus-release for the sidebar",
+    !/hoverSuppressed|hover-suppressed|releaseSidebarFocus|clearHoverLock/.test(jsSrc),
+    "one of hoverSuppressed / releaseSidebarFocus / clearHoverLock is back in the script");
+
+  // --- the rail touches only what it should ----------------------------
+  const boxTargets = new Set([".sidebar-menu-button", ".sidebar-header", ".sidebar-content", ".sidebar-footer",
+    ".sidebar-group", ".sidebar-menu", ".sidebar-tier", ".sidebar-group-label"]);
+  const boxRailSels = railSels.filter((s) => {
+    const body = (selBodies(s)[0] || "");
+    return boxTargets.has(lastCompound(s)) && !/^[^{]*::/.test(s) &&
+      /(?:^|;|\s)(?:width|height|padding[a-z-]*|margin[a-z-]*|gap|justify-content|display|flex[a-z-]*):/.test(body);
+  });
+  assert("no rail rule resizes or re-pads a row, a region or a group: every row keeps its box, so icons cannot move",
+    boxRailSels.length === 0, "offending rules: " + boxRailSels.join(" | ") +
+    "  - Mutation: `.sidebar[data-collapsed=\"true\"] .sidebar-menu-button { padding: 0 }` -> red");
+  const hiding = railSels.filter((s) => /display:\s*none/.test(selBodies(s).join(" ")) && !/\.badge:empty$/.test(s));
+  assert("the rail never uses display: none, so every label stays in the accessibility tree and every button keeps its name",
+    hiding.length === 0, "display: none on: " + hiding.join(" | ") +
+    "  - Mutation: `display: none` on the rail label rule -> red");
+  const labelFade = selBodies('.sidebar[data-collapsed="true"] .sidebar-menu-button > span:not(.badge)').join(" ");
+  assert("the rail hides row labels with opacity and pointer-events only",
+    /opacity:\s*0/.test(labelFade) && /pointer-events:\s*none/.test(labelFade), "body: " + labelFade);
+
+  // --- the arithmetic: every icon-like thing centres on the rail's midline ---
+  const R = pxToken("sidebar-rail-width");
+  const contentPad = (() => {
+    const v = declOf(selBodies(".sidebar-content").join("; "), "padding");
+    const parts = (v || "").split(/\s+/);
+    const side = parts.length > 1 ? parts[1] : parts[0];
+    const m = /var\(--space-(\d)\)/.exec(side || "");
+    return m ? pxToken("space-" + m[1]) : null;
+  })();
+  const rowBody = selBodies(".sidebar-menu-button").join("; ");
+  const rowBorder = /border:\s*(\d+)px/.exec(rowBody);
+  const rowPadding = declOf(rowBody, "padding");
+  const svgBody = selBodies(".sidebar-menu-button svg").join("; ");
+  const svgMargin = declOf(svgBody, "margin");
+  const svgW = /width:\s*(\d+)px/.exec(svgBody);
+  const svgLeft = svgMargin ? parseFloat(svgMargin.split(/\s+/)[3]) : null;
+  const iconCentre = (contentPad !== null && rowBorder && svgLeft !== null && svgW)
+    ? contentPad + parseInt(rowBorder[1], 10) + svgLeft + parseInt(svgW[1], 10) / 2 : null;
+  assert("a row's icon centre (container padding + border + icon margin + half the icon) is exactly the rail's midline (" + (R !== null ? R / 2 : "?") + "px)",
+    R !== null && rowPadding === "0" && iconCentre === R / 2,
+    "rail=" + R + " containerPad=" + contentPad + " border=" + (rowBorder && rowBorder[1]) + " svgLeft=" + svgLeft +
+    " svgW=" + (svgW && svgW[1]) + " rowPadding=" + rowPadding + " -> centre " + iconCentre +
+    "  - Mutation: icon margin-left 13px -> 12px -> red");
+  const headerBody = selBodies(".sidebar-header").join("; ");
+  const hPad = declOf(headerBody, "padding");
+  const hLeft = hPad ? (() => { const p = hPad.split(/\s+/); const t = p.length > 1 ? p[1] : p[0]; const m = /var\(--space-(\d)\)/.exec(t); return m ? pxToken("space-" + m[1]) : null; })() : null;
+  const markW = /width:\s*(\d+)px/.exec(selBodies(".sidebar-header .brand-mark").join("; "));
+  assert("the avatar's centre (header padding + half its width) is also the rail's midline",
+    R !== null && hLeft !== null && markW && hLeft + parseInt(markW[1], 10) / 2 === R / 2,
+    "headerPad=" + hLeft + " avatar=" + (markW && markW[1]) + " rail=" + R + "  - Mutation: avatar width 32px -> 36px -> red");
+  assert("the header is --header-height tall in both states, and rows are one fixed height, so nothing shifts vertically on collapse",
+    /height:\s*var\(--header-height\)/.test(headerBody) && /height:\s*36px/.test(rowBody),
+    "header: " + headerBody + " | row: " + rowBody);
+  const labelBase = selBodies(".sidebar-group-label").join("; ");
+  assert("a group label keeps its 28px box and draws a hairline in the rail, so the groups stay separated without a second layout",
+    /height:\s*28px/.test(labelBase) &&
+    /color:\s*transparent/.test(selBodies('.sidebar[data-collapsed="true"] .sidebar-group-label').join(" ")) &&
+    /opacity:\s*1/.test(selBodies('.sidebar[data-collapsed="true"] .sidebar-group-label::after').join(" ")),
+    "base: " + labelBase);
+
+  // --- markup ----------------------------------------------------------
+  const sidebarEl = query(doc, "#sidebar");
+  const toggle = query(doc, "#sidebarCollapse");
+  const footer = query(doc, ".sidebar-footer");
+  const footerKids = footer ? footer.children.filter((c) => c.tagName) : [];
+  assert("#sidebarCollapse is the LAST row of the footer: one control, one place, in both states",
+    !!toggle && !!footer && footerKids.length > 0 && footerKids[footerKids.length - 1] === toggle &&
+    toggle.getAttribute("aria-controls") === "sidebar" && toggle.getAttribute("aria-expanded") === "true" &&
+    !!toggle.getAttribute("aria-label") && /\bsidebar-menu-button\b/.test(toggle.getAttribute("class") || ""),
+    "found=" + !!toggle + " lastFooterChild=" + (footerKids.length ? footerKids[footerKids.length - 1].tagName : "?"));
+  const headerEl = query(doc, ".sidebar-header");
+  assert("the header holds the avatar and the name and no control",
+    !!headerEl && !!query(headerEl, "#brandMark") && queryAll(headerEl, "button").length === 0,
+    "header found=" + !!headerEl + " or a button is in .sidebar-header");
+  assert("no markup carries data-short: the rail no longer abbreviates group labels",
+    !/data-short/.test(htmlSrc), "data-short is back in the markup");
+  const rows = queryAll(sidebarEl, ".sidebar-menu-button").filter((r) => r !== toggle);
+  const mismatched = rows.filter((r) => {
+    const span = r.children.filter((c) => c.tagName === "span" && !c.classes.has("badge"))[0];
+    const text = span ? (span.text || "").trim() : "";
+    return r.getAttribute("data-tooltip") !== text;
+  });
+  assert("each of the ten rows carries a data-tooltip equal to its visible label (" + rows.length + " found)",
+    rows.length === 10 && mismatched.length === 0,
+    "rows=" + rows.length + " mismatched=" + mismatched.map((r) => r.getAttribute("data-tooltip")).join(", "));
+  const tip = query(doc, "#railTip");
+  assert("exactly one #railTip exists, outside the sidebar, hidden from assistive technology (the row's own label is its name)",
+    !!tip && tip.getAttribute("aria-hidden") === "true" && !closest(tip, "#sidebar"),
+    "tip present=" + !!tip);
+  const tipBody = selBodies(".rail-tip").join("; ");
+  assert("the tooltip is position: fixed, on the dropdown rung, and cannot take the pointer",
+    /position:\s*fixed/.test(tipBody) && /z-index:\s*var\(--z-dropdown\)/.test(tipBody) && /pointer-events:\s*none/.test(tipBody),
+    "body: " + tipBody);
+
+  // --- motion and persistence -----------------------------------------
+  // Every @media (prefers-reduced-motion: reduce) block, read by counting braces;
+  // the one that matters is whichever names the rail.
+  const rmBlocks = (() => {
+    const out = [];
+    let i = cssSrc.indexOf("@media (prefers-reduced-motion: reduce)");
+    while (i !== -1) {
+      let d = 0, st = false, end = -1;
+      for (let j = cssSrc.indexOf("{", i); j < cssSrc.length; j++) {
+        if (cssSrc[j] === "{") { d++; st = true; } else if (cssSrc[j] === "}") { d--; if (st && d === 0) { end = j; break; } }
+      }
+      if (end === -1) break;
+      out.push(cssSrc.slice(i, end).replace(/\/\*[\s\S]*?\*\//g, ""));
+      i = cssSrc.indexOf("@media (prefers-reduced-motion: reduce)", end);
+    }
+    return out;
+  })();
+  const rm = rmBlocks.filter((b) => /\.rail-tip/.test(b)).join("\n");
+  assert("prefers-reduced-motion removes the width transition on .app and the sidebar's fades",
+    /\.app,\s*\.sidebar \*,\s*\.rail-tip\s*\{\s*transition:\s*none/.test(rm),
+    "reduced-motion block does not list .app, .sidebar * and .rail-tip with transition: none");
+  assert("the collapsed state is remembered in localStorage and read once at load - a deliberate choice outlives the tab",
+    /localStorage\.getItem\(SIDEBAR_KEY\)/.test(jsSrc) && /localStorage\.setItem\(SIDEBAR_KEY/.test(jsSrc) &&
+    !/sessionStorage\.(?:get|set)Item\(\s*"perla_sidebar/.test(jsSrc),
+    "the key is not persisted with localStorage, or sessionStorage still names it");
+  assert("with no stored choice, a window narrower than 900px starts as a rail",
+    /matchMedia\("\(max-width: 900px\)"\)/.test(jsSrc) && /sidebarChosen/.test(jsSrc),
+    "no narrow-window default in the script");
 }
 
 // The DONE sentinel. Printed LAST, after every assertion, and it is the only

@@ -680,524 +680,192 @@ if (navBuild) {
 }
 
 // ---------------------------------------------------------------------------
-// THE COLLAPSE TOGGLE, RUN. `applySidebarCollapsed` and `toggleSidebar` are
-// extracted and called, because both halves of the shift fix are decisions this
-// function makes and neither is visible to a regex:
+// THE COLLAPSE TOGGLE AND THE RAIL TOOLTIP, RUN. `applySidebarCollapsed`,
+// `toggleSidebar`, `showRailTip` and `hideRailTip` are compiled out of the
+// shipped source and called, for the reason the rest of this file gives: whether
+// the flag reaches BOTH elements, whether the choice is committed, and whether
+// the tooltip appears only in the rail are facts about what the code DOES.
 //
-//   1. it writes `data-collapsed` on the SIDEBAR (which is what takes the rail
-//      out of the flow and swaps the grid to one column), and
-//   2. it writes the SAME flag on #app.
+// What changed with the redesign, and what this section therefore no longer
+// checks: the rail used to open on :hover and :focus-within, so the toggle had to
+// push focus off the sidebar and arm a hover lock. The rail is now a plain
+// column width, so the opposite is asserted - pressing the toggle leaves focus
+// exactly where it was, on the toggle - and there is no lock to arm.
 //
-// (2) is the one that is easy to lose and impossible to see. `grid-template-
-// columns` has to be re-declared for the grid to react, there is no other
-// selector that could carry it (`:has()` was rejected - see the CSS comment), and
-// nothing in the stylesheet mentions #app's attribute. Delete that one line and
-// every source-reading assertion in the sibling stays green while the chat jumps
-// 256px right on every collapse.
-//
-// aria-expanded is the third: it has to stay TRUE in both states, which means it
-// tracks `!sidebarCollapsed` and not `sidebarCollapsed`. The inverse is a single
-// character and it makes the control announce the wrong thing to a screen reader
-// in every state - which is precisely the class of bug no assertion here could
-// have found by reading, and which the markup's own `aria-expanded="true"` start
-// value cannot catch on its own.
+// `with (state)` for the same reason as the router harness above: toggleSidebar
+// ASSIGNS sidebarCollapsed and sidebarChosen, and a parameter list would flip a
+// local copy.
 // ---------------------------------------------------------------------------
-
-// `with (state)`, for the same reason the router harness above uses it and not
-// `new Function` parameters: toggleSidebar ASSIGNS to sidebarCollapsed, and a
-// primitive parameter cannot carry a mutation back out. A parameter list would
-// therefore compile it into a function that flips a local copy, calls apply, and
-// commits the right thing while leaving the caller's state untouched - every
-// assertion here green, and the real toggle doing nothing to the page. `with`
-// leaves the shipped body byte-for-byte.
 const applyBody = fnBody("applySidebarCollapsed");
 const toggleBody = fnBody("toggleSidebar");
-const releaseBody = fnBody("releaseSidebarFocus");
-const applyFn = applyBody === null ? null : new Function("state", `with (state) {\n${applyBody}\n}`);
-const toggleFn = toggleBody === null ? null : new Function("state", `with (state) {\n${toggleBody}\n}`);
-const releaseFn = releaseBody === null ? null : new Function("state", `with (state) {\n${releaseBody}\n}`);
+const showTipBody = fnBody("showRailTip");
+const hideTipBody = fnBody("hideRailTip");
+const compileWith = (b) => (b === null ? null : new Function("state", `with (state) {\n${b}\n}`));
+const applyFn = compileWith(applyBody);
+const toggleFn = compileWith(toggleBody);
+// showRailTip(row) takes the row as its one parameter.
+const showTipFn = showTipBody === null ? null : new Function("state", "row", `with (state) {\n${showTipBody}\n}`);
+const hideTipFn = compileWith(hideTipBody);
 
-// A SCAN FLOOR, and it is placed HERE - above the whole collapsed-state section,
-// not inside it - for a reason that was found by mutation. Delete
-// releaseSidebarFocus from the shipped source and every call to it throws, so the
-// harness CRASHES inside `t.toggle()` long before a check written further down is
-// reached. The crash is red and it is caught (the DONE sentinel and the exit-code
-// gate exist for exactly that), but it is red for a coarse reason: it says the
-// harness died, not which capability went missing. Asserted up here, the same
-// mutation is red with a diagnosis instead of a stack trace - and the assertion
-// that guards it is not shadowed by an earlier crash.
-if (releaseFn) {
-  ok("releaseSidebarFocus compiles out of the shipped source");
+if (applyFn && toggleFn && showTipFn && hideTipFn) {
+  ok("applySidebarCollapsed, toggleSidebar, showRailTip and hideRailTip compile out of the shipped source");
 } else {
-  bad("releaseSidebarFocus compiles out of the shipped source",
-    "the function the collapse path calls could not be extracted, so every focus assertion below would be measuring nothing");
+  bad("the four rail functions compile out of the shipped source",
+    "apply:" + !!applyFn + " toggle:" + !!toggleFn + " showRailTip:" + !!showTipFn + " hideRailTip:" + !!hideTipFn +
+    " - every result below would be untrustworthy");
 }
 
-// A real document, not a stub: the function looks its targets up by id, and the
-// claim is about WHICH element carries the flag. A `getElementById` that returned
-// the same object for every id would make "both elements carry it" true by
-// construction.
-// A bare element with a dataset and nothing else, for `document.body`. It is
-// deliberately not a parsed node: the only thing any assertion asks of it is
-// whether the collapsed state was written to it.
-function makePlainNode() {
-  const attrs = {};
-  return {
-    attrs: attrs,
-    dataset: new Proxy({}, {
-      get: (_t, k) => attrs["data-" + String(k).replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())],
-      set: (_t, k, v) => { attrs["data-" + String(k).replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())] = String(v); return true; },
-    }),
-  };
-}
-
-function stageCollapse(collapsed) {
+function stageRail(collapsed, opts) {
+  opts = opts || {};
   const d = parseHTML(htmlSrc);
   const sidebar = query(d, "#sidebar");
   const app = query(d, "#app");
   const btn = query(d, "#sidebarCollapse");
-  // #app ships `hidden` and the gate reveals it on unlock, so the real state at
-  // any moment a person can press the collapse control is an UNLOCKED app. Left
-  // hidden, every focus() below is refused by the browser-faithful rule in
-  // nav_dom_test.js - the whole subtree is a [hidden] subtree - and the harness
-  // would report the collapse fix as not working while testing a state no user
-  // can reach. The sibling harness stages this the same way, and for the same
-  // reason. It is app-level state the gate owns, not something the collapse path
-  // sets, which is why it is staged rather than produced.
   app.hidden = false;
-  // `#sidebarCollapse` is the REAL parsed node, not a hand-built wrapper around
-  // its attributes. The collapse fix moves focus by asking the focused element
-  // `closest(".sidebar")` and by landing focus on a real element, and a wrapper
-  // carrying only `attrs`/`hidden`/`setAttribute` cannot answer either - it
-  // would have to be given a `closest` and a `focus` that decide the very
-  // question under test, which is the shape of stub this file's header calls
-  // out. The wrapper it replaced shared `btn.attrs` anyway, so every assertion
-  // reading `getAttribute`/`dataset` off it reads the same bytes as before.
-  const cell = btn;
-  cell.hidden = false;
-  // `#app` and `#sidebar` are two DIFFERENT nodes from the same parsed tree, so
-  // "the flag reached both" is a fact about the document and not about one
-  // object wearing two names.
-  // `body` exists because every real document has one, and a second writer of the
-  // collapsed state reaching for `document.body.dataset` is the plausible way to
-  // break the single-writer claim. Without it, that mutation CRASHED the harness
-  // instead of failing one assertion - red for the wrong reason, and it took the
-  // assertions after it down with it.
-  //
-  // `activeElement` and `querySelector` are here for the same reason the node is:
-  // releaseSidebarFocus() reads the focused element and looks the landing target
-  // up. Both are the shipped document, not a decision - `activeElement` reads the
-  // one sink makeNode's browser-faithful `focus()` writes, and `querySelector`
-  // is the sibling's own matcher over this parsed tree, so "focus is on <main>"
-  // is a fact about these nodes.
-  const fakeDoc = {
-    body: makePlainNode(),
-    getElementById: (id) => (id === "sidebarCollapse" ? cell : null),
-    get activeElement() { return focusSinks.activeElement; },
-    querySelector: (sel) => query(d, sel),
-  };
   const commits = [];
-  // applySidebarCollapsed is spliced as the SHIPPED compiled body rather than
-  // stubbed: the whole claim is that one function writes both flags, and a stub
-  // that "wrote both" would satisfy it while the real one wrote one.
+  let hides = 0;
+  const fakeDoc = {
+    getElementById: (id) => (id === "sidebarCollapse" ? btn : id === "app" ? app : null),
+  };
   const state = {
-    sidebar: sidebar, sidebarCollapsed: collapsed, document: fakeDoc,
-    sessionStorage: { setItem: (k, v) => commits.push(k + "=" + v) },
+    sidebar: sidebar, sidebarCollapsed: collapsed, sidebarChosen: false, document: fakeDoc,
+    SIDEBAR_KEY: "perla_sidebar_collapsed",
+    localStorage: {
+      setItem: (k, v) => { if (opts.storageThrows) throw new Error("blocked"); commits.push(k + "=" + v); },
+    },
   };
-  // toggleSidebar calls `applySidebarCollapsed()` with NO ARGUMENT, so the
-  // compiled body - which reads its state through `with` - is bound by an arrow
-  // rather than by the call. Passing the state through the argument list would
-  // have meant rewriting the shipped call site, which is exactly the rewrite
-  // this harness exists to avoid.
+  state.hideRailTip = () => { hides++; };
   state.applySidebarCollapsed = () => applyFn(state);
-  // releaseSidebarFocus() is bound the same way: it is a real shipped function,
-  // not a stub, so deleting its body has to fail an assertion here rather than
-  // leave the harness agreeing with a function that does nothing.
-  state.releaseSidebarFocus = releaseBody === null ? null : () => releaseFn(state);
-  // #app is reached through the SAME getElementById applySidebarCollapsed uses -
-  // the point is which element it writes, and a second lookup invented here
-  // would not be the one the shipped function makes.
-  fakeDoc.getElementById = (id) => {
-    if (id === "sidebarCollapse") return cell;
-    if (id === "app") return app;
-    return null;
-  };
   return {
-    d: d, sidebar: sidebar, app: app, btn: cell,
+    sidebar: sidebar, app: app, btn: btn, commits: commits, state: state,
+    get hides() { return hides; },
     apply: (c) => { state.sidebarCollapsed = c; state.applySidebarCollapsed(); },
     toggle: () => toggleFn(state),
-    commits: commits,
-    get flag() { return state.sidebarCollapsed; },
   };
 }
 
 if (applyFn && toggleFn) {
-  const expanded = stageCollapse(false);
-  expanded.apply(false);
-  const expandedBoth = expanded.sidebar.dataset.collapsed === "false" &&
-    expanded.app.dataset.collapsed === "false" &&
-    expanded.btn.getAttribute("aria-expanded") === "true";
-  if (expandedBoth) {
-    ok("expanded: BOTH #sidebar and #app carry data-collapsed=false, and aria-expanded says true");
+  const e = stageRail(false);
+  e.apply(false);
+  if (e.sidebar.dataset.collapsed === "false" && e.app.dataset.collapsed === "false" &&
+      e.btn.getAttribute("aria-expanded") === "true" &&
+      e.btn.getAttribute("aria-label") === "Collapse navigation") {
+    ok("expanded: #sidebar and #app both carry data-collapsed=false, aria-expanded is true, the control says Collapse");
   } else {
-    bad("expanded: both elements carry the flag and aria-expanded is true",
-      "sidebar=" + expanded.sidebar.dataset.collapsed + " app=" + expanded.app.dataset.collapsed +
-      " aria-expanded=" + expanded.btn.getAttribute("aria-expanded") +
-      " - #app missing means the grid never drops to one column, so collapsing would shift the chat 256px right");
+    bad("expanded state is written to both elements and the control",
+      "sidebar=" + e.sidebar.dataset.collapsed + " app=" + e.app.dataset.collapsed +
+      " aria-expanded=" + e.btn.getAttribute("aria-expanded") + " aria-label=" + e.btn.getAttribute("aria-label") +
+      " - #app missing means the grid track never changes width");
   }
 
-  const collapsed = stageCollapse(true);
-  collapsed.apply(true);
-  const collapsedBoth = collapsed.sidebar.dataset.collapsed === "true" &&
-    collapsed.app.dataset.collapsed === "true" &&
-    collapsed.btn.getAttribute("aria-expanded") === "false" &&
-    /Expand navigation/.test(collapsed.btn.getAttribute("aria-label") || "");
-  if (collapsedBoth) {
-    ok("collapsed: both elements carry data-collapsed=true, aria-expanded flips to false, and the verb follows");
+  const c = stageRail(true);
+  c.apply(true);
+  if (c.sidebar.dataset.collapsed === "true" && c.app.dataset.collapsed === "true" &&
+      c.btn.getAttribute("aria-expanded") === "false" &&
+      c.btn.getAttribute("aria-label") === "Expand navigation" &&
+      c.btn.getAttribute("data-tooltip") === "Expand navigation") {
+    ok("collapsed: both elements carry data-collapsed=true, aria-expanded is false, and the label and the rail tooltip say Expand");
   } else {
-    bad("collapsed: both elements carry the flag and aria-expanded is false",
-      "sidebar=" + collapsed.sidebar.dataset.collapsed + " app=" + collapsed.app.dataset.collapsed +
-      " aria-expanded=" + collapsed.btn.getAttribute("aria-expanded") +
-      " aria-label=" + collapsed.btn.getAttribute("aria-label"));
+    bad("collapsed state is written to both elements and the control",
+      "sidebar=" + c.sidebar.dataset.collapsed + " app=" + c.app.dataset.collapsed +
+      " aria-expanded=" + c.btn.getAttribute("aria-expanded") + " aria-label=" + c.btn.getAttribute("aria-label") +
+      " data-tooltip=" + c.btn.getAttribute("data-tooltip"));
   }
 
-  // The real path: toggleSidebar() flips the flag and commits, then calls the
-  // shipped applySidebarCollapsed(). A harness that called apply() directly above
-  // would never exercise the commit, and the commit is what makes the state
-  // survive a reload - so this is the only place that half is checked.
-  const t = stageCollapse(false);
+  const t = stageRail(false);
   t.toggle();
-  const afterToggle = t.sidebar.dataset.collapsed === "true" &&
-    t.app.dataset.collapsed === "true" &&
-    t.btn.getAttribute("aria-expanded") === "false" &&
-    t.commits.join(",") === "perla_sidebar_collapsed=1";
-  if (afterToggle) {
-    ok("toggleSidebar() flips BOTH flags, tells the control, and commits the state for the next load");
+  if (t.sidebar.dataset.collapsed === "true" && t.app.dataset.collapsed === "true" &&
+      t.state.sidebarChosen === true && t.commits.join(",") === "perla_sidebar_collapsed=1" && t.hides === 1) {
+    ok("toggleSidebar() collapses both elements, records that the person chose, commits it for the next load, and drops any open tooltip");
   } else {
-    bad("toggleSidebar() flips both flags and commits",
+    bad("toggleSidebar() collapses, records the choice, commits and hides the tooltip",
       "sidebar=" + t.sidebar.dataset.collapsed + " app=" + t.app.dataset.collapsed +
-      " aria-expanded=" + t.btn.getAttribute("aria-expanded") +
-      " commits=[" + t.commits.join(", ") + "]");
+      " chosen=" + t.state.sidebarChosen + " commits=[" + t.commits.join(", ") + "] tipHides=" + t.hides);
   }
   t.toggle();
   if (t.sidebar.dataset.collapsed === "false" && t.app.dataset.collapsed === "false" &&
-      t.btn.getAttribute("aria-expanded") === "true" &&
       t.commits.join(",") === "perla_sidebar_collapsed=1,perla_sidebar_collapsed=0") {
-    ok("toggling back round returns both flags, aria-expanded and the committed value together");
+    ok("a second toggle expands again and commits 0, so the two states round-trip");
   } else {
-    bad("toggling back round returns everything together",
-      "sidebar=" + t.sidebar.dataset.collapsed + " app=" + t.app.dataset.collapsed +
-      " aria-expanded=" + t.btn.getAttribute("aria-expanded") +
-      " commits=[" + t.commits.join(", ") + "]");
+    bad("a second toggle expands again and commits 0",
+      "sidebar=" + t.sidebar.dataset.collapsed + " commits=[" + t.commits.join(", ") + "]");
   }
 
-  // The two flags cannot DISAGREE, because one function writes both and it is
-  // the only writer. Asking for it here is not belt-and-braces: a second writer
-  // added later would leave both green while the grid and the sidebar disagreed
-  // about the state, which is a layout nothing asserts.
-  const one = (jsSrc.match(/dataset\.collapsed\s*=/g) || []).length;
-  if (one === 2) {
-    ok("exactly two `dataset.collapsed =` writes in the file, both inside applySidebarCollapsed");
+  // Focus is NOT moved. The old rail needed releaseSidebarFocus because
+  // :focus-within held it open; this one is a column width, and the person who
+  // pressed the toggle with the keyboard is about to press it again.
+  const f = stageRail(false);
+  f.btn.hidden = false;
+  f.btn.focus();
+  f.toggle();
+  if (focusSinks.activeElement === f.btn) {
+    ok("pressing the toggle leaves focus on the toggle - nothing is moved off the sidebar, because nothing holds the rail open any more");
   } else {
-    bad("exactly two dataset.collapsed writes, both in applySidebarCollapsed",
-      one + " found - a second writer is how the grid and the sidebar start disagreeing about the same state");
+    bad("pressing the toggle leaves focus where it was",
+      "activeElement is no longer #sidebarCollapse: something moves focus on collapse, which is the workaround the old hover rail needed and this one does not");
   }
 
-  // -------------------------------------------------------------------------
-  // FOCUS LEAVES THE SIDEBAR WHEN THE COLUMN COLLAPSES.
-  //
-  // The reported bug: pressing the collapse control did nothing. The control
-  // lives INSIDE the sidebar, and the collapsed rail's keyboard arm is
-  // `.sidebar[data-collapsed="true"]:focus-within:not(:has(.sidebar-menu-button
-  // :focus-visible))` - so the button that was just pressed satisfied
-  // `:focus-within`, the `:not()` passed because the collapse control is not a
-  // `.sidebar-menu-button`, and the rail slid straight back out. Nothing about
-  // the ATTRIBUTE was wrong: `data-collapsed` was true, and the rail was open.
-  //
-  // Why it has to be an EFFECT assertion. Every reading assertion above is
-  // compatible with this bug - the arm is in the stylesheet and correct, the
-  // toggle flips the flag correctly - so a test that reads sources could only
-  // have said "the code looks right", which is what the code did. What is wrong
-  // is a property of the two together, and the only way to hold them together is
-  // to run the shipped toggle against the shipped tree and look at where the
-  // focus ended up.
-  //
-  // Staged the way the bug happens: focus sits on #sidebarCollapse, the control
-  // inside the sidebar, and the toggle is called once.
-  // -------------------------------------------------------------------------
-  if (!releaseFn) {
-    // Already reported above, as a scan floor, where it is not shadowed by the
-    // crash that removing the function causes. Nothing to add here: the effect
-    // assertions cannot run against a function that does not exist, and saying so
-    // twice would make one missing capability look like two findings.
+  // A blocked localStorage (private mode, a locked-down browser) must not stop
+  // the toggle working for the rest of the page load.
+  const s = stageRail(false, { storageThrows: true });
+  let threw = false;
+  try { s.toggle(); } catch (err) { threw = true; }
+  if (!threw && s.sidebar.dataset.collapsed === "true") {
+    ok("a localStorage that throws does not stop the toggle: the state still changes for this page load");
   } else {
-    // The whole premise, asserted: the focused element really IS inside the
-    // sidebar before the toggle runs. Without it the assertion below would also
-    // pass for a document where focus had never been in the sidebar at all -
-    // which is a different situation with the same final answer, and would make
-    // the fix look like it works by accident.
-    const stage = stageCollapse(false);
-    focusSinks.activeElement = stage.btn;
-    const beforeInside = contains(stage.sidebar, focusSinks.activeElement);
-    stage.toggle();
-    const landed = focusSinks.activeElement;
-    const afterInside = landed ? contains(stage.sidebar, landed) : false;
-    if (beforeInside && !afterInside) {
-      ok("collapsing moves focus OFF the sidebar - the control that was pressed is inside it, and the collapsed rail's :focus-within arm would otherwise re-open the column");
-    } else {
-      bad("collapsing moves focus off the sidebar",
-        "focus was inside the sidebar before the toggle: " + beforeInside +
-        ", and is still inside it after: " + afterInside +
-        " - the rail opens on :focus-within for as long as the collapse control holds focus, so collapsing appears to do nothing until the user clicks elsewhere");
-    }
-
-    // WHERE it went, because "not in the sidebar" is satisfied by a dozen wrong
-    // answers - body, the document, a random descendant. The transcript is the
-    // region that took the space the sidebar gave up, it is not a text field (so
-    // no on-screen keyboard is summoned on a phone by a gesture the user did not
-    // ask for), and it is where a keyboard user's next Tab should start.
-    if (landed && landed.tagName === "main" && landed.classes.has("page")) {
-      ok("…and it lands on the transcript (<main class=\"page\">), not merely off the sidebar");
-    } else {
-      bad("collapsing lands focus on the transcript",
-        "focus ended on " + (landed ? "<" + landed.tagName + ">" +
-          (landed.attrs.id ? " id=" + landed.attrs.id : "") +
-          (landed.classes.size ? " class=" + [...landed.classes].join(".") : "") : "nothing") +
-        " - <main class=\"page\"> is the region that just took the sidebar's space");
-    }
-
-    // THE ASYMMETRY, and it is the half that is easy to get wrong in the other
-    // direction. EXPANDING leaves focus alone: the user is reaching for the
-    // collapse control in the rail, and that control is inside the sidebar, so
-    // focus there is what opens the column - the same `:focus-within` arm, used
-    // the way it was designed. Moving focus out on expand would mean pressing
-    // the control in the rail collapsed the column again behind it.
-    const back = stageCollapse(true);
-    focusSinks.activeElement = back.btn;
-    back.toggle();
-    const stayedOnBtn = focusSinks.activeElement === back.btn;
-    if (stayedOnBtn && back.sidebar.dataset.collapsed === "false") {
-      ok("EXPANDING leaves focus on the control - the rail opens on focus within, which is how the rail is meant to be re-opened");
-    } else {
-      bad("expanding leaves focus on the control",
-        "sidebar=" + back.sidebar.dataset.collapsed +
-        " focus is on " + ((focusSinks.activeElement && (focusSinks.activeElement.attrs.id || focusSinks.activeElement.tagName)) || "nothing") +
-        " - moving focus out on expand would leave the rail's own control unreachable by keyboard");
-    }
-
-    // FOCUS IS NOT STOLEN FROM OUTSIDE. The collapse gesture is reachable from
-    // the sidebar, so in practice focus is inside - but the function has to be
-    // safe if it is ever called with focus elsewhere, because a transcript that
-    // steals the caret from a half-typed composer is worse than the bug it fixes.
-    const outside = stageCollapse(false);
-    const composer = query(outside.d, "#textInput");
-    focusSinks.activeElement = composer;
-    outside.toggle();
-    if (composer && focusSinks.activeElement === composer) {
-      ok("collapsing with focus OUTSIDE the sidebar does not steal it - the fix is scoped to focus it actually took");
-    } else {
-      bad("collapsing with focus outside the sidebar leaves it alone",
-        "focus moved to " + ((focusSinks.activeElement && (focusSinks.activeElement.attrs.id || focusSinks.activeElement.tagName)) || "nothing") +
-        " - the composer the user was typing into lost the caret");
-    }
-
-    // THE FALLBACK IS NOT DEAD CODE. With no <main> to land on, focus still has
-    // to leave the sidebar, or the bug returns the moment that element is
-    // renamed - which is the failure mode of a fix that is only as durable as
-    // the query it depends on. <main> is removed from this document only; nothing
-    // else is restaged.
-    const noMain = stageCollapse(false);
-    const mainEl = query(noMain.d, "main");
-    if (mainEl && mainEl.parent) mainEl.parent.removeChild(mainEl);
-    focusSinks.activeElement = noMain.btn;
-    noMain.toggle();
-    // The invariant, and not "did it focus something in particular": focus is not
-    // inside the sidebar afterwards. Nothing focused satisfies it - the harness's
-    // browser-faithful blur() leaves the document with no focused element, where
-    // a browser would leave it on <body> - and both mean the same thing here,
-    // which is that `:focus-within` can no longer match. Written as the
-    // INVARIANT rather than as a second identity check so it cannot pass by
-    // focusing a different element that happens not to be an ancestor.
-    const stillInside = focusSinks.activeElement
-      ? contains(noMain.sidebar, focusSinks.activeElement)
-      : false;
-    if (!stillInside) {
-      ok("with no <main> to land on, collapsing still moves focus off the sidebar rather than silently doing nothing");
-    } else {
-      bad("with no <main> to land on, collapsing still moves focus off the sidebar",
-        "focus is still on " +
-          (focusSinks.activeElement.attrs.id || focusSinks.activeElement.tagName) +
-        " - a conditional query must not be able to restore the bug it was added to fix");
-    }
+    bad("a localStorage that throws does not stop the toggle",
+      "threw=" + threw + " collapsed=" + s.sidebar.dataset.collapsed);
   }
+}
 
-  // -------------------------------------------------------------------------
-  // THE HOVER LOCK - Item 4's actual cause, and its fix, RUN.
-  //
-  // WHY THIS BLOCK EXISTS AT ALL, because the block above it asserts the opposite
-  // half of the same bug and passes: releaseSidebarFocus moved focus to <main> on
-  // every staged collapse and :focus-within went false, which is correct and is
-  // what ux-fix-3 fixed. The user's report was that collapsing still did not take
-  // effect. Measured in Firefox 156 with real pointer input, the cause was the
-  // OTHER arm: the pointer is still sitting on the sidebar when the control is
-  // pressed, so `.sidebar[data-collapsed="true"]:hover` matched on the next
-  // recalculation and the column slid straight back out. A reading harness could
-  // have found it; an EFFECT harness is where it is provable, because the state
-  // being asserted - "is the pointer over the rail" - is a state the reader has
-  // to set.
-  //
-  // The parser's node carries `hoverState` and a listener registry for exactly
-  // this. Both are documented at their definitions in nav_dom_test.js, and the
-  // listener registry is a real one rather than a no-op: an assertion that could
-  // pass with the shipped `pointerleave` never bound is not an assertion.
-  //
-  // FOUR claims, in the order they matter:
-  //
-  //   1. collapsing while the pointer IS over the rail arms the lock. Without it,
-  //      the bug is unfixed and every other assertion here is describing a state
-  //      that cannot happen.
-  //   2. collapsing while the pointer is NOT over it - the keyboard case - does
-  //      not arm it. A flag set there would never be cleared, because
-  //      pointerleave does not fire for a pointer that was never inside, and the
-  //      rail would then refuse to open on the next real hover. This is the half
-  //      that is easy to get wrong by writing `if (sidebarCollapsed)` alone.
-  //   3. the flag does not stop focus being released: the keyboard collapse still
-  //      lands on <main>, so the two mechanisms do not fight.
-  //   4. EXPANDING does not arm it, and does not clear it either - and both of
-  //      those are deliberate, recorded at toggleSidebar. Asserted so a future
-  //      edit that "tidies up" the asymmetry cannot do so silently.
-  if (applyFn && toggleFn) {
-    const hovered = stageCollapse(false);
-    hovered.sidebar.hoverState = true;
-    hovered.toggle();
-    const lockedWhenHovered = hovered.sidebar.dataset.hoverSuppressed === "true";
-
-    const unhovered = stageCollapse(false);
-    unhovered.sidebar.hoverState = false;
-    focusSinks.activeElement = unhovered.btn;
-    unhovered.toggle();
-    const lockedWhenNot = unhovered.sidebar.dataset.hoverSuppressed !== undefined;
-    const focusStillReleased = focusSinks.activeElement !== null &&
-      !contains(unhovered.sidebar, focusSinks.activeElement);
-
-    if (lockedWhenHovered) {
-      ok("collapsing with the pointer ON the rail arms data-hover-suppressed - the hover arm can no longer re-open the column under the cursor that just pressed the control");
-    } else {
-      bad("collapsing with the pointer on the rail arms the hover lock",
-        "data-hover-suppressed is " + (hovered.sidebar.dataset.hoverSuppressed === undefined ? "absent" : hovered.sidebar.dataset.hoverSuppressed) +
-        " - toggleSidebar only arms it when sidebar.matches(':hover'), and the sidebar was staged as hovered");
-    }
-    if (!lockedWhenNot && focusStillReleased) {
-      ok("collapsing with the pointer ELSEWHERE does not arm it, and still moves focus off the sidebar - so the keyboard path is unaffected and cannot leave a flag nothing would clear");
-    } else {
-      bad("a keyboard collapse does not arm the hover lock",
-        "flag " + (lockedWhenNot ? "SET anyway" : "absent") + "; focus still released: " + focusStillReleased +
-        " - a flag armed with no pointer over the rail is never cleared, because pointerleave does not fire for a pointer that was never inside");
-    }
-
-    // THE CLEARER, and it is the shipped `clearHoverLock` compiled out of the
-    // source and bound to the node - not a call to whatever the app happens to
-    // have bound. That mirrors how this harness already treats
-    // `applySidebarCollapsed`, which is also registered at top level and also
-    // bound here rather than reached through its registration: a top-level
-    // `addEventListener` call is not a function body to extract, so the harness
-    // binds the extracted one and the READING half - that the subscription
-    // exists at all, and carries this name - is pinned in nav_dom_test.js.
-    // Between the two, a missing listener and a broken clearer are both red.
-    const clearBody = fnBody("clearHoverLock");
-    if (clearBody === null) {
-      bad("clearHoverLock compiles out of the shipped source",
-        "the only thing that removes the hover lock could not be extracted, so the clearing assertions below would be measuring nothing");
-    } else {
-      ok("clearHoverLock compiles out of the shipped source");
-      const clearFn = new Function("state", `with (state) {\n${clearBody}\n}`);
-      const clearing = stageCollapse(false);
-      clearing.sidebar.hoverState = true;
-      clearing.toggle();
-      const armedBeforeLeave = clearing.sidebar.dataset.hoverSuppressed === "true";
-      clearing.sidebar.hoverState = false;
-      // Bound the way the shipped top-level line binds it.
-      clearing.sidebar.addEventListener("pointerleave", () => clearFn(clearing));
-      clearing.sidebar.__fire("pointerleave", { type: "pointerleave" });
-      const clearedAfterLeave = clearing.sidebar.dataset.hoverSuppressed === undefined;
-      // ...and the re-arm, because a lock that cleared and then could not be set
-      // again would be a rail that opens once and never again. The pointer goes
-      // back over the rail first - `hoverState = true` again - because that is
-      // the state the re-collapse has to happen in, and without it the collapse
-      // correctly declines to arm and this half would report the documented
-      // asymmetry as a failure. Two toggles rather than one for the same reason:
-      // the stage is already collapsed, so one toggle would expand.
-      clearing.sidebar.hoverState = true;
-      clearing.toggle();
-      clearing.toggle();
-      const rearmed = clearing.sidebar.dataset.hoverSuppressed === "true";
-      if (armedBeforeLeave && clearedAfterLeave && rearmed) {
-        ok("clearing the hover lock on pointerleave, and the next collapse re-arms it - the rail re-opens on the hover AFTER the pointer leaves and comes back, which is the condition the fix promises");
-      } else {
-        bad("the hover lock clears on pointerleave, and the next collapse re-arms it",
-          "armed before the leave: " + armedBeforeLeave + "; cleared by it: " + clearedAfterLeave +
-          "; re-armed by the next collapse: " + rearmed +
-          " - a lock that never clears makes the rail permanently un-openable, and one that never re-arms makes it open on the first hover after a single collapse");
-      }
-
-      // EXPANDING: asserted as "does not arm", which is the half that matters,
-      // and "does not clear an armed flag", which is the half that looks like a
-      // leak and is not. The reason is at toggleSidebar: at full width the rail's
-      // hover rules do not apply, and a collapse with the pointer still over the
-      // sidebar re-arms the flag on its own. The stage therefore STARTS with the
-      // flag set - which is the only way "expand did not clear it" is a question
-      // with a non-trivial answer; starting from absent, "not cleared" and
-      // "absent" are the same statement and the assertion would be vacuous.
-      const expandPath = stageCollapse(true);
-      expandPath.sidebar.hoverState = true;
-      expandPath.sidebar.dataset.hoverSuppressed = "true";
-      expandPath.toggle();
-      const expandArmedAnother = expandPath.sidebar.dataset.hoverSuppressed === "true";
-      const expandCleared = expandPath.sidebar.dataset.hoverSuppressed === undefined;
-      // And the expand must not ARM one either, staged from absent this time -
-      // because the previous stage could not have told those apart.
-      const expandFresh = stageCollapse(true);
-      expandFresh.sidebar.hoverState = true;
-      expandFresh.toggle();
-      const expandArmedFromNothing = expandFresh.sidebar.dataset.hoverSuppressed !== undefined;
-      if (expandArmedAnother && !expandCleared && !expandArmedFromNothing) {
-        ok("expanding neither arms nor clears data-hover-suppressed, deliberately - at full width the flag is inert, and the next collapse re-arms it if the pointer is still over the rail");
-      } else {
-        bad("expanding leaves data-hover-suppressed exactly as it found it",
-          "an armed flag survived the expand: " + expandArmedAnother + "; it was cleared: " + expandCleared +
-          "; a flag appeared from nothing: " + expandArmedFromNothing +
-          " - arming on expand would suppress a hover that is not possible at full width, and clearing would be a second place the two halves of the flag could disagree");
-      }
-    }
+if (showTipFn && hideTipFn) {
+  function stageTip(collapsed) {
+    const classes = new Set();
+    const railTip = {
+      textContent: "", style: {},
+      classList: {
+        add: (c) => classes.add(c), remove: (c) => classes.delete(c),
+        contains: (c) => classes.has(c),
+      },
+    };
+    const sidebar = { getBoundingClientRect: () => ({ right: 64 }) };
+    const row = {
+      getAttribute: (n) => (n === "data-tooltip" ? "Drive" : null),
+      getBoundingClientRect: () => ({ top: 100, height: 36 }),
+    };
+    const state = { railTip: railTip, sidebar: sidebar, sidebarCollapsed: collapsed, railTipRow: null, railTipTimer: null };
+    return { railTip: railTip, row: row, state: state, classes: classes };
   }
+  const r2 = stageTip(true);
+  showTipFn(r2.state, r2.row);
+  if (r2.railTip.textContent === "Drive" && r2.railTip.style.left === "72px" &&
+      r2.railTip.style.top === "118px" && r2.classes.has("show")) {
+    ok("in the rail, the tooltip shows the row's data-tooltip, 8px right of the sidebar edge and centred on the row's midline");
+  } else {
+    bad("in the rail the tooltip shows the row's label beside it",
+      "text=" + r2.railTip.textContent + " left=" + r2.railTip.style.left + " top=" + r2.railTip.style.top +
+      " shown=" + r2.classes.has("show"));
+  }
+  const r3 = stageTip(false);
+  showTipFn(r3.state, r3.row);
+  if (!r3.classes.has("show") && r3.railTip.textContent === "") {
+    ok("expanded, the tooltip never appears - each row already shows its own label");
+  } else {
+    bad("expanded, the tooltip never appears", "shown=" + r3.classes.has("show") + " text=" + r3.railTip.textContent);
+  }
+  hideTipFn(r2.state);
+  if (!r2.classes.has("show") && r2.state.railTipRow === null) {
+    ok("hideRailTip removes the tooltip and forgets the row it was for");
+  } else {
+    bad("hideRailTip removes the tooltip and forgets the row", "shown=" + r2.classes.has("show") + " row=" + r2.state.railTipRow);
+  }
+}
 
-  // THE OVERLAY STACK DECISION, asserted rather than only documented: the hover
-  // slide-out must not push. Nothing in the shipped source calls pushOverlay or
-  // popOverlay from a hover or focus path, so pressing Escape while the rail is
-  // open cannot consume it.
-  //
-  // This is a NEGATIVE assertion over the call sites of two names that appear in
-  // three functions, so it is stated as precisely as the source allows: every
-  // call site is inside the sheet's own open/close/park path. `openSidebarSheet`,
-  // `closeSidebarSheet` and the Escape dispatcher's `closeTopOverlay` are the
-  // three places the stack is ever touched, and none of them is reachable from a
-  // hover.
-  // WHICH FUNCTION each call site sits in, rather than how many there are.
-  // A bare count cannot answer this: `pushOverlay(` also matches the definition,
-  // and `popOverlay()` matches three unrelated things, so any threshold is one
-  // refactor away from being wrong. `fnBody` already returns the shipped text of
-  // a function; searching for its source span and asking which span CONTAINS
-  // each call is the question that is actually load-bearing.
-  // The span of `function NAME(…) { … }`, found by COUNTING braces from its opening
-  // one. The previous version ended it at the first `\n    }`, which is a
-  // first-match read of exactly the class this repo has been bitten by four times -
-  // `rule_body`, the `.sidebar-rail` assertion, `Object.keys` on a Map, and the
-  // reduced-motion needle. It happened to land on the right place for the four
-  // functions that existed when it was written, which is what makes it dangerous:
-  // a fifth function with a `}` at that indentation inside it, or a nested closure
-  // indented four spaces, would have made every `ownerOf()` answer below name the
-  // wrong function - and those answers are the whole of the overlay-stack
-  // assertion. `withoutAtRuleBodies` and `mediaRange` in the sibling already count.
+// The sidebar is not on the overlay stack, and neither are any pointer or focus
+// handlers. pushOverlay / popOverlay belong to the phone sheet: it is a thing the
+// person opened and Escape can close, which a permanent column is not. Asserted
+// by WHICH function each call sits in, found by counting braces.
+{
   function fnSpan(name) {
     const i = jsSrc.indexOf("function " + name + "(");
     if (i === -1) return null;
@@ -1208,123 +876,29 @@ if (applyFn && toggleFn) {
     }
     return null;
   }
-  function callSites(re) {
-    const out = [];
-    const r = new RegExp(re, "g");
-    let m;
-    while ((m = r.exec(jsSrc)) !== null) out.push(m.index);
-    return out;
-  }
-  // `parkSidebarRows` and `applySidebarCollapsed` are here only so a call inside
-  // either of them is NAMED rather than silently reported as top level.
   const owners = ["pushOverlay", "popOverlay", "closeTopOverlay", "openSidebarSheet",
-    "closeSidebarSheet", "parkSidebarRows", "applySidebarCollapsed", "toggleSidebar"];
+    "closeSidebarSheet", "parkSidebarRows", "applySidebarCollapsed", "toggleSidebar",
+    "showRailTip", "hideRailTip"];
   const spans = {};
   for (const n of owners) spans[n] = fnSpan(n);
-  function ownerOf(idx) {
-    for (const n of owners) {
-      const sp = spans[n];
-      if (sp && idx > sp[0] && idx < sp[1]) return n;
-    }
-    // The Escape dispatcher is an anonymous arrow on a document listener, so it
-    // has no name to look up - it is identified by the listener it is attached
-    // to, and calling it anything but that would be inventing a name the source
-    // does not have.
+  const ownerOf = (idx) => {
+    for (const n of owners) { const sp = spans[n]; if (sp && idx > sp[0] && idx < sp[1]) return n; }
     return /addEventListener\("keydown"/.test(jsSrc.slice(Math.max(0, idx - 400), idx)) ? "the Escape dispatcher" : "<top level>";
-  }
-  // Definitions are `function NAME(`; a call site is anything else. Asked by
-  // looking BACKWARDS at the text before the match, because a slice starting at
-  // the match itself can never see the word `function`.
+  };
+  const sites = (re) => { const out = []; const r = new RegExp(re, "g"); let m; while ((m = r.exec(jsSrc)) !== null) out.push(m.index); return out; };
   const isDef = (i) => /function\s*$/.test(jsSrc.slice(Math.max(0, i - 12), i));
-  const pushTouch = callSites("pushOverlay\\(").filter((i) => !isDef(i));
-  const popTouch = callSites("(?:popOverlay|closeTopOverlay)\\(\\)").filter((i) => !isDef(i));
-  const pushOwners = pushTouch.map(ownerOf);
-  const popOwners = popTouch.map(ownerOf);
-  // And no hover or focus handler anywhere reaches them: the rail's slide-out is
-  // `:hover` / `:focus-within` in the STYLESHEET, so the script's part is simply
-  // to have no pointer listener that could open a stack layer.
-  //
-  // THE CLAIM IS NOW ABOUT HANDLER BODIES, NOT EVENT NAMES, and the change is a
-  // fix rather than a relaxation. The previous form was a bare regex over the file
-  // asking whether ANY pointer event name was ever subscribed to, which is a proxy
-  // for the real question rather than the question itself - and a pointer listener
-  // exists that has nothing to do with the stack: toggleSidebar's `pointerleave`,
-  // which deletes `data-hover-suppressed` so the collapsed rail re-arms when the
-  // pointer leaves (Item 4's fix). Under the old regex that correct line made this
-  // assertion red, and the two available responses were both wrong: deleting the
-  // listener to make a test green, or widening the event list until the test
-  // stopped seeing.
-  //
-  // What it now asks is the real thing: for every pointer/mouse subscription in the
-  // file, does the HANDLER'S OWN BODY mention the stack? A handler that cannot name
-  // pushOverlay/popOverlay/closeTopOverlay cannot put a layer on the stack or take
-  // one off, whatever event it listens for.
-  //
-  // The handler body is found by counting parens from `addEventListener(` to the
-  // call's closing one and then, if a `{` follows, counting braces from there -
-  // the same technique `fnSpan` above uses, and for the same reason: a first-match
-  // read of a closing token stops at the first one, which is usually not the end of
-  // the thing being read.
-  const STACK_NAMES = /pushOverlay|popOverlay|closeTopOverlay/;
-  function handlerSpan(from) {
-    let depth = 0;
-    let i = jsSrc.indexOf("(", from);
-    for (; i < jsSrc.length; i++) {
-      if (jsSrc[i] === "(") depth++;
-      else if (jsSrc[i] === ")") { depth--; if (depth === 0) break; }
-    }
-    if (i === jsSrc.length) return null;
-    const after = jsSrc.slice(i + 1);
-    const open = after.indexOf("{");
-    // A `;` before any `{` means this is an expression, not a block - an inline
-    // handler passed as an arrow without braces cannot contain a statement block
-    // either, so there is nothing to read and nothing to check.
-    const semi = after.indexOf(";");
-    if (open === -1 || (semi !== -1 && semi < open)) return [i + 1, i + 1];
-    let d = 0;
-    for (let j = i + 1 + open; j < jsSrc.length; j++) {
-      if (jsSrc[j] === "{") d++;
-      else if (jsSrc[j] === "}") { d--; if (d === 0) return [i + 1, i + 1 + j]; }
-    }
-    return null;
-  }
-  const pointerHooks = [...jsSrc.matchAll(
-    /addEventListener\(\s*"(?:mouseenter|mouseleave|mouseover|mouseout|mousemove|mousedown|mouseup|mousedrag|pointerenter|pointerleave|pointermove|pointerdown|pointerup)"/g)]
-    .map((m) => m.index);
-  // Each hook is reported with its event and what its body says, so a failure names
-  // the subscription rather than just counting.
-  const pointerHookDetail = pointerHooks.map((i) => {
-    const sp = handlerSpan(i);
-    const body = sp ? jsSrc.slice(sp[0], sp[1]) : "";
-    const ev = /addEventListener\(\s*"([^"]+)"/.exec(jsSrc.slice(i, i + 60));
-    return { ev: ev ? ev[1] : "?", touches: STACK_NAMES.test(body), body: body };
-  });
-  const pointerHook = pointerHookDetail.some((h) => h.touches);
-  // ...and the count is part of the answer, so "there are no pointer listeners at
-  // all" cannot pass this by being vacuously true about bodies that do not exist.
-  const pointerHooksBounded = pointerHooks.length > 0;
-  // The three pop paths, named: closeSidebarSheet's own body, closeTopOverlay's
-  // body, and the Escape dispatcher. Every one of them is reachable only when the
-  // user opened the SHEET.
-  const popSorted = popOwners.slice().sort().join(",");
+  const pushOwners = sites("pushOverlay\\(").filter((i) => !isDef(i)).map(ownerOf);
+  const popOwners = sites("(?:popOverlay|closeTopOverlay)\\(\\)").filter((i) => !isDef(i)).map(ownerOf);
+  const railFns = ["toggleSidebar", "applySidebarCollapsed", "showRailTip", "hideRailTip"];
+  const railTouchesStack = railFns.filter((n) => spans[n] && /pushOverlay|popOverlay|closeTopOverlay/.test(jsSrc.slice(spans[n][0], spans[n][1])));
   if (pushOwners.join(",") === "openSidebarSheet" &&
-      popSorted === "closeSidebarSheet,closeTopOverlay,the Escape dispatcher" &&
-      pointerHooksBounded && !pointerHook) {
-    ok("the stack is touched only by the sheet's own open/close path (push: " + pushOwners.join(", ") + "; pop: " + popOwners.join(", ") + ") - and none of the " +
-       pointerHooks.length + " pointer subscriptions in the file (" +
-       pointerHookDetail.map((h) => h.ev).join(", ") + ") names the stack in its body, so the hover slide-out never pushes it");
+      popOwners.slice().sort().join(",") === "closeSidebarSheet,closeTopOverlay,the Escape dispatcher" &&
+      railTouchesStack.length === 0) {
+    ok("the overlay stack is touched only by the sheet's own path (push: " + pushOwners.join(", ") + "; pop: " + popOwners.join(", ") + ") and by none of the rail's functions");
   } else {
-    bad("the hover slide-out stays off the overlay stack",
-      "push called from: [" + pushOwners.join(", ") + "]; pop/close called from: [" + popOwners.join(", ") +
-      "]; pointer subscriptions: " + (pointerHooks.length || "none") +
-      "; of those, the ones whose body names the stack: " +
-      (pointerHookDetail.filter((h) => h.touches).map((h) => h.ev).join(", ") || "none"));
+    bad("the overlay stack is touched only by the sheet",
+      "push from [" + pushOwners.join(", ") + "]; pop from [" + popOwners.join(", ") + "]; rail functions naming the stack: [" + railTouchesStack.join(", ") + "]");
   }
-} else {
-  bad("applySidebarCollapsed and toggleSidebar compile out of the shipped source",
-    "applySidebarCollapsed: " + (applyFn ? "ok" : "missing") +
-    ", toggleSidebar: " + (toggleFn ? "ok" : "missing") +
-    " - every result below would be untrustworthy");
 }
 // The DONE sentinel. Printed LAST, after every assertion, and it is the only
 // thing the wrapper treats as proof this harness reached its end.
