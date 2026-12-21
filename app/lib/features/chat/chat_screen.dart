@@ -1,0 +1,421 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:perla/core/audio/tts_player.dart';
+import 'package:perla/core/auth/auth_controller.dart';
+import 'package:perla/core/settings/settings_repository.dart';
+import 'package:perla/core/voice/voice_recorder.dart';
+import 'package:perla/features/chat/chat_controller.dart';
+import 'package:perla/features/chat/chat_message.dart';
+import 'package:perla/ui/theme/sao_theme.dart';
+import 'package:perla/ui/widgets/section_label.dart';
+
+import 'widgets/composer.dart';
+import 'widgets/message_panel.dart';
+
+/// The main chat surface: the tier header, the transcript of the active tier
+/// and the composer.
+///
+/// The interactive prompts are not mounted here - the shell shows the
+/// `PromptWindow` globally above every destination - but this screen owns the
+/// live chat state and every action a turn needs (send, stop, retry, mic and
+/// TTS).
+class ChatScreen extends ConsumerStatefulWidget {
+  const ChatScreen({super.key});
+
+  @override
+  ConsumerState<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends ConsumerState<ChatScreen> {
+  int _tier = 1;
+
+  /// Ids already handled by the TTS hook, so a rebuilt state never re-speaks.
+  final Set<String> _seen = {};
+
+  /// The controller the listener was attached to (removed on dispose).
+  ChatController? _listening;
+
+  bool _speaking = false;
+  bool _recording = false;
+  String? _composerError;
+
+  /// Failed messages the user dismissed from the transcript view.
+  final Set<String> _dismissed = {};
+
+  @override
+  void initState() {
+    super.initState();
+    final controller = ref.read(chatControllerProvider);
+    controller.addListener(_onControllerChanged);
+    _listening = controller;
+    _seen.addAll(
+      controller.state.messagesFor(_tier).map((message) => message.id),
+    );
+  }
+
+  @override
+  void dispose() {
+    _listening?.removeListener(_onControllerChanged);
+    super.dispose();
+  }
+
+  // --- turns ----------------------------------------------------------------
+
+  void _send(ComposerPayload payload) {
+    unawaited(
+      ref
+          .read(chatControllerProvider)
+          .sendText(
+            payload.text,
+            tier: _tier,
+            imageDataUrls: payload.imageDataUrls,
+            textFiles: payload.textFiles,
+          ),
+    );
+  }
+
+  void _stop() {
+    unawaited(ref.read(ttsPlayerProvider).stop());
+    if (_speaking) setState(() => _speaking = false);
+    unawaited(ref.read(chatControllerProvider).interrupt(_tier));
+  }
+
+  void _selectTier(int tier) {
+    if (tier == _tier) return;
+    setState(() {
+      _tier = tier;
+      // Everything already in the new transcript is old: never speak it.
+      _seen.addAll(
+        ref
+            .read(chatControllerProvider)
+            .state
+            .messagesFor(tier)
+            .map((message) => message.id),
+      );
+    });
+  }
+
+  void _dismiss(String id) => setState(() => _dismissed.add(id));
+
+  // --- microphone -----------------------------------------------------------
+
+  Future<void> _mic() async {
+    final recorder = ref.read(voiceRecorderProvider);
+    if (_recording) {
+      try {
+        final path = await recorder.stop();
+        if (!mounted) return;
+        setState(() => _recording = false);
+        if (path != null) {
+          unawaited(
+            ref.read(chatControllerProvider).sendVoice(path, tier: _tier),
+          );
+        }
+      } catch (error) {
+        if (!mounted) return;
+        setState(() {
+          _recording = false;
+          _composerError = error.toString();
+        });
+      }
+      return;
+    }
+    try {
+      await recorder.start();
+      if (!mounted) return;
+      setState(() {
+        _recording = true;
+        _composerError = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      final text = error.toString();
+      setState(
+        () => _composerError = text.toLowerCase().contains('permission')
+            ? 'Microphone permission denied'
+            : text,
+      );
+    }
+  }
+
+  // --- text to speech -------------------------------------------------------
+
+  void _onControllerChanged() {
+    final messages = ref.read(chatControllerProvider).state.messagesFor(_tier);
+    for (final message in messages) {
+      if (_seen.add(message.id)) _speakIfAudio(message);
+    }
+  }
+
+  /// Speaks a reply that came with audio, when autoplay is on.
+  void _speakIfAudio(ChatMessage message) {
+    if (message.role != MessageRole.assistant) return;
+    final audio = message.audioUrl ?? message.voiceUrl;
+    if (audio == null) return;
+    if (!ref.read(settingsRepositoryProvider).current.ttsAutoplay) return;
+    final tts = ref.read(ttsPlayerProvider);
+    setState(() => _speaking = true);
+    unawaited(
+      tts.speak(text: message.text, audioUrl: audio).whenComplete(() {
+        if (mounted) setState(() => _speaking = false);
+      }),
+    );
+  }
+
+  void _stopTts() {
+    unawaited(ref.read(ttsPlayerProvider).stop());
+    setState(() => _speaking = false);
+  }
+
+  // --- build ----------------------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = ref.watch(chatControllerProvider);
+    final auth = ref.watch(authControllerProvider);
+
+    return Material(
+      type: MaterialType.transparency,
+      child: ColoredBox(
+        color: context.sao.canvas,
+        child: SafeArea(
+          child: ListenableBuilder(
+            listenable: controller,
+            builder: (context, _) {
+              final messages = controller.state
+                  .messagesFor(_tier)
+                  .where((message) => !_dismissed.contains(message.id))
+                  .toList();
+              final busy = messages.any(
+                (message) => message.status == MessageStatus.pending,
+              );
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _header(auth),
+                  Expanded(child: _transcript(messages)),
+                  Composer(
+                    onSend: _send,
+                    onStop: _stop,
+                    busy: busy,
+                    micSupported: ref.watch(voiceRecorderProvider).isSupported,
+                    recording: _recording,
+                    onMicTap: _mic,
+                    errorText: _composerError,
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _header(AuthController auth) {
+    final sao = context.sao;
+    final elevated = auth.state.elevated;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: sao.hairline)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          Row(
+            children: [
+              const SaoSectionLabel('Chat'),
+              const Spacer(),
+              if (_speaking) ...[
+                _TtsStop(onTap: _stopTts),
+                const SizedBox(width: 10),
+              ],
+              Text(
+                elevated ? 'FULL MODE' : 'STANDARD',
+                key: const ValueKey('auth-mode'),
+                style: TextStyle(
+                  fontFamily: 'SAOUI',
+                  fontSize: 9,
+                  letterSpacing: 1,
+                  color: elevated ? sao.selection : sao.muted,
+                ),
+              ),
+              const SizedBox(width: 8),
+              TierBadge(key: const ValueKey('tier-badge'), tier: _tier),
+            ],
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: _TierTab(
+                  key: const ValueKey('tier-tab-1'),
+                  tier: 1,
+                  selected: _tier == 1,
+                  onTap: () => _selectTier(1),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _TierTab(
+                  key: const ValueKey('tier-tab-2'),
+                  tier: 2,
+                  selected: _tier == 2,
+                  locked: !elevated,
+                  onTap: () => _selectTier(2),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _transcript(List<ChatMessage> messages) {
+    final sao = context.sao;
+    if (messages.isEmpty) {
+      return Center(
+        child: Text(
+          'START A CONVERSATION',
+          style: TextStyle(
+            fontFamily: 'SAOUI',
+            fontSize: 11,
+            letterSpacing: 2,
+            color: sao.muted,
+          ),
+        ),
+      );
+    }
+    return ListView.builder(
+      reverse: true,
+      padding: const EdgeInsets.all(12),
+      itemCount: messages.length,
+      itemBuilder: (context, index) {
+        // The list is reversed, so index 0 is the newest message.
+        final message = messages[messages.length - 1 - index];
+        return Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: MessagePanel(
+            key: ValueKey('message-${message.id}'),
+            message,
+            onRetry: (id) =>
+                unawaited(ref.read(chatControllerProvider).retry(id)),
+            onDismiss: _dismiss,
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// One tier of the switcher; amber when active.
+class _TierTab extends StatelessWidget {
+  const _TierTab({
+    super.key,
+    required this.tier,
+    required this.selected,
+    required this.onTap,
+    this.locked = false,
+  });
+
+  final int tier;
+  final bool selected;
+  final VoidCallback onTap;
+
+  /// Tier 2 needs full mode; the marker is informational, the daemon decides.
+  final bool locked;
+
+  @override
+  Widget build(BuildContext context) {
+    final sao = context.sao;
+    final foreground = selected ? sao.onSelection : sao.text;
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected ? sao.selection : Colors.transparent,
+          border: Border.all(color: selected ? sao.selection : sao.hairline),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 6,
+          children: [
+            Text(
+              'TIER $tier',
+              style: TextStyle(
+                fontFamily: 'SAOUI',
+                fontSize: 11,
+                letterSpacing: 2,
+                color: foreground,
+              ),
+            ),
+            if (locked)
+              Container(
+                width: 5,
+                height: 5,
+                decoration: BoxDecoration(
+                  border: Border.all(
+                    color: selected ? sao.onSelection : sao.muted,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The ring that stops TTS playback, shown while a reply is being spoken.
+class _TtsStop extends StatelessWidget {
+  const _TtsStop({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final sao = context.sao;
+    return GestureDetector(
+      key: const ValueKey('tts-stop'),
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        width: 24,
+        height: 24,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: sao.selection),
+        ),
+        child: Container(width: 7, height: 7, color: sao.selection),
+      ),
+    );
+  }
+}
+
+/// The chat surface's controller; wired at startup and overridden in tests.
+final chatControllerProvider = Provider<ChatController>(
+  (ref) =>
+      throw UnimplementedError('chatControllerProvider must be overridden'),
+);
+
+/// Mic capture for the composer; platforms without a recorder get a no-op.
+final voiceRecorderProvider = Provider<VoiceRecorder>(
+  (ref) => createVoiceRecorder(
+    isAndroid: defaultTargetPlatform == TargetPlatform.android,
+  ),
+);
+
+/// Speaks assistant replies; wired at startup from the platform and API.
+final ttsPlayerProvider = Provider<TtsPlayer>(
+  (ref) => throw UnimplementedError('ttsPlayerProvider must be overridden'),
+);

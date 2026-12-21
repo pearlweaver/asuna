@@ -1,0 +1,683 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http_mock_adapter/http_mock_adapter.dart';
+import 'package:perla/core/api/api_client.dart';
+import 'package:perla/core/audio/tts_player.dart';
+import 'package:perla/core/auth/auth_controller.dart';
+import 'package:perla/core/auth/local_token_source.dart';
+import 'package:perla/core/auth/token_store.dart';
+import 'package:perla/core/settings/settings_repository.dart';
+import 'package:perla/core/voice/voice_recorder.dart';
+import 'package:perla/data/db/app_database.dart';
+import 'package:perla/data/models/turn_outcome.dart';
+import 'package:perla/data/queue/send_item.dart';
+import 'package:perla/data/queue/send_queue.dart';
+import 'package:perla/features/chat/chat_controller.dart';
+import 'package:perla/features/chat/chat_message.dart';
+import 'package:perla/features/chat/chat_screen.dart';
+import 'package:perla/features/chat/widgets/composer.dart';
+import 'package:perla/features/chat/widgets/message_panel.dart';
+import 'package:perla/features/chat/widgets/prompt_window.dart';
+import 'package:perla/ui/theme/sao_theme.dart';
+import 'package:perla/ui/widgets/panel.dart';
+
+/// No device-local token: the gate is the only way in, as on Android.
+class _NoLocalToken implements LocalTokenSource {
+  @override
+  Future<String?> read() async => null;
+}
+
+/// Stands in for [ChatController] in widget tests: it publishes a
+/// hand-built [ChatState] and records every call the screen makes.
+///
+/// It implements the controller instead of extending it because the real
+/// constructor needs a whole [SendQueue], and the queue is covered by its
+/// own tests - this test is only about the screen.
+class _FakeChatController extends ChangeNotifier implements ChatController {
+  ChatState _state = const ChatState();
+
+  @override
+  ChatState get state => _state;
+
+  void emit(ChatState next) {
+    _state = next;
+    notifyListeners();
+  }
+
+  final List<
+    ({String text, int tier, List<String> images, List<TextAttachment> files})
+  >
+  sent = [];
+  final List<({String path, int tier})> voices = [];
+  final List<List<List<String>>> questionAnswers = [];
+  final List<String> permissionAnswers = [];
+  final List<bool> confirms = [];
+  final List<String> retried = [];
+  final List<int> interrupted = [];
+
+  @override
+  Future<void> loadToday() async {}
+
+  @override
+  Future<void> sendText(
+    String text, {
+    int tier = 1,
+    List<String> imageDataUrls = const [],
+    List<TextAttachment> textFiles = const [],
+  }) async {
+    sent.add((text: text, tier: tier, images: imageDataUrls, files: textFiles));
+  }
+
+  @override
+  Future<void> sendVoice(String filePath, {int tier = 1}) async {
+    voices.add((path: filePath, tier: tier));
+  }
+
+  @override
+  Future<void> interrupt(int tier) async {
+    interrupted.add(tier);
+  }
+
+  @override
+  Future<void> answerQuestion(List<List<String>> answers) async {
+    questionAnswers.add(answers);
+  }
+
+  @override
+  Future<void> answerPermission(String reply) async {
+    permissionAnswers.add(reply);
+  }
+
+  @override
+  Future<void> confirm(bool yes) async {
+    confirms.add(yes);
+  }
+
+  @override
+  Future<void> retry(String itemId) async {
+    retried.add(itemId);
+  }
+}
+
+class _FakeRecorder implements VoiceRecorder {
+  _FakeRecorder({this.supported = true});
+
+  final bool supported;
+  Object? startError;
+  int starts = 0;
+  int stops = 0;
+  String? clipPath = '/tmp/voice.m4a';
+
+  @override
+  bool get isSupported => supported;
+
+  @override
+  Future<void> start() async {
+    starts++;
+    final error = startError;
+    if (error != null) throw error;
+  }
+
+  @override
+  Future<String?> stop() async {
+    stops++;
+    return clipPath;
+  }
+
+  @override
+  Future<void> cancel() async {}
+}
+
+class _FakeTts implements TtsPlayer {
+  final List<({String text, String? audioUrl})> spoken = [];
+  int stops = 0;
+  Completer<void>? _playing;
+
+  @override
+  Future<void> speak({required String text, String? audioUrl}) {
+    spoken.add((text: text, audioUrl: audioUrl));
+    // Never completes on its own, so the stop ring stays visible until
+    // [stop] is called - like real playback waiting for the end of the clip.
+    return (_playing ??= Completer<void>()).future;
+  }
+
+  @override
+  Future<void> stop() async {
+    stops++;
+    _playing?.complete();
+    _playing = null;
+  }
+}
+
+ChatMessage _message(
+  String id,
+  String text, {
+  MessageRole role = MessageRole.user,
+  int tier = 1,
+  MessageStatus status = MessageStatus.sent,
+  String? audioUrl,
+}) => ChatMessage(
+  id: id,
+  role: role,
+  text: text,
+  tier: tier,
+  at: DateTime(2026, 12, 21, 10),
+  status: status,
+  audioUrl: audioUrl,
+);
+
+void main() {
+  late DioAdapter adapter;
+  late AuthController auth;
+  late AppDatabase db;
+  late SettingsRepository settings;
+  late _FakeChatController chat;
+  late _FakeRecorder recorder;
+  late _FakeTts tts;
+
+  setUp(() async {
+    final dio = Dio(BaseOptions(baseUrl: 'http://x'));
+    adapter = DioAdapter(dio: dio);
+    auth = AuthController(
+      api: ApiClient(dio: adapter.dio),
+      store: InMemoryTokenStore(),
+      localToken: _NoLocalToken(),
+      isOnline: () => true,
+      onChanged: (_) {},
+    );
+    db = AppDatabase.forTesting(NativeDatabase.memory());
+    settings = SettingsRepository(kv: db.kvDao);
+    await settings.load();
+    chat = _FakeChatController();
+    recorder = _FakeRecorder();
+    tts = _FakeTts();
+  });
+
+  tearDown(() => db.close());
+
+  Future<void> pumpChat(WidgetTester tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          chatControllerProvider.overrideWithValue(chat),
+          authControllerProvider.overrideWithValue(auth),
+          settingsRepositoryProvider.overrideWithValue(settings),
+          voiceRecorderProvider.overrideWithValue(recorder),
+          ttsPlayerProvider.overrideWithValue(tts),
+        ],
+        child: MaterialApp(theme: Sao.dark, home: const ChatScreen()),
+      ),
+    );
+    await tester.pump();
+  }
+
+  Future<void> pumpPrompt(
+    WidgetTester tester,
+    PromptState prompt, {
+    ValueChanged<List<List<String>>>? onAnswerQuestion,
+    ValueChanged<String>? onAnswerPermission,
+    ValueChanged<bool>? onConfirm,
+  }) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: Sao.dark,
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 480,
+              child: Material(
+                type: MaterialType.transparency,
+                child: PromptWindow(
+                  prompt: prompt,
+                  onAnswerQuestion: onAnswerQuestion ?? (_) {},
+                  onAnswerPermission: onAnswerPermission ?? (_) {},
+                  onConfirm: onConfirm ?? (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+  }
+
+  testWidgets('messages render as SAO panels with tier badges', (tester) async {
+    chat.emit(
+      ChatState(
+        byTier: {
+          1: [
+            _message('u1', 'hello'),
+            _message('a1', 'hi there', role: MessageRole.assistant),
+          ],
+        },
+      ),
+    );
+    await pumpChat(tester);
+
+    expect(find.byType(MessagePanel), findsNWidgets(2));
+    expect(find.byType(SaoPanel), findsNWidgets(2));
+    expect(find.text('hello'), findsOneWidget);
+    expect(find.text('hi there'), findsOneWidget);
+    expect(find.byKey(const ValueKey('message-tier-u1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('message-tier-a1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tier-badge')), findsOneWidget);
+  });
+
+  testWidgets('typing and sending clears the composer and enqueues', (
+    tester,
+  ) async {
+    await pumpChat(tester);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('composer-input')),
+      'hello',
+    );
+    await tester.tap(find.byKey(const ValueKey('composer-send')));
+    await tester.pump();
+
+    expect(chat.sent.single.text, 'hello');
+    expect(chat.sent.single.tier, 1);
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('composer-input')),
+    );
+    expect(field.controller!.text, isEmpty);
+  });
+
+  testWidgets('the tier switcher scopes the transcript and the send tier', (
+    tester,
+  ) async {
+    chat.emit(
+      ChatState(
+        byTier: {
+          1: [_message('t1', 'tier one')],
+          2: [_message('t2', 'tier two', tier: 2)],
+        },
+      ),
+    );
+    await pumpChat(tester);
+
+    expect(find.text('tier one'), findsOneWidget);
+    expect(find.text('tier two'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('tier-tab-2')));
+    await tester.pump();
+
+    expect(find.text('tier two'), findsOneWidget);
+    expect(find.text('tier one'), findsNothing);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('composer-input')),
+      'to tier two',
+    );
+    await tester.tap(find.byKey(const ValueKey('composer-send')));
+    await tester.pump();
+
+    expect(chat.sent.single.tier, 2);
+  });
+
+  testWidgets('a pending turn swaps send for stop', (tester) async {
+    chat.emit(
+      ChatState(
+        byTier: {
+          1: [_message('p1', 'waiting', status: MessageStatus.pending)],
+        },
+      ),
+    );
+    await pumpChat(tester);
+
+    expect(find.byKey(const ValueKey('composer-send')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('composer-stop')));
+    await tester.pump();
+
+    expect(chat.interrupted, [1]);
+    expect(tts.stops, 1);
+  });
+
+  testWidgets('failed messages offer retry and dismiss; sent ones never do', (
+    tester,
+  ) async {
+    chat.emit(
+      ChatState(
+        byTier: {
+          1: [
+            _message('ok', 'went through'),
+            _message('bad', 'broken', status: MessageStatus.failed),
+          ],
+        },
+      ),
+    );
+    await pumpChat(tester);
+
+    Finder inChip(String id, String key) => find.descendant(
+      of: find.byKey(ValueKey('outbox-$id')),
+      matching: find.byKey(ValueKey(key)),
+    );
+
+    expect(inChip('ok', 'outbox-retry'), findsNothing);
+    expect(inChip('bad', 'outbox-retry'), findsOneWidget);
+    expect(inChip('bad', 'outbox-dismiss'), findsOneWidget);
+
+    await tester.tap(inChip('bad', 'outbox-retry'));
+    await tester.pump();
+    expect(chat.retried, ['bad']);
+
+    await tester.tap(inChip('bad', 'outbox-dismiss'));
+    await tester.pump();
+    expect(find.text('broken'), findsNothing);
+  });
+
+  testWidgets('the mic ring appears only when recording is supported', (
+    tester,
+  ) async {
+    recorder = _FakeRecorder(supported: false);
+    await pumpChat(tester);
+    expect(find.byKey(const ValueKey('composer-mic')), findsNothing);
+
+    recorder = _FakeRecorder();
+    await pumpChat(tester);
+    expect(find.byKey(const ValueKey('composer-mic')), findsOneWidget);
+  });
+
+  testWidgets('a denied mic start surfaces in the composer error line', (
+    tester,
+  ) async {
+    recorder.startError = Exception('permission denied by the plugin');
+    await pumpChat(tester);
+
+    await tester.tap(find.byKey(const ValueKey('composer-mic')));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('composer-error')), findsOneWidget);
+    expect(find.text('Microphone permission denied'), findsOneWidget);
+  });
+
+  testWidgets('recording sends the clip through the controller', (
+    tester,
+  ) async {
+    await pumpChat(tester);
+
+    await tester.tap(find.byKey(const ValueKey('composer-mic')));
+    await tester.pump();
+    expect(recorder.starts, 1);
+
+    await tester.tap(find.byKey(const ValueKey('composer-mic')));
+    await tester.pump();
+    expect(recorder.stops, 1);
+    expect(chat.voices.single.path, '/tmp/voice.m4a');
+    expect(chat.voices.single.tier, 1);
+  });
+
+  testWidgets('an audio reply speaks when autoplay is on and stops on demand', (
+    tester,
+  ) async {
+    await pumpChat(tester);
+
+    chat.emit(
+      ChatState(
+        byTier: {
+          1: [
+            _message(
+              'a1',
+              'spoken reply',
+              role: MessageRole.assistant,
+              audioUrl: '/api/audio/1.mp3',
+            ),
+          ],
+        },
+      ),
+    );
+    await tester.pump();
+
+    expect(tts.spoken.single.text, 'spoken reply');
+    expect(tts.spoken.single.audioUrl, '/api/audio/1.mp3');
+
+    await tester.tap(find.byKey(const ValueKey('tts-stop')));
+    await tester.pump();
+    expect(tts.stops, 1);
+  });
+
+  testWidgets('autoplay off keeps an audio reply silent', (tester) async {
+    await settings.save(settings.current.copyWith(ttsAutoplay: false));
+    await pumpChat(tester);
+
+    chat.emit(
+      ChatState(
+        byTier: {
+          1: [
+            _message(
+              'a1',
+              'spoken reply',
+              role: MessageRole.assistant,
+              audioUrl: '/api/audio/1.mp3',
+            ),
+          ],
+        },
+      ),
+    );
+    await tester.pump();
+
+    expect(tts.spoken, isEmpty);
+    expect(find.byKey(const ValueKey('tts-stop')), findsNothing);
+  });
+
+  testWidgets('a question prompt renders options and submits the answer', (
+    tester,
+  ) async {
+    final answers = <List<List<String>>>[];
+    await pumpPrompt(
+      tester,
+      const QuestionPrompt(
+        itemId: 'i',
+        requestId: 'r',
+        tier: 1,
+        questions: [
+          QuestionField(
+            key: 'k',
+            question: 'Which one?',
+            description: 'Pick an option',
+            options: [
+              QuestionOption(label: 'Alpha', description: 'first'),
+              QuestionOption(label: 'Beta', description: 'second'),
+            ],
+            multiple: false,
+            custom: false,
+          ),
+        ],
+      ),
+      onAnswerQuestion: answers.add,
+    );
+
+    expect(find.text('Which one?'), findsOneWidget);
+    expect(find.text('Alpha'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('question-0-option-0')));
+    await tester.pump();
+
+    expect(answers.single, [
+      ['Alpha'],
+    ]);
+  });
+
+  testWidgets('multiple questions collect every chosen option', (tester) async {
+    final answers = <List<List<String>>>[];
+    await pumpPrompt(
+      tester,
+      const QuestionPrompt(
+        itemId: 'i',
+        requestId: 'r',
+        tier: 1,
+        questions: [
+          QuestionField(
+            key: 'k',
+            question: 'Pick many',
+            description: '',
+            options: [
+              QuestionOption(label: 'Alpha', description: ''),
+              QuestionOption(label: 'Beta', description: ''),
+            ],
+            multiple: true,
+            custom: false,
+          ),
+        ],
+      ),
+      onAnswerQuestion: answers.add,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('question-0-option-0')));
+    await tester.tap(find.byKey(const ValueKey('question-0-option-1')));
+    await tester.pump();
+    expect(answers, isEmpty, reason: 'multiple waits for submit');
+
+    await tester.tap(find.byKey(const ValueKey('question-submit')));
+    await tester.pump();
+
+    expect(answers.single, [
+      ['Alpha', 'Beta'],
+    ]);
+  });
+
+  testWidgets('a custom question includes the typed answer', (tester) async {
+    final answers = <List<List<String>>>[];
+    await pumpPrompt(
+      tester,
+      const QuestionPrompt(
+        itemId: 'i',
+        requestId: 'r',
+        tier: 1,
+        questions: [
+          QuestionField(
+            key: 'k',
+            question: 'Anything else?',
+            description: '',
+            options: [],
+            multiple: false,
+            custom: true,
+          ),
+        ],
+      ),
+      onAnswerQuestion: answers.add,
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('question-0-custom')),
+      'my own answer',
+    );
+    await tester.tap(find.byKey(const ValueKey('question-submit')));
+    await tester.pump();
+
+    expect(answers.single, [
+      ['my own answer'],
+    ]);
+  });
+
+  testWidgets('a permission prompt shows details and answers', (tester) async {
+    final replies = <String>[];
+    await pumpPrompt(
+      tester,
+      const PermissionPrompt(
+        itemId: 'i',
+        requestId: 'r',
+        permission: 'read',
+        patterns: ['*.env'],
+        command: 'cat .env',
+        directories: ['/home/me'],
+        tier: 1,
+      ),
+      onAnswerPermission: replies.add,
+    );
+
+    expect(find.text('read'), findsOneWidget);
+    expect(find.text('cat .env'), findsOneWidget);
+    expect(find.textContaining('/home/me'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('permission-always')));
+    await tester.pump();
+    expect(replies, ['always']);
+
+    await tester.tap(find.byKey(const ValueKey('permission-once')));
+    await tester.tap(find.byKey(const ValueKey('permission-reject')));
+    await tester.pump();
+    expect(replies, ['always', 'once', 'reject']);
+  });
+
+  testWidgets('a confirm prompt confirms and rejects', (tester) async {
+    final confirms = <bool>[];
+    await pumpPrompt(
+      tester,
+      const ConfirmPrompt(itemId: 'i', text: 'Run the thing?', tier: 1),
+      onConfirm: confirms.add,
+    );
+
+    expect(find.text('Run the thing?'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('window-confirm')));
+    await tester.pump();
+    expect(confirms, [true]);
+
+    await tester.tap(find.byKey(const ValueKey('window-cancel')));
+    await tester.pump();
+    expect(confirms, [true, false]);
+  });
+
+  test('attachments encode as data URLs', () {
+    expect(
+      imageDataUrl(mime: 'image/png', bytes: [1, 2, 3]),
+      'data:image/png;base64,${base64Encode([1, 2, 3])}',
+    );
+
+    final attachment = textAttachment(
+      filename: 'main.dart',
+      content: 'void main() {}',
+    );
+    expect(attachment.filename, 'main.dart');
+    expect(attachment.dataUrl, startsWith('data:text/plain;base64,'));
+    final encoded = attachment.dataUrl.split(',').last;
+    expect(utf8.decode(base64Decode(encoded)), 'void main() {}');
+  });
+
+  testWidgets('picked attachments ride along with the message', (tester) async {
+    ComposerPayload? payload;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: Sao.dark,
+        home: Scaffold(
+          body: Composer(
+            onSend: (next) => payload = next,
+            onStop: () {},
+            busy: false,
+            micSupported: false,
+            pickImages: () async => [
+              (mime: 'image/png', bytes: [1, 2, 3]),
+            ],
+            pickFiles: () async => [(filename: 'notes.md', content: '# hi')],
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('composer-attach-image')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('composer-attach-file')));
+    await tester.pump();
+    await tester.enterText(
+      find.byKey(const ValueKey('composer-input')),
+      'with files',
+    );
+    await tester.tap(find.byKey(const ValueKey('composer-send')));
+    await tester.pump();
+
+    expect(
+      payload!.imageDataUrls.single,
+      'data:image/png;base64,${base64Encode([1, 2, 3])}',
+    );
+    expect(payload!.textFiles.single.filename, 'notes.md');
+    expect(payload!.text, 'with files');
+  });
+}
