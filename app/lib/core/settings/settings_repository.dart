@@ -1,3 +1,5 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:perla/data/db/app_database.dart';
 import 'package:perla/data/db/daos/kv_dao.dart';
 
 /// Which theme the app should use.
@@ -92,3 +94,8 @@ class SettingsRepository {
   bool _parseBool(String? value, {required bool fallback}) =>
       value == null ? fallback : bool.tryParse(value) ?? fallback;
 }
+
+/// The app-wide settings repository, backed by the database's key/value DAO.
+final settingsRepositoryProvider = Provider<SettingsRepository>(
+  (ref) => SettingsRepository(kv: ref.watch(databaseProvider).kvDao),
+);

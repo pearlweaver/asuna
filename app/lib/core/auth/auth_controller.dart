@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:perla/core/api/api_client.dart';
 import 'package:perla/core/api/api_exception.dart';
 import 'package:perla/core/api/endpoints.dart';
@@ -179,3 +180,13 @@ class AuthController {
     _onChanged(next);
   }
 }
+
+/// The app-wide auth controller.
+///
+/// Startup builds it from the API client, the token store and connectivity
+/// and overrides this provider in the root `ProviderScope`; tests override it
+/// with a controller over fakes.
+final authControllerProvider = Provider<AuthController>(
+  (ref) =>
+      throw UnimplementedError('authControllerProvider must be overridden'),
+);
