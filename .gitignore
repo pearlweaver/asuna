@@ -6,6 +6,9 @@ __pycache__/
 result
 result-*
 
+# UI reference pack (SAO assets) - reference only, never committed
+sao_ui_refs/
+
 # direnv
 .direnv/
 
