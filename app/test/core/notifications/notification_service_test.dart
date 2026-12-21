@@ -1,0 +1,174 @@
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:perla/core/clock.dart';
+import 'package:perla/core/notifications/notification_backend.dart';
+import 'package:perla/core/notifications/notification_service.dart';
+import 'package:perla/data/models/reminders.dart';
+
+/// Fixed clock, pinned to the same instant the brief's snippet uses.
+class _Clock implements Clock {
+  _Clock([DateTime? now]) : _now = now ?? DateTime(2026, 12, 21, 10);
+
+  final DateTime _now;
+
+  @override
+  DateTime now() => _now;
+}
+
+class _Backend implements NotificationBackend {
+  _Backend({this.supportsScheduling = true});
+
+  @override
+  final bool supportsScheduling;
+
+  final scheduled = <int, DateTime>{};
+  final scheduledPayloads = <int, String>{};
+  final shown = <String>[];
+  final shownTitles = <String>[];
+  final cancelled = <int>[];
+  final extras = <PendingNotification>[];
+
+  @override
+  Future<void> init() async {}
+
+  @override
+  Future<void> zonedSchedule({
+    required int id,
+    required String title,
+    required String body,
+    required String payload,
+    required DateTime when,
+  }) async {
+    scheduled[id] = when;
+    scheduledPayloads[id] = payload;
+  }
+
+  @override
+  Future<void> show({
+    required int id,
+    required String title,
+    required String body,
+    String? payload,
+  }) async {
+    shown.add(body);
+    shownTitles.add(title);
+  }
+
+  @override
+  Future<List<PendingNotification>> pending() async => [
+    for (final e in scheduled.entries)
+      PendingNotification(id: e.key, payload: 'reminder:${e.key}'),
+    ...extras,
+  ];
+
+  @override
+  Future<void> cancel(int id) async {
+    cancelled.add(id);
+    scheduled.remove(id);
+  }
+}
+
+Reminder _r(String id, String due) =>
+    Reminder(id: id, due: due, text: 't', overdue: false);
+
+ReminderBuckets _buckets(List<Reminder> pending) =>
+    ReminderBuckets(pending: pending, missed: [], delivered: []);
+
+void main() {
+  test('sync cancels every previously scheduled reminder and reschedules the pending ones', () async {
+    final backend = _Backend();
+    final s = NotificationService(backend: backend, clock: _Clock());
+    await s.syncReminders(_buckets([_r('aa', '2026-12-21T18:00')]));
+    expect(backend.scheduled.length, 1);
+    expect(backend.scheduledPayloads.values.single, 'reminder:aa');
+
+    await s.syncReminders(_buckets([_r('bb', '2026-12-22T09:00')]));
+    expect(backend.scheduled.keys, [
+      NotificationService.notificationIdFor('bb'),
+    ]);
+    expect(backend.scheduled.values.single, DateTime(2026, 12, 22, 9));
+  });
+
+  test('reminder ids map to stable, distinct notification ids', () {
+    expect(
+      NotificationService.notificationIdFor('aa'),
+      NotificationService.notificationIdFor('aa'),
+    );
+    expect(
+      NotificationService.notificationIdFor('aa'),
+      isNot(NotificationService.notificationIdFor('bb')),
+    );
+  });
+
+  test(
+    'without scheduling support, due reminders fire from an in-memory timer',
+    () {
+      fakeAsync((async) {
+        final backend = _Backend(supportsScheduling: false);
+        final s = NotificationService(backend: backend, clock: _Clock());
+        s.syncReminders(_buckets([_r('aa', '2026-12-21T10:01')]));
+        async.flushMicrotasks();
+        async.elapse(const Duration(minutes: 2));
+        expect(backend.shown, isNotEmpty);
+      });
+    },
+  );
+
+  test('without scheduling support at most one timer is armed, for the next reminder', () {
+    fakeAsync((async) {
+      final backend = _Backend(supportsScheduling: false);
+      final s = NotificationService(backend: backend, clock: _Clock());
+      s.syncReminders(
+        _buckets([_r('aa', '2026-12-21T10:01'), _r('bb', '2026-12-21T10:05')]),
+      );
+      async.flushMicrotasks();
+      expect(async.nonPeriodicTimerCount, 1);
+
+      async.elapse(const Duration(minutes: 2));
+      expect(backend.shown, hasLength(1));
+      expect(async.nonPeriodicTimerCount, 1);
+
+      async.elapse(const Duration(minutes: 4));
+      expect(backend.shown, hasLength(2));
+      expect(async.nonPeriodicTimerCount, 0);
+    });
+  });
+
+  test('only reminders with a future due time are scheduled', () async {
+    final backend = _Backend();
+    final s = NotificationService(backend: backend, clock: _Clock());
+    await s.syncReminders(
+      _buckets([_r('aa', '2026-12-21T09:00'), _r('bb', '2026-12-21T18:00')]),
+    );
+    expect(backend.scheduled.keys, [
+      NotificationService.notificationIdFor('bb'),
+    ]);
+  });
+
+  test('sync only cancels pending notifications that are reminders', () async {
+    final backend = _Backend();
+    backend.extras.add(
+      const PendingNotification(id: 4242, payload: 'something-else'),
+    );
+    final s = NotificationService(backend: backend, clock: _Clock());
+    await s.syncReminders(_buckets([_r('aa', '2026-12-21T18:00')]));
+    await s.syncReminders(_buckets([]));
+    expect(backend.cancelled, [NotificationService.notificationIdFor('aa')]);
+  });
+
+  test(
+    'reply notifications are titled Perla and capped at 120 chars',
+    () async {
+      final backend = _Backend();
+      final s = NotificationService(backend: backend, clock: _Clock());
+      final ReplyNotifier notifier = s;
+
+      await notifier.notifyReply('x' * 200);
+      expect(backend.shownTitles.single, 'Perla');
+      expect(backend.shown.single, hasLength(120));
+
+      await notifier.notifyReply('short');
+      expect(backend.shown.last, 'short');
+    },
+  );
+}
