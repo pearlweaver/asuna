@@ -1,0 +1,203 @@
+import 'package:dio/dio.dart';
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http_mock_adapter/http_mock_adapter.dart';
+import 'package:perla/core/api/api_client.dart';
+import 'package:perla/core/api/api_exception.dart';
+import 'package:perla/core/clock.dart';
+import 'package:perla/core/connectivity/connectivity_controller.dart';
+import 'package:perla/data/db/app_database.dart';
+import 'package:perla/data/repositories/reminders_repository.dart';
+
+class _Online implements OnlineStatus {
+  _Online(this.online);
+
+  bool online;
+
+  @override
+  bool get isOnline => online;
+}
+
+class _Clock implements Clock {
+  @override
+  DateTime now() => DateTime(2026, 12, 21, 10);
+}
+
+void main() {
+  late AppDatabase db;
+  late Dio dio;
+  late DioAdapter adapter;
+  late _Online online;
+
+  setUp(() {
+    db = AppDatabase.forTesting(NativeDatabase.memory());
+    dio = Dio(BaseOptions(baseUrl: 'http://127.0.0.1:8443'));
+    adapter = DioAdapter(dio: dio);
+    online = _Online(true);
+  });
+  tearDown(() => db.close());
+
+  RemindersRepository repo() => RemindersRepository(
+    api: ApiClient(dio: dio),
+    db: db,
+    online: online,
+    clock: _Clock(),
+  );
+
+  Map<String, dynamic> buckets() => {
+    'pending': [
+      {
+        'id': 'r1',
+        'due': '2026-12-21T11:00',
+        'repeat': 'daily',
+        'text': 'walk',
+        'overdue': true,
+      },
+    ],
+    'missed': [
+      {
+        'id': 'r2',
+        'due': '2026-12-20T09:00',
+        'text': 'late',
+        'delivered': '2026-12-20T10:00',
+      },
+    ],
+    'delivered': [
+      {
+        'id': 'r3',
+        'due': '2026-12-20T08:00',
+        'text': 'done',
+        'delivered': '2026-12-20T08:01',
+      },
+    ],
+  };
+
+  void stubLoad(Map<String, dynamic> body) {
+    adapter.onGet('/api/reminders', (s) => s.reply(200, body));
+  }
+
+  test(
+    'online load caches the buckets and offline load maps them back',
+    () async {
+      stubLoad(buckets());
+      final live = await repo().load(refresh: true);
+      expect(live.value.pending.single.text, 'walk');
+      expect(live.hasLiveConnection, isTrue);
+
+      online.online = false;
+      // A 401 would surface if the repository called the API while offline.
+      adapter.onGet(
+        '/api/reminders',
+        (s) => s.reply(401, {'error': 'unauthorized'}),
+      );
+      final cached = await repo().load();
+      expect(cached.value.pending.single.id, 'r1');
+      expect(cached.value.pending.single.text, 'walk'); // ReminderRow.body
+      expect(cached.value.pending.single.repeat, 'daily');
+      expect(cached.value.pending.single.overdue, isTrue);
+      expect(cached.value.missed.single.id, 'r2');
+      expect(cached.value.delivered.single.delivered, '2026-12-20T08:01');
+      expect(cached.fetchedAt, DateTime(2026, 12, 21, 10));
+    },
+  );
+
+  test('a network error falls back to the cache', () async {
+    stubLoad(buckets());
+    await repo().load(refresh: true);
+    adapter.onGet(
+      '/api/reminders',
+      (s) => s.throws(0, DioException(requestOptions: RequestOptions())),
+    );
+    expect((await repo().load(refresh: true)).value.pending, isNotEmpty);
+  });
+
+  test('a 401 rethrows and leaves the cache untouched', () async {
+    stubLoad(buckets());
+    await repo().load(refresh: true);
+    adapter.onGet(
+      '/api/reminders',
+      (s) => s.reply(401, {'error': 'unauthorized'}),
+    );
+    await expectLater(
+      repo().load(refresh: true),
+      throwsA(
+        isA<ApiException>().having(
+          (e) => e.isUnauthorized,
+          'isUnauthorized',
+          true,
+        ),
+      ),
+    );
+    online.online = false;
+    expect((await repo().load()).value.pending.single.id, 'r1');
+  });
+
+  test(
+    'create posts the action payload and parses the daemon result',
+    () async {
+      adapter.onPost(
+        '/api/reminders',
+        data: {
+          'action': 'create',
+          'text': 'tea',
+          'due': '2026-12-21T10:00',
+          'repeat': 'daily',
+        },
+        (s) => s.reply(200, {'ok': true, 'id': 'r9', 'error': null}),
+      );
+      final result = await repo().create(
+        text: 'tea',
+        due: '2026-12-21T10:00',
+        repeat: 'daily',
+      );
+      expect(result.ok, isTrue);
+      expect(result.output, 'r9');
+      expect(result.error, isNull);
+    },
+  );
+
+  test('create surfaces a daemon-level failure in the ActionResult', () async {
+    adapter.onPost(
+      '/api/reminders',
+      data: {'action': 'create', 'text': 'tea', 'due': 'tomorrow'},
+      (s) => s.reply(200, {'ok': false, 'id': null, 'error': 'invalid due'}),
+    );
+    final result = await repo().create(text: 'tea', due: 'tomorrow');
+    expect(result.ok, isFalse);
+    expect(result.error, 'invalid due');
+  });
+
+  test('a 403 from a remote token becomes an ActionResult error', () async {
+    adapter.onPost(
+      '/api/reminders',
+      data: {'action': 'create', 'text': 'tea', 'due': 'tomorrow'},
+      (s) => s.reply(403, {'error': 'local only'}),
+    );
+    final result = await repo().create(text: 'tea', due: 'tomorrow');
+    expect(result.ok, isFalse);
+    expect(result.error, 'local only');
+  });
+
+  test('cancel posts the id and returns the daemon result', () async {
+    adapter.onPost(
+      '/api/reminders',
+      data: {'action': 'cancel', 'id': 'r1'},
+      (s) => s.reply(200, {'ok': true, 'id': 'r1', 'error': null}),
+    );
+    final result = await repo().cancel('r1');
+    expect(result.ok, isTrue);
+    expect(result.output, 'r1');
+  });
+
+  test('create still rethrows a 401 so auth can recover', () async {
+    adapter.onPost(
+      '/api/reminders',
+      data: {'action': 'cancel', 'id': 'r1'},
+      (s) => s.reply(401, {'error': 'unauthorized'}),
+    );
+    await expectLater(
+      repo().cancel('r1'),
+      throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 401)),
+    );
+  });
+}
