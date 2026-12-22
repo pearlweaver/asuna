@@ -776,6 +776,17 @@
             accept=".md,.markdown,.txt,.rst,.adoc,.json,.yaml,.yml,.toml,.ini,.cfg,.conf,.env,.xml,.csv,.tsv,.py,.js,.jsx,.ts,.tsx,.nix,.sh,.bash,.zsh,.c,.h,.cpp,.hpp,.cc,.cxx,.rs,.go,.java,.kt,.rb,.php,.lua,.pl,.sql,.gd,.swift,.cs,.html,.css,.scss,.vue,.svelte,.log,.diff,.patch,.gitignore,.pdf,.docx,.pptx,.xlsx,.ipynb,.odt"
             multiple hidden>
           <div class="composer-row-spacer"></div>
+          <!-- Hands-free call. Lives beside the mic because it is the same
+               input taken one step further: the mic stays open and the turn
+               detector decides when to send. Only reachable once the gate is
+               unlocked, because #app is. -->
+          <button id="callBtn" class="btn-icon btn-icon-lg call-btn" type="button" aria-label="Start a call"
+            title="Call">
+            <svg viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
+              stroke-linejoin="round" width="18" height="18">
+              <path d="M5.5 3h3l1.5 4-2 1.5a12 12 0 0 0 5.5 5.5L15 12l4 1.5v3a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 3.5 5.2 2 2 0 0 1 5.5 3z" />
+            </svg>
+          </button>
           <button id="micBtn" class="btn-icon btn-icon-lg mic-btn" aria-label="Record">
             <span class="mic-ring ring-1"></span>
             <span class="mic-ring ring-2"></span>
@@ -859,6 +870,53 @@
   <nav class="sheet" id="sidebarSheet" role="dialog" aria-modal="true" aria-label="Navigation" hidden></nav>
 
   <audio id="responseAudio" hidden></audio>
+
+  <!-- Hands-free call mode. A full-screen layer of its own rather than part of
+       the chat layout: while a call is up the chat behind it is still where
+       turns are delivered, but nothing in it is interactive. The avatar page
+       (served by the daemon at /call) does the talking and the lip sync; this
+       layer does the listening, the prompt cards and the controls. Hidden by
+       default, and closed by the call state machine on hang-up or re-lock. -->
+  <section id="callView" class="call-view" hidden aria-label="Call with Asuna">
+    <div class="call-topbar">
+      <span id="callState" class="call-state" data-state="idle" role="status" aria-live="polite">Paused</span>
+      <span id="callTier" class="call-tier">Tier 1</span>
+    </div>
+
+    <div class="call-avatar-stage">
+      <!-- allow="autoplay" so the page can start reply audio without a fresh
+           user gesture for every turn. -->
+      <iframe id="callAvatarFrame" class="call-avatar-frame" src="/call" title="Asuna avatar"
+        allow="autoplay"></iframe>
+      <!-- A real button over the iframe: taps inside an iframe never reach the
+           host document, so the "tap the avatar to stop her" affordance has to
+           be a layer of our own. Transparent - the avatar is the whole
+           visual. -->
+      <button id="callTap" class="call-avatar-tap" type="button" aria-label="Stop the reply"></button>
+    </div>
+
+    <div class="call-bottom">
+      <div class="call-captions">
+        <div id="callCaption" class="call-caption" aria-live="polite"></div>
+        <div id="callReply" class="call-reply"></div>
+      </div>
+      <div id="callPrompt" class="call-prompt"></div>
+      <div id="callElevate" class="call-elevate" hidden></div>
+      <div class="call-controls">
+        <button id="callMute" class="btn-icon btn-icon-lg call-mute" type="button" aria-label="Mute microphone"
+          aria-pressed="false" title="Mute">
+          <svg viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
+            stroke-linejoin="round" width="18" height="18">
+            <rect x="8" y="2.5" width="6" height="11" rx="3" />
+            <path d="M4.5 10.5a6.5 6.5 0 0 0 13 0" />
+            <line x1="11" y1="17" x2="11" y2="20" />
+            <line x1="7.5" y1="20" x2="14.5" y2="20" />
+          </svg>
+        </button>
+        <button id="callHangup" class="btn btn-md btn-destructive call-hangup" type="button">Hang up</button>
+      </div>
+    </div>
+  </section>
 
   <div id="imgEditor" class="img-editor" hidden>
     <div class="img-editor-canvas-wrap" id="editorCanvasWrap">

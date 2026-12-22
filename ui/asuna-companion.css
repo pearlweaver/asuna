@@ -5144,3 +5144,177 @@
         grid-template-columns: repeat(2, 1fr);
       }
     }
+
+    /* ============ Call mode ============
+       A full-screen layer over the chat. The avatar page owns the visual; this
+       layer owns the controls, captions and prompt cards around it. Every
+       colour is an existing token - the call introduces no new palette. */
+    .call-view {
+      position: fixed;
+      inset: 0;
+      z-index: var(--z-overlay);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-4);
+      padding: calc(var(--safe-top) + 10px) 14px calc(var(--safe-bottom) + 14px);
+      background: var(--background);
+    }
+
+    .call-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-4);
+      flex: 0 0 auto;
+    }
+
+    .call-state {
+      font-size: var(--text-sm);
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted-foreground);
+    }
+
+    .call-state[data-state="listening"],
+    .call-state[data-state="recording"] {
+      color: var(--primary);
+    }
+
+    .call-state[data-state="speaking"] {
+      color: var(--ring);
+    }
+
+    .call-state[data-state="error"],
+    .call-state[data-state="paused-elevation"] {
+      color: var(--destructive-bright);
+    }
+
+    .call-tier {
+      flex: 0 0 auto;
+      padding: 3px 10px;
+      font-size: var(--text-2xs);
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--muted-foreground);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-full);
+    }
+
+    .call-tier[data-tier="2"] {
+      color: var(--primary);
+      border-color: var(--primary);
+    }
+
+    .call-avatar-stage {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow: hidden;
+      border-radius: var(--radius-xl);
+      background: var(--card);
+    }
+
+    .call-avatar-frame {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: transparent;
+    }
+
+    .call-avatar-tap {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    .call-avatar-tap:focus-visible {
+      outline: 2px solid var(--ring);
+      outline-offset: -4px;
+      border-radius: var(--radius-xl);
+    }
+
+    .call-bottom {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-4);
+      flex: 0 1 auto;
+      min-height: 0;
+    }
+
+    .call-captions {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+    }
+
+    .call-caption {
+      min-height: 1em;
+      font-size: var(--text-md);
+      font-style: italic;
+      color: var(--muted-foreground);
+    }
+
+    .call-reply {
+      max-height: 30vh;
+      overflow-y: auto;
+      font-family: var(--font-text);
+      font-size: var(--text-lg);
+      line-height: 1.45;
+      color: var(--foreground);
+    }
+
+    .call-prompt {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-4);
+      max-height: 40vh;
+      overflow-y: auto;
+    }
+
+    .call-prompt:empty {
+      display: none;
+    }
+
+    /* The prompt cards are the chat's own .qac markup. Only the outer padding
+       is trimmed here: the call prompt already sits inside the layer's. */
+    .call-prompt .qac {
+      padding: 0;
+    }
+
+    .call-elevate {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+      padding: 12px 14px;
+      background: var(--card);
+      border: 1px solid var(--destructive);
+      border-radius: var(--radius-lg);
+    }
+
+    .call-controls {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-7);
+    }
+
+    .call-btn[aria-pressed="true"] {
+      color: var(--primary);
+      border-color: var(--primary);
+    }
+
+    .call-mute.is-muted {
+      color: var(--destructive-bright);
+      border-color: var(--destructive);
+    }
+
+    .call-hangup {
+      min-width: 140px;
+    }

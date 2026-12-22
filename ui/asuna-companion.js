@@ -571,10 +571,12 @@
     // were the "T" + tier writes and the one hidden toggle in
     // updateComposerMode, all of which are removed with them.
 
-    elevateSubmit.addEventListener("click", async () => {
-      const token = elevateInput.value.trim();
-      if (!token) return;
-      elevateStatus.textContent = "Activating…";
+    // One elevation request, shared by the composer's token bar and the call
+    // view's. The token is a parameter and a local: it is never stored
+    // anywhere, and the success side effects (the elevated flag, the expiry
+    // timer, the stored expiry time) stay in this one place so both surfaces
+    // get exactly the same 5-minute window.
+    async function requestElevation(token) {
       try {
         const res = await fetch(CONFIG.ENDPOINT + "/api/elevate", {
           method: "POST",
@@ -586,16 +588,13 @@
         });
         const data = await res.json();
         if (res.ok && data.tier === 2) {
-          elevateStatus.textContent = "";
-          elevateInput.value = "";
           setElevated(true);
-          notify("success", "Full Mode activated for 5 minutes.");
 
           const until = Date.now() + (data.expires_in || 0) * 1000;
           sessionStorage.setItem("asuna_elevate_until", String(until));
 
-          // This timeout - not the deleted countdown - is what expires Full
-          // Mode, and it is why removing the countdown changes nothing about the
+          // This timeout - not a countdown - is what expires Full Mode, and
+          // it is why removing the countdown changed nothing about the
           // elevation's lifetime. It re-locks Tier 2 and posts the notice.
           clearTimeout(window._elevateExpiryTimer);
           window._elevateExpiryTimer = setTimeout(() => {
@@ -607,15 +606,29 @@
               notify("error", "Full Mode expired.");
             }
           }, (data.expires_in || 0) * 1000);
-        } else {
-          if (res.status === 401) {
-            relockSession();
-            return;
-          }
-          elevateStatus.textContent = data.error || "Failed";
+          return { ok: true, data };
         }
+        if (res.status === 401) {
+          relockSession();
+          return { ok: false, status: 401, error: data.error };
+        }
+        return { ok: false, status: res.status, error: data.error };
       } catch (e) {
-        elevateStatus.textContent = "Connection error";
+        return { ok: false, status: 0, error: "Connection error" };
+      }
+    }
+
+    elevateSubmit.addEventListener("click", async () => {
+      const token = elevateInput.value.trim();
+      if (!token) return;
+      elevateStatus.textContent = "Activating…";
+      const result = await requestElevation(token);
+      if (result.ok) {
+        elevateStatus.textContent = "";
+        elevateInput.value = "";
+        notify("success", "Full Mode activated for 5 minutes.");
+      } else if (result.status !== 401) {
+        elevateStatus.textContent = result.error || "Failed";
       }
     });
 
@@ -984,9 +997,14 @@
     // rendered live for the tier that's currently on screen — a
     // confirmation prompt has no meaning to leave "backgrounded" the way
     // a normal reply does, since it's blocking that specific pending action.
-    function addConfirmationEntry(promptText, originalMessage, forTier) {
+    function addConfirmationEntry(promptText, originalMessage, forTier, options) {
       const targetTier = forTier !== undefined ? forTier : activeTier;
-      if (!isViewingTierChat(targetTier)) {
+      // Same call-mode hooks as the question card, plus onRejected: a call
+      // has its own "the turn is over" transition to run when Reject is tapped.
+      const opts = options || {};
+      const target = opts.container || output;
+      const live = opts.container ? true : isViewingTierChat(targetTier);
+      if (!live) {
         // The user navigated away before the confirmation prompt came
         // back — surface it as a notification instead of silently
         // dropping it, since there's no natural "unread" home for a
@@ -995,7 +1013,7 @@
         markTierUnread(targetTier);
         return;
       }
-      output.querySelectorAll(".welcome").forEach((w) => w.remove());
+      target.querySelectorAll(".welcome").forEach((w) => w.remove());
 
       const entry = document.createElement("div");
       entry.className = "entry entry-asuna";
@@ -1054,7 +1072,9 @@
 
           // A confirm re-send can itself hit a permission prompt or a
           // question, so route all three shapes rather than assuming a reply.
-          if (data.question_required) {
+          if (opts.onResolved) {
+            opts.onResolved(data);
+          } else if (data.question_required) {
             addQuestionEntry(data, targetTier);
           } else if (data.permission_required) {
             addPermissionEntry(data, targetTier);
@@ -1083,6 +1103,7 @@
         note.style.fontStyle = "italic";
         note.textContent = "Rejected — nothing was run.";
         bubble.appendChild(note);
+        if (opts.onRejected) opts.onRejected();
       });
 
       actions.appendChild(confirmBtn);
@@ -1095,10 +1116,12 @@
       meta.innerHTML = `<span class="entry-time">${time}</span>`;
       entry.appendChild(meta);
 
-      output.appendChild(entry);
-      setChatLog(targetTier, output.innerHTML);
-      output.scrollIntoView({ block: "end" });
-      entry.scrollIntoView({ behavior: "smooth", block: "end" });
+      target.appendChild(entry);
+      if (target === output) {
+        setChatLog(targetTier, output.innerHTML);
+        output.scrollIntoView({ block: "end" });
+        entry.scrollIntoView({ behavior: "smooth", block: "end" });
+      }
       return entry;
     }
 
@@ -1110,7 +1133,10 @@
     // Renders a finished turn's reply. This is the ONE place every completed
     // turn ends up (plain text, question round-trips, voice, drive), so it's
     // also where the in-flight Stop button gets taken back off the message.
-    function renderReplyResult(data, requestTier) {
+    // `options.silentAudio` keeps the reply audio out of #responseAudio: call
+    // mode plays it through the avatar page instead (which moves the mouth),
+    // and it must not also play from the chat's own <audio>.
+    function renderReplyResult(data, requestTier, options) {
       clearStopButton(requestTier);
       if (data.image) {
         return addImageEntry("Asuna", data.image, data.text || "", requestTier);
@@ -1119,7 +1145,7 @@
         return addSentFileEntry(data.file, data.text || "", requestTier);
       }
       const entry = addEntry("asuna", "Asuna", data.text || "(no response)", requestTier);
-      if (data.audio && isViewingTierChat(requestTier)) {
+      if (data.audio && !(options && options.silentAudio) && isViewingTierChat(requestTier)) {
         playAudio(data.audio);
         addReplayButton(entry, data.audio);
       }
@@ -1185,29 +1211,35 @@
     // a normal Asuna reply. Cards are deduped by request_id (the daemon
     // surfaces the same pending question to every message sent while it's
     // unanswered, and the client must not stack spares).
-    function addQuestionEntry(payload, forTier) {
+    function addQuestionEntry(payload, forTier, options) {
       const targetTier = forTier !== undefined ? forTier : activeTier;
+      // Optional call-mode hooks: `container` renders the card somewhere other
+      // than the chat (the call view's prompt area) and `onResolved` takes the
+      // turn's next payload instead of routing it back into the chat.
+      const opts = options || {};
+      const target = opts.container || output;
+      const live = opts.container ? true : isViewingTierChat(targetTier);
       const requestId = payload.request_id;
       if (requestId) {
         const existing = document.querySelector('[data-q-request="' + CSS.escape(requestId) + '"]');
         if (existing) {
           // Already showing this exact question — the duplicate came from a
           // second message sent while the first was still unanswered.
-          if (isViewingTierChat(targetTier)) {
-            output.scrollIntoView({ block: "end" });
+          if (live) {
+            target.scrollIntoView({ block: "end" });
             existing.scrollIntoView({ behavior: "smooth", block: "end" });
           }
           return existing;
         }
       }
-      if (!isViewingTierChat(targetTier)) {
+      if (!live) {
         const firstText = payload.questions && payload.questions[0] &&
           (payload.questions[0].question || payload.questions[0].text);
         notify("error", "Asuna has a question for you", firstText || "check the chat");
         markTierUnread(targetTier);
         return null;
       }
-      output.querySelectorAll(".welcome").forEach((w) => w.remove());
+      target.querySelectorAll(".welcome").forEach((w) => w.remove());
 
       const entry = document.createElement("div");
       entry.className = "entry entry-asuna entry-question";
@@ -1399,6 +1431,20 @@
         answerAll();
       });
 
+      // Where a prompt's answer lands: back in the chat by default, or into
+      // the call's own payload router when the card was rendered there.
+      function resolveTurn(d) {
+        if (opts.onResolved) {
+          opts.onResolved(d);
+          return;
+        }
+        if (d.question_required) {
+          addQuestionEntry(d, targetTier);
+        } else {
+          renderReplyResult(d, targetTier);
+        }
+      }
+
       // The wire format is unchanged: Array<Array<string>>. The groups are
       // assembled from the same per-question state the old Set held.
       function answerAll() {
@@ -1425,11 +1471,7 @@
             if (res.status === 401) { relockSession(); return; }
             if (!res.ok) throw new Error("answer rejected");
             entry.remove();
-            if (d.question_required) {
-              addQuestionEntry(d, targetTier);
-            } else {
-              renderReplyResult(d, targetTier);
-            }
+            resolveTurn(d);
           })
           .catch(() => {
             notify("error", "Couldn't send your answer — try again.");
@@ -1468,11 +1510,7 @@
             if (res.status === 401) { relockSession(); return; }
             if (!res.ok) throw new Error("dismiss rejected");
             entry.remove();
-            if (d.question_required) {
-              addQuestionEntry(d, targetTier);
-              return;
-            }
-            renderReplyResult(d, targetTier);
+            resolveTurn(d);
           })
           .catch(() => {
             notify("error", "Couldn't skip — try again.");
@@ -1502,10 +1540,12 @@
       meta.innerHTML = `<span class="entry-time">${time}</span>`;
       entry.appendChild(meta);
 
-      output.appendChild(entry);
-      setChatLog(targetTier, output.innerHTML);
-      output.scrollIntoView({ block: "end" });
-      entry.scrollIntoView({ behavior: "smooth", block: "end" });
+      target.appendChild(entry);
+      if (target === output) {
+        setChatLog(targetTier, output.innerHTML);
+        output.scrollIntoView({ block: "end" });
+        entry.scrollIntoView({ behavior: "smooth", block: "end" });
+      }
         return entry;
       }
 
@@ -1519,19 +1559,24 @@
     // Answering POSTs to /api/permission, which unblocks the tool and then
     // holds the request open until the turn's real reply lands — so the same
     // helper that renders a question card renders this one.
-    function addPermissionEntry(payload, forTier) {
+    function addPermissionEntry(payload, forTier, options) {
       const targetTier = forTier !== undefined ? forTier : activeTier;
+      // Same call-mode hooks as addQuestionEntry: render into the call's
+      // prompt area and hand the outcome back to the call instead of chat.
+      const opts = options || {};
+      const target = opts.container || output;
+      const live = opts.container ? true : isViewingTierChat(targetTier);
       const requestId = payload.request_id;
       if (requestId) {
         const existing = document.querySelector('[data-perm-request="' + CSS.escape(requestId) + '"]');
         if (existing) return existing;
       }
-      if (!isViewingTierChat(targetTier)) {
+      if (!live) {
         notify("error", "Asuna needs your approval to continue", "check the chat");
         markTierUnread(targetTier);
         return null;
       }
-      output.querySelectorAll(".welcome").forEach((w) => w.remove());
+      target.querySelectorAll(".welcome").forEach((w) => w.remove());
 
       const entry = document.createElement("div");
       entry.className = "entry entry-asuna entry-permission";
@@ -1629,7 +1674,9 @@
             return;
           }
           entry.remove();
-          if (d.question_required) {
+          if (opts.onResolved) {
+            opts.onResolved(d);
+          } else if (d.question_required) {
             addQuestionEntry(d, targetTier);
           } else if (d.permission_required) {
             addPermissionEntry(d, targetTier);
@@ -1668,10 +1715,12 @@
       meta.innerHTML = `<span class="entry-time">${time}</span>`;
       entry.appendChild(meta);
 
-      output.appendChild(entry);
-      setChatLog(targetTier, output.innerHTML);
-      output.scrollIntoView({ block: "end" });
-      entry.scrollIntoView({ behavior: "smooth", block: "end" });
+      target.appendChild(entry);
+      if (target === output) {
+        setChatLog(targetTier, output.innerHTML);
+        output.scrollIntoView({ block: "end" });
+        entry.scrollIntoView({ behavior: "smooth", block: "end" });
+      }
       return entry;
     }
 
@@ -4470,17 +4519,29 @@
       voiceDraftTime.textContent = formatDur(elapsed);
     }
 
+    // Wires the shared mic AudioContext to a fresh AnalyserNode. The
+    // composer's live waveform (fftSize 128, byte time-domain) and call
+    // mode's turn detector (fftSize 1024, float time-domain) need exactly
+    // the same three steps, so they share them instead of growing a second
+    // AudioContext dance.
+    function createMicAnalyser(stream, fftSize) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!micAnalyserCtx) micAnalyserCtx = new Ctx();
+      if (micAnalyserCtx.state === "suspended") micAnalyserCtx.resume().catch(() => {});
+      const source = micAnalyserCtx.createMediaStreamSource(stream);
+      const analyser = micAnalyserCtx.createAnalyser();
+      analyser.fftSize = fftSize;
+      source.connect(analyser);
+      return { source, analyser };
+    }
+
     // Live waveform: pull time-domain samples from the mic analyser and
     // grow the draft bar's <i> elements in real time while recording.
     function setupLiveWave() {
       try {
-        const Ctx = window.AudioContext || window.webkitAudioContext;
-        if (!micAnalyserCtx) micAnalyserCtx = new Ctx();
-        if (micAnalyserCtx.state === "suspended") micAnalyserCtx.resume().catch(() => {});
-        micSourceNode = micAnalyserCtx.createMediaStreamSource(mediaStream);
-        micAnalyserNode = micAnalyserCtx.createAnalyser();
-        micAnalyserNode.fftSize = 128;
-        micSourceNode.connect(micAnalyserNode);
+        const nodes = createMicAnalyser(mediaStream, 128);
+        micSourceNode = nodes.source;
+        micAnalyserNode = nodes.analyser;
       } catch (e) {
         micAnalyserNode = null;
       }
@@ -7105,6 +7166,829 @@
         notify("info", "Restart triggered", "The connection dropped, which is expected while it comes back up.");
       }
     });
+
+    // ---------- Hands-free call mode ----------
+    // A call is one long hands-free loop: the mic is listened to
+    // continuously, a turn detector slices it into utterances, each utterance
+    // is one /api/voice round-trip, and the reply is spoken by the avatar
+    // page. The decisions - when a turn starts/ends/is discarded, what the
+    // call may do next, what shape a payload is - are pure functions kept
+    // together between the markers below so tests/call_turn_test.js can eval
+    // them in node without a DOM. The browser wiring after them only moves
+    // data between those decisions and the existing recorder, auth, prompt
+    // and render machinery.
+    // [call-pure-begin]
+    // The detector's tuning. These are the design's numbers: 1.2 s of silence
+    // is the end-of-turn gap, 300 ms the shortest segment worth transcribing,
+    // 60 s the cap that keeps a stuck mic from recording forever.
+    const TURN_DEFAULTS = {
+      calibrateMs: 800,
+      thresholdFactor: 2.5,
+      minThreshold: 0.015,
+      speechStartMs: 100,
+      silenceEndMs: 1200,
+      minSpeechMs: 300,
+      maxUtteranceMs: 60000,
+    };
+
+    // Feed one {t, rms} sample every ~50 ms. It answers with the events the
+    // call needs and nothing else: "calibrated" once (with the threshold it
+    // chose from the room), "speech-start" when sustained voice begins, and
+    // then exactly one of "utterance" (send it) or "discard" (too short).
+    function createTurnDetector(options) {
+      const o = Object.assign({}, TURN_DEFAULTS, options || {});
+      let phase = "calibrating"; // calibrating | waiting | speech
+      let calibStart = null;
+      let noiseSum = 0;
+      let noiseCount = 0;
+      let threshold = o.minThreshold;
+      let aboveSince = null;
+      let belowSince = null;
+      let speechStart = null;
+
+      function finishUtterance() {
+        const endedOnSilence = belowSince !== null;
+        const durationMs = endedOnSilence ? belowSince - speechStart : o.maxUtteranceMs;
+        phase = "waiting";
+        aboveSince = null;
+        belowSince = null;
+        speechStart = null;
+        if (endedOnSilence && durationMs < o.minSpeechMs) return { type: "discard", durationMs };
+        return { type: "utterance", reason: endedOnSilence ? "silence" : "max", durationMs };
+      }
+
+      function push(sample) {
+        const t = Number(sample && sample.t) || 0;
+        const rms = Math.max(0, Number(sample && sample.rms) || 0);
+
+        if (phase === "calibrating") {
+          if (calibStart === null) calibStart = t;
+          noiseSum += rms;
+          noiseCount += 1;
+          if (t - calibStart >= o.calibrateMs) {
+            const noiseRms = noiseCount ? noiseSum / noiseCount : 0;
+            threshold = Math.max(noiseRms * o.thresholdFactor, o.minThreshold);
+            phase = "waiting";
+            return { type: "calibrated", threshold };
+          }
+          return null;
+        }
+
+        if (phase === "waiting") {
+          if (rms > threshold) {
+            if (aboveSince === null) aboveSince = t;
+            if (t - aboveSince >= o.speechStartMs) {
+              phase = "speech";
+              speechStart = aboveSince;
+              belowSince = null;
+              return { type: "speech-start" };
+            }
+          } else {
+            aboveSince = null;
+          }
+          return null;
+        }
+
+        // Speech. A sample above the threshold resets the silence run; the
+        // turn ends on a long enough run below it, or at the hard cap.
+        if (rms > threshold) belowSince = null;
+        else if (belowSince === null) belowSince = t;
+
+        if (t - speechStart >= o.maxUtteranceMs) return finishUtterance();
+        if (belowSince !== null && t - belowSince >= o.silenceEndMs) return finishUtterance();
+        return null;
+      }
+
+      return {
+        push,
+        get threshold() { return threshold; },
+        get phase() { return phase; },
+      };
+    }
+
+    // States in which the daemon still owns the turn - the ones a hang-up
+    // must interrupt. Speaking is not one: by then the reply has landed and
+    // stopping it is just stopping local playback.
+    const CALL_RUNNING_STATES = ["uploading", "thinking"];
+
+    // The call's legal moves, as one reducer. The controller dispatches what
+    // HAPPENED and then performs the returned effects; the reducer itself
+    // touches nothing outside itself, which is what makes the interesting
+    // rules - 403 pauses instead of switching tier, 401 ends and re-locks,
+    // speaking blocks listening - testable in node.
+    function createCallMachine() {
+      let state = "idle";
+      let tier = null;
+
+      function settle(next, effects) {
+        state = next;
+        return { state, tier, effects: effects || [] };
+      }
+
+      function handlePayload(payload) {
+        const routed = classifyCallPayload(payload);
+        if (routed.kind === "confirm") {
+          return settle("thinking", [{ type: "show-confirm", text: routed.text, action: routed.action }]);
+        }
+        if (routed.kind === "question") return settle("thinking", [{ type: "show-question", payload }]);
+        if (routed.kind === "permission") return settle("thinking", [{ type: "show-permission", payload }]);
+        return settle("speaking", [
+          {
+            type: "speak",
+            audio: (payload && payload.audio) || null,
+            text: (payload && payload.text) || "",
+            payload: payload || {},
+          },
+        ]);
+      }
+
+      function reduce(event) {
+        switch (event && event.type) {
+          case "start":
+            tier = event.tier === 2 ? 2 : 1;
+            if (tier === 2 && !event.elevated) return settle("paused-elevation", [{ type: "request-elevation" }]);
+            return settle("listening", [{ type: "arm-mic" }]);
+          case "elevated":
+            if (state !== "paused-elevation") return settle(state);
+            return settle("listening", [{ type: "arm-mic" }]);
+          case "cancel":
+            if (state !== "paused-elevation") return settle(state);
+            return settle("ended", [{ type: "close-view" }]);
+          case "speech-start":
+            if (state !== "listening") return settle(state);
+            return settle("recording", [{ type: "record-start" }]);
+          case "utterance":
+            if (state !== "recording") return settle(state);
+            return settle("uploading", [{ type: "record-stop" }, { type: "upload" }]);
+          case "discard":
+            if (state !== "recording") return settle(state);
+            return settle("listening", [{ type: "record-discard" }]);
+          case "reply":
+            if (state !== "uploading" && state !== "thinking") return settle(state);
+            return handlePayload(event.payload);
+          case "prompt-answered":
+            if (state !== "thinking") return settle(state);
+            return handlePayload(event.payload);
+          case "prompt-cancelled":
+            if (state !== "thinking") return settle(state);
+            return settle("listening", [{ type: "arm-mic" }]);
+          case "upload-failed":
+            if (event.status === 403 && tier === 2) {
+              return settle("paused-elevation", [{ type: "disarm-mic" }, { type: "request-elevation" }]);
+            }
+            if (event.status === 401) {
+              return settle("ended", [
+                { type: "disarm-mic" }, { type: "avatar-stop" }, { type: "relock" }, { type: "close-view" },
+              ]);
+            }
+            return settle("error", [{ type: "show-error", message: event.message || "Something went wrong." }]);
+          case "playback-ended":
+          case "fallback-ended":
+            if (state !== "speaking") return settle(state);
+            return settle("listening", [{ type: "arm-mic" }]);
+          case "playback-error":
+            if (state !== "speaking") return settle(state);
+            return settle("speaking", [{ type: "fallback-audio" }]);
+          case "tap":
+            if (state !== "speaking") return settle(state);
+            return settle("listening", [{ type: "avatar-stop" }, { type: "arm-mic" }]);
+          case "begin-listen":
+            // The one-way door: nothing but a listening call may arm the mic,
+            // so a late timer during playback cannot start listening over her.
+            if (state !== "listening") return settle(state);
+            return settle("listening", [{ type: "arm-mic" }]);
+          case "retry":
+            if (state !== "error") return settle(state);
+            return settle("listening", [{ type: "arm-mic" }]);
+          case "hangup": {
+            if (state === "ended") return settle(state);
+            const effects = [];
+            if (CALL_RUNNING_STATES.includes(state)) effects.push({ type: "interrupt" });
+            effects.push(
+              { type: "abort-request" }, { type: "record-discard" }, { type: "avatar-stop" },
+              { type: "disarm-mic" }, { type: "release-wake-lock" }, { type: "close-view" },
+            );
+            return settle("ended", effects);
+          }
+          default:
+            return settle(state);
+        }
+      }
+
+      return { reduce, get state() { return state; }, get tier() { return tier; } };
+    }
+
+    // Which shape a reply payload is. The daemon's three prompt shapes are
+    // mutually exclusive and checked in the same order the chat renderer
+    // checks them, so a call can never treat a prompt as a spoken reply.
+    function classifyCallPayload(data) {
+      if (!data || typeof data !== "object") return { kind: "reply", payload: {} };
+      if (data.confirm_required) {
+        return {
+          kind: "confirm",
+          text: data.text || "About to execute a potentially destructive action.",
+          action: data.action || "",
+        };
+      }
+      if (data.question_required) return { kind: "question", payload: data };
+      if (data.permission_required) return { kind: "permission", payload: data };
+      return { kind: "reply", payload: data };
+    }
+
+    function callTierLabel(tier) {
+      return tier === 2 ? "Tier 2 - Full Mode" : "Tier 1";
+    }
+
+    function callStateLabel(state) {
+      switch (state) {
+        case "listening":
+        case "recording": return "Listening";
+        case "uploading":
+        case "thinking": return "Thinking";
+        case "speaking": return "Speaking";
+        case "error": return "Error";
+        case "ended": return "Ended";
+        default: return "Paused";
+      }
+    }
+
+    // Node extraction hook - tests/call_turn_test.js evals this block with a
+    // stub `window` and takes the decisions from here, so the test exercises
+    // the shipped code instead of a copy of it.
+    window.createTurnDetector = createTurnDetector;
+    window.createCallMachine = createCallMachine;
+    window.classifyCallPayload = classifyCallPayload;
+    window.callTierLabel = callTierLabel;
+    window.callStateLabel = callStateLabel;
+    // [call-pure-end]
+
+    // ---- the call view's DOM ----
+    const callBtn = document.getElementById("callBtn");
+    const callView = document.getElementById("callView");
+    const callAvatarFrame = document.getElementById("callAvatarFrame");
+    const callTapBtn = document.getElementById("callTap");
+    const callStateEl = document.getElementById("callState");
+    const callTierEl = document.getElementById("callTier");
+    const callCaptionEl = document.getElementById("callCaption");
+    const callReplyEl = document.getElementById("callReply");
+    const callPromptEl = document.getElementById("callPrompt");
+    const callElevateEl = document.getElementById("callElevate");
+    const callMuteBtn = document.getElementById("callMute");
+    const callHangupBtn = document.getElementById("callHangup");
+
+    // The one live call, or null. One at a time on purpose: the mic and the
+    // speaker are shared, and two calls would talk over each other.
+    let call = null;
+
+    // The avatar iframe outlives every call, so its handshake state does too:
+    // a second call must not wait for a "ready" the page already sent.
+    let callAvatarReady = false;
+    let callAvatarFailed = false;
+
+    // ---- wake lock ----
+    // The screen must stay awake through a call; unsupported browsers simply
+    // skip it. The browser drops the lock whenever the tab hides, so it is
+    // re-requested on visibility change rather than assumed alive.
+    let callWakeLock = null;
+
+    async function acquireCallWakeLock() {
+      try {
+        if (callWakeLock || !navigator.wakeLock || document.visibilityState !== "visible") return;
+        callWakeLock = await navigator.wakeLock.request("screen");
+        callWakeLock.addEventListener("release", () => { callWakeLock = null; });
+      } catch (e) {
+        callWakeLock = null;
+      }
+    }
+
+    function releaseCallWakeLock() {
+      try { if (callWakeLock) callWakeLock.release(); } catch (e) { /* unsupported */ }
+      callWakeLock = null;
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (call && document.visibilityState === "visible") acquireCallWakeLock();
+    });
+
+    // ---- avatar bridge ----
+    // Host -> iframe messages use the avatar page's documented shape
+    // ({type:"asuna-avatar", method, args}) and always target our own origin.
+    // Inbound messages are trusted only from that origin AND from the
+    // iframe's window, so a same-origin page elsewhere cannot drive a call.
+    function callAvatarSend(method, args) {
+      const frameWindow = callAvatarFrame && callAvatarFrame.contentWindow;
+      if (!frameWindow) return false;
+      try {
+        frameWindow.postMessage({ type: "asuna-avatar", method, args: args || [] }, location.origin);
+      } catch (e) {
+        // An opaque origin (file://) has no valid targetOrigin to post to.
+        // The avatar simply never loads there, and replies fall back to
+        // #responseAudio - the call keeps working.
+        return false;
+      }
+      return true;
+    }
+
+    window.addEventListener("message", (event) => {
+      if (event.origin !== location.origin) return;
+      if (!callAvatarFrame.contentWindow || event.source !== callAvatarFrame.contentWindow) return;
+      const message = event.data;
+      if (!message || typeof message !== "object") return;
+      if (message.type === "ready") {
+        callAvatarReady = true;
+        callAvatarSend("setToken", [authToken]);
+        if (call) call.onAvatarReady();
+        // The iframe renders even while the call view is hidden; stop the
+        // loop until a call actually needs it (setState/play restart it).
+        else callAvatarSend("stop");
+        return;
+      }
+      if (message.type === "model-error") {
+        // The page could not load the VRM; the call keeps working and its
+        // next reply falls back to #responseAudio.
+        callAvatarFailed = true;
+        return;
+      }
+      if (call) call.onAvatarMessage(message);
+    });
+
+    // #responseAudio is the fallback speaker when the avatar cannot play.
+    // "ended"/"error" is what tells the call it may listen again.
+    responseAudio.addEventListener("ended", () => { if (call) call.dispatch({ type: "fallback-ended" }); });
+    responseAudio.addEventListener("error", () => { if (call) call.dispatch({ type: "fallback-ended" }); });
+
+    function setCallTierBadge(tier) {
+      callTierEl.textContent = callTierLabel(tier);
+      callTierEl.dataset.tier = String(tier);
+    }
+
+    // Hides the layer and clears what the next call must not inherit. It does
+    // NOT tear the controller down - dispose() does that and calls this.
+    function closeCallView() {
+      callView.hidden = true;
+      callBtn.setAttribute("aria-pressed", "false");
+      callPromptEl.textContent = "";
+      callElevateEl.hidden = true;
+      callElevateEl.textContent = "";
+      callCaptionEl.textContent = "";
+      callReplyEl.textContent = "";
+      callStateEl.textContent = "Paused";
+      callStateEl.dataset.state = "idle";
+      callMuteBtn.classList.remove("is-muted");
+      callMuteBtn.setAttribute("aria-pressed", "false");
+      callMuteBtn.setAttribute("aria-label", "Mute microphone");
+    }
+
+    // ---- the controller ----
+    // Performs the machine's effects with the machinery the chat already has:
+    // the shared mic analyser, MediaRecorder, the /api/voice multipart shape,
+    // the prompt-card renderers, renderReplyResult and interruptTurn.
+    function createCallController() {
+      const machine = createCallMachine();
+      const detector = createTurnDetector();
+
+      // mic capture (one stream for the whole call)
+      let micStream = null;
+      let micSource = null;
+      let micAnalyser = null;
+      let sampleTimer = null;
+      let feedEnabled = false;
+
+      // one utterance
+      let recorder = null;
+      let recordedChunks = [];
+      let pendingBlob = null;
+      let abortController = null;
+
+      // speaking
+      let speakSeq = 0;
+      let pendingSpeak = null;
+
+      let muted = false;
+      let disposed = false;
+      const api = {};
+
+      function dispatch(event) {
+        if (disposed) return;
+        const result = machine.reduce(event);
+        result.effects.forEach(runEffect);
+        renderState();
+      }
+
+      function avatarStateFor(state) {
+        if (state === "listening" || state === "recording") return "listening";
+        if (state === "uploading" || state === "thinking") return "thinking";
+        if (state === "speaking") return "speaking";
+        return "idle";
+      }
+
+      function renderState() {
+        const state = machine.state;
+        callStateEl.textContent = callStateLabel(state);
+        callStateEl.dataset.state = state;
+        if (callAvatarReady) callAvatarSend("setState", [avatarStateFor(state)]);
+      }
+
+      function runEffect(effect) {
+        switch (effect.type) {
+          case "arm-mic":
+            // Arming means nothing is being spoken any more; dropping the
+            // pending playback id keeps a late "playback-ended" from a
+            // stopped reply from matching the next one.
+            pendingSpeak = null;
+            feedEnabled = true;
+            ensureMic();
+            break;
+          case "disarm-mic":
+            feedEnabled = false;
+            discardRecorder();
+            break;
+          case "record-start":
+            startRecorder();
+            break;
+          case "record-stop":
+            pendingBlob = stopRecorder();
+            break;
+          case "record-discard":
+            discardRecorder();
+            break;
+          case "upload": {
+            const blobPromise = pendingBlob;
+            pendingBlob = null;
+            if (blobPromise) blobPromise.then((blob) => uploadBlob(blob));
+            break;
+          }
+          case "speak":
+            callPromptEl.textContent = "";
+            // The reply lands in that tier's chat exactly once, through the
+            // normal renderer - with silentAudio, because the avatar page is
+            // the speaker during a call, not #responseAudio.
+            renderReplyResult(effect.payload, machine.tier, { silentAudio: true });
+            speak(effect.audio, effect.text);
+            break;
+          case "fallback-audio":
+            if (pendingSpeak && pendingSpeak.audio) playAudio(pendingSpeak.audio);
+            else dispatch({ type: "fallback-ended" });
+            break;
+          case "avatar-stop":
+            callAvatarSend("stop");
+            callAvatarSend("setState", ["idle"]);
+            break;
+          case "abort-request":
+            if (abortController) {
+              abortController.abort();
+              abortController = null;
+            }
+            break;
+          case "interrupt":
+            interruptTurn(machine.tier);
+            break;
+          case "relock":
+            relockSession();
+            break;
+          case "request-elevation":
+            showElevationRow();
+            break;
+          case "show-error":
+            showError(effect.message);
+            break;
+          case "release-wake-lock":
+            releaseCallWakeLock();
+            break;
+          case "close-view":
+            dispose();
+            break;
+          case "show-confirm":
+            callPromptEl.textContent = "";
+            addConfirmationEntry(effect.text, effect.action, machine.tier, {
+              container: callPromptEl,
+              onResolved: (data) => dispatch({ type: "prompt-answered", payload: data }),
+              onRejected: () => {
+                callPromptEl.textContent = "";
+                callCaptionEl.textContent = "Rejected.";
+                dispatch({ type: "prompt-cancelled" });
+              },
+            });
+            break;
+          case "show-question":
+            callPromptEl.textContent = "";
+            addQuestionEntry(effect.payload, machine.tier, {
+              container: callPromptEl,
+              onResolved: (data) => dispatch({ type: "prompt-answered", payload: data }),
+            });
+            break;
+          case "show-permission":
+            callPromptEl.textContent = "";
+            addPermissionEntry(effect.payload, machine.tier, {
+              container: callPromptEl,
+              onResolved: (data) => dispatch({ type: "prompt-answered", payload: data }),
+            });
+            break;
+        }
+      }
+
+      // --- mic ---
+      async function ensureMic() {
+        if (disposed || micStream) return;
+        try {
+          micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        } catch (e) {
+          dispatch({ type: "upload-failed", status: 0, message: "Microphone access denied." });
+          return;
+        }
+        if (disposed) {
+          micStream.getTracks().forEach((track) => track.stop());
+          micStream = null;
+          return;
+        }
+        // The same analyser helper the composer's live waveform uses. 1024
+        // samples at ~48 kHz is ~21 ms of audio, enough for a stable RMS.
+        try {
+          const nodes = createMicAnalyser(micStream, 1024);
+          micSource = nodes.source;
+          micAnalyser = nodes.analyser;
+        } catch (e) {
+          dispatch({ type: "upload-failed", status: 0, message: "Couldn't open the microphone." });
+          return;
+        }
+        applyMute();
+        sampleTimer = setInterval(sampleMic, 50);
+      }
+
+      function sampleMic() {
+        if (disposed || !feedEnabled || !micAnalyser) return;
+        // Never listen while she speaks: the machine already refuses the
+        // transition, and skipping the sample keeps the detector from being
+        // driven by speaker echo in the first place.
+        if (machine.state !== "listening" && machine.state !== "recording") return;
+        const buffer = new Float32Array(micAnalyser.fftSize);
+        micAnalyser.getFloatTimeDomainData(buffer);
+        let sum = 0;
+        for (let i = 0; i < buffer.length; i++) sum += buffer[i] * buffer[i];
+        const rms = Math.sqrt(sum / buffer.length);
+        const turnEvent = detector.push({ t: performance.now(), rms });
+        if (!turnEvent) return;
+        if (turnEvent.type === "speech-start") dispatch({ type: "speech-start" });
+        else if (turnEvent.type === "utterance") dispatch({ type: "utterance" });
+        else if (turnEvent.type === "discard") dispatch({ type: "discard" });
+      }
+
+      // --- one utterance ---
+      function startRecorder() {
+        if (!micStream || recorder) return;
+        try {
+          recordedChunks = [];
+          recorder = new MediaRecorder(micStream);
+          recorder.ondataavailable = (e) => { if (e.data && e.data.size) recordedChunks.push(e.data); };
+          recorder.start();
+        } catch (e) {
+          recorder = null;
+          dispatch({ type: "upload-failed", status: 0, message: "Couldn't start recording." });
+        }
+      }
+
+      function stopRecorder() {
+        if (!recorder) return Promise.resolve(null);
+        return new Promise((resolve) => {
+          const rec = recorder;
+          rec.onstop = () => {
+            const blob = new Blob(recordedChunks, { type: "audio/webm" });
+            recordedChunks = [];
+            recorder = null;
+            resolve(blob);
+          };
+          try { rec.stop(); } catch (e) { recorder = null; resolve(null); }
+        });
+      }
+
+      function discardRecorder() {
+        if (!recorder) return;
+        const rec = recorder;
+        rec.onstop = () => { recordedChunks = []; recorder = null; };
+        try { rec.stop(); } catch (e) { recorder = null; }
+      }
+
+      async function uploadBlob(blob) {
+        if (disposed) return;
+        if (!blob || blob.size === 0) {
+          dispatch({ type: "upload-failed", status: 0, message: "Nothing was recorded." });
+          return;
+        }
+        abortController = new AbortController();
+        const form = new FormData();
+        form.append("audio", blob, "input.webm");
+        form.append("tier", String(machine.tier));
+        try {
+          const res = await fetch(CONFIG.ENDPOINT + CONFIG.VOICE_PATH, {
+            method: "POST",
+            headers: { Authorization: "Bearer " + authToken },
+            body: form,
+            signal: abortController.signal,
+          });
+          const data = await res.json().catch(() => ({}));
+          abortController = null;
+          if (disposed) return;
+          if (data.transcript) callCaptionEl.textContent = data.transcript;
+          if (!res.ok) {
+            dispatch({ type: "upload-failed", status: res.status, message: data.error || "Voice request failed." });
+            return;
+          }
+          // The user's turn lands in that tier's chat exactly once, through
+          // the same voice bubble the composer's draft uses.
+          addVoiceUserMessageEntry(data.transcript || "", data.voice || null, null, machine.tier);
+          dispatch({ type: "reply", payload: data });
+        } catch (e) {
+          abortController = null;
+          if (disposed || (e && e.name === "AbortError")) return;
+          dispatch({ type: "upload-failed", status: 0, message: "Couldn't reach Asuna. Check the connection." });
+        }
+      }
+
+      // --- speaking ---
+      function speak(audio, text) {
+        callReplyEl.textContent = text || "";
+        if (!audio) {
+          dispatch({ type: "playback-ended" });
+          return;
+        }
+        pendingSpeak = { id: "call-" + (++speakSeq), audio };
+        if (callAvatarReady && !callAvatarFailed) callAvatarSend("play", [audio, pendingSpeak.id]);
+        else playAudio(audio);
+      }
+
+      // --- elevation row ---
+      function showElevationRow() {
+        callElevateEl.hidden = false;
+        callElevateEl.textContent = "";
+
+        const row = document.createElement("div");
+        row.className = "elevate-composer-row";
+
+        const input = document.createElement("input");
+        input.type = "password";
+        input.className = "input-underline";
+        input.placeholder = "Elevation token to unlock Full Mode";
+        input.autocomplete = "off";
+
+        const activateBtn = document.createElement("button");
+        activateBtn.type = "button";
+        activateBtn.className = "btn btn-md btn-destructive";
+        activateBtn.textContent = "Activate";
+
+        const cancelBtn = document.createElement("button");
+        cancelBtn.type = "button";
+        cancelBtn.className = "btn btn-md btn-ghost";
+        cancelBtn.textContent = "Cancel";
+
+        const status = document.createElement("span");
+        status.className = "status";
+
+        const submit = async () => {
+          const token = input.value.trim();
+          if (!token) return;
+          activateBtn.disabled = true;
+          status.textContent = "Activating…";
+          const result = await requestElevation(token);
+          activateBtn.disabled = false;
+          if (result.ok) {
+            input.value = "";
+            callElevateEl.hidden = true;
+            callElevateEl.textContent = "";
+            notify("success", "Full Mode activated for 5 minutes.");
+            dispatch({ type: "elevated" });
+          } else if (result.status === 401) {
+            // requestElevation already re-locked the session; the call
+            // itself has nothing left to run.
+            dispatch({ type: "cancel" });
+          } else {
+            status.textContent = result.error || "Failed";
+          }
+        };
+
+        activateBtn.addEventListener("click", submit);
+        input.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
+        cancelBtn.addEventListener("click", () => {
+          callElevateEl.hidden = true;
+          callElevateEl.textContent = "";
+          dispatch({ type: "cancel" });
+        });
+
+        row.append(input, activateBtn, cancelBtn);
+        callElevateEl.append(row, status);
+        input.focus();
+      }
+
+      function showError(message) {
+        callPromptEl.textContent = "";
+        const card = document.createElement("div");
+        card.className = "qac";
+
+        const title = document.createElement("div");
+        title.className = "qac-title";
+        title.textContent = "Call error";
+
+        const body = document.createElement("div");
+        body.className = "qac-sub";
+        body.textContent = message || "Something went wrong.";
+
+        const actions = document.createElement("div");
+        actions.className = "qac-actions";
+
+        const retryBtn = document.createElement("button");
+        retryBtn.type = "button";
+        retryBtn.className = "btn btn-md btn-solid";
+        retryBtn.textContent = "Retry";
+        retryBtn.addEventListener("click", () => {
+          callPromptEl.textContent = "";
+          dispatch({ type: "retry" });
+        });
+
+        const hangupBtn = document.createElement("button");
+        hangupBtn.type = "button";
+        hangupBtn.className = "btn btn-md";
+        hangupBtn.textContent = "Hang up";
+        hangupBtn.addEventListener("click", () => dispatch({ type: "hangup" }));
+
+        actions.append(retryBtn, hangupBtn);
+        card.append(title, body, actions);
+        callPromptEl.appendChild(card);
+      }
+
+      function applyMute() {
+        if (micStream) micStream.getAudioTracks().forEach((track) => { track.enabled = !muted; });
+        callMuteBtn.classList.toggle("is-muted", muted);
+        callMuteBtn.setAttribute("aria-pressed", String(muted));
+        callMuteBtn.setAttribute("aria-label", muted ? "Unmute microphone" : "Mute microphone");
+        callMuteBtn.title = muted ? "Unmute" : "Mute";
+      }
+
+      function dispose() {
+        if (disposed) return;
+        disposed = true;
+        feedEnabled = false;
+        if (sampleTimer) {
+          clearInterval(sampleTimer);
+          sampleTimer = null;
+        }
+        discardRecorder();
+        if (abortController) {
+          abortController.abort();
+          abortController = null;
+        }
+        pendingSpeak = null;
+        try { responseAudio.pause(); } catch (e) { /* not playing */ }
+        if (micStream) {
+          micStream.getTracks().forEach((track) => track.stop());
+          micStream = null;
+        }
+        try { if (micSource) micSource.disconnect(); } catch (e) { /* already gone */ }
+        micSource = null;
+        micAnalyser = null;
+        callAvatarSend("stop");
+        callAvatarSend("setState", ["idle"]);
+        releaseCallWakeLock();
+        closeCallView();
+        if (call === api) call = null;
+      }
+
+      api.dispatch = dispatch;
+      api.toggleMute = () => { muted = !muted; applyMute(); };
+      api.onAvatarReady = () => { renderState(); };
+      api.onAvatarMessage = (message) => {
+        if (message.type === "playback-ended") {
+          if (pendingSpeak && message.id === pendingSpeak.id) {
+            pendingSpeak = null;
+            dispatch({ type: "playback-ended" });
+          }
+        } else if (message.type === "playback-error") {
+          if (pendingSpeak && message.id === pendingSpeak.id) dispatch({ type: "playback-error" });
+        }
+      };
+      api.begin = (tier, elevated) => {
+        setCallTierBadge(tier);
+        // The iframe may already have completed its handshake in an earlier
+        // call; re-send the token in case the session was re-established.
+        if (callAvatarReady) callAvatarSend("setToken", [authToken]);
+        dispatch({ type: "start", tier, elevated });
+      };
+      api.dispose = dispose;
+
+      return api;
+    }
+
+    function startCall() {
+      if (call || !authToken) return;
+      callView.hidden = false;
+      callBtn.setAttribute("aria-pressed", "true");
+      acquireCallWakeLock();
+      call = createCallController();
+      call.begin(activeTier, isElevated);
+    }
+
+    callBtn.addEventListener("click", startCall);
+    callHangupBtn.addEventListener("click", () => { if (call) call.dispatch({ type: "hangup" }); });
+    callTapBtn.addEventListener("click", () => { if (call) call.dispatch({ type: "tap" }); });
+    callMuteBtn.addEventListener("click", () => { if (call) call.toggleMute(); });
 
     // ---------- Deferred init ----------
     // Runs after every const/function above is declared. Handles the
