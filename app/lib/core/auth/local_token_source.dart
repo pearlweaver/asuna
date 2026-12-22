@@ -9,8 +9,15 @@ abstract class LocalTokenSource {
   Future<String?> read();
 }
 
-/// Reads the daemon's local token from `~/.config/perla/secrets/local-token`.
-///
+/// No device-local token exists on this platform (Android).
+class NoLocalTokenSource implements LocalTokenSource {
+  const NoLocalTokenSource();
+
+  @override
+  Future<String?> read() async => null;
+}
+
+/// Reads the daemon's local token from `~/.config/perla/secrets/local-token`.///
 /// The same file the daemon loads at startup (see its `auth.py`); a missing or
 /// blank file simply means "no local token".
 class LinuxLocalTokenSource implements LocalTokenSource {

@@ -1,0 +1,194 @@
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+
+import 'package:perla/core/api/api_client.dart';
+import 'package:perla/core/audio/tts_player.dart';
+import 'package:perla/core/auth/auth_controller.dart';
+import 'package:perla/core/auth/local_token_source.dart';
+import 'package:perla/core/auth/token_holder.dart';
+import 'package:perla/core/auth/token_store.dart';
+import 'package:perla/core/clock.dart';
+import 'package:perla/core/connectivity/connectivity_controller.dart';
+import 'package:perla/core/notifications/notification_service.dart';
+import 'package:perla/core/settings/settings_repository.dart';
+import 'package:perla/data/db/app_database.dart';
+import 'package:perla/data/queue/send_queue.dart';
+import 'package:perla/data/repositories/actions_repository.dart';
+import 'package:perla/data/repositories/drive_repository.dart';
+import 'package:perla/data/repositories/history_repository.dart';
+import 'package:perla/data/repositories/reminders_repository.dart';
+import 'package:perla/features/actions/actions_providers.dart';
+import 'package:perla/features/chat/chat_controller.dart';
+import 'package:perla/features/chat/chat_screen.dart';
+import 'package:perla/features/drive/drive_providers.dart';
+import 'package:perla/features/history/history_providers.dart';
+import 'package:perla/features/reminders/reminders_providers.dart';
+import 'package:perla/ui/layout/destinations.dart';
+import 'package:perla/ui/layout/shell_controller.dart';
+
+/// The bearer token shared between the API client and the auth controller.
+///
+/// Neither depends on the other: [AuthController] writes the current token
+/// here and the [ApiClient] reads it per request through its token provider.
+final tokenHolderProvider = Provider<AuthTokenHolder>(
+  (ref) => AuthTokenHolder(),
+);
+
+/// The app's single HTTP client, pointed at the configured daemon.
+final apiClientProvider = Provider<ApiClient>((ref) {
+  final settings = ref.watch(settingsRepositoryProvider);
+  final token = ref.watch(tokenHolderProvider);
+  return ApiClient(
+    dio: Dio(BaseOptions(baseUrl: settings.current.serverUrl)),
+    tokenProvider: () async => token.token,
+  );
+});
+
+/// Daemon reachability, shared by auth, the shell, the repositories and the
+/// send queue.
+final connectivityControllerProvider = Provider<ConnectivityController>((ref) {
+  final controller = ConnectivityController(api: ref.watch(apiClientProvider));
+  ref.onDispose(controller.stop);
+  return controller;
+});
+
+/// The latest [AuthState] published by the app's auth controller.
+///
+/// [AuthController] is a plain object with a change callback, not a
+/// [Listenable], so the callback publishes here and widgets watch this.
+class AuthStateNotifier extends Notifier<AuthState> {
+  @override
+  AuthState build() => const AuthState();
+
+  /// Publishes [next], emitted by the auth controller on every change.
+  void publish(AuthState next) => state = next;
+}
+
+/// The app-wide auth state, for the root and any auth-aware chrome.
+final authStateProvider = NotifierProvider<AuthStateNotifier, AuthState>(
+  AuthStateNotifier.new,
+);
+
+/// The FIFO send pipeline, backed by the database outbox.
+final sendQueueProvider = Provider<SendQueue>((ref) {
+  final queue = SendQueue(
+    api: ref.watch(apiClientProvider),
+    outbox: ref.watch(databaseProvider).outboxDao,
+    clock: const SystemClock(),
+    // A 401 drops the session token and asks for the gate again when online.
+    onUnauthorized: () => ref.read(authControllerProvider).handleUnauthorized(),
+  );
+  ref.onDispose(queue.disposeQueue);
+  return queue;
+});
+
+/// The root provider overrides that wire the real app together.
+///
+/// [database], [settings] and [notifications] are prepared by `main` (the
+/// database is opened, the settings loaded and the notification backend
+/// initialized); everything else is composed from the providers above.
+List<Override> appOverrides({
+  required AppDatabase database,
+  required SettingsRepository settings,
+  required NotificationService notifications,
+}) {
+  // The daemon's device-local secret exists only on the machine it runs on.
+  final localToken = Platform.isLinux
+      ? LinuxLocalTokenSource()
+      : const NoLocalTokenSource();
+
+  return [
+    databaseProvider.overrideWithValue(database),
+    settingsRepositoryProvider.overrideWithValue(settings),
+    notificationServiceProvider.overrideWithValue(notifications),
+
+    // Auth publishes into [authStateProvider] so the root can rebuild when
+    // the gate appears or the session unlocks.
+    authControllerProvider.overrideWith((ref) {
+      final connectivity = ref.watch(connectivityControllerProvider);
+      return AuthController(
+        api: ref.watch(apiClientProvider),
+        store: SecureTokenStore(),
+        localToken: localToken,
+        isOnline: () => connectivity.isOnline,
+        onChanged: (state) =>
+            ref.read(authStateProvider.notifier).publish(state),
+        holder: ref.watch(tokenHolderProvider),
+      );
+    }),
+
+    chatControllerProvider.overrideWith((ref) {
+      final chat = ChatController(
+        queue: ref.watch(sendQueueProvider),
+        history: ref.watch(historyRepositoryProvider),
+        notifier: ref.watch(notificationServiceProvider),
+        clock: const SystemClock(),
+        // Only a reply that lands while chat is on screen is already seen.
+        isVisible: () {
+          final auth = ref.read(authStateProvider);
+          final shell = ref.read(shellControllerProvider);
+          return !auth.gateVisible && shell.destination == Destination.chat;
+        },
+      );
+      ref.onDispose(chat.dispose);
+      return chat;
+    }),
+
+    shellOnlineProvider.overrideWith(
+      (ref) => ref.watch(connectivityControllerProvider),
+    ),
+    driveOnlineProvider.overrideWith(
+      (ref) => ref.watch(connectivityControllerProvider),
+    ),
+    driveRepositoryProvider.overrideWith(
+      (ref) => DriveRepository(
+        api: ref.watch(apiClientProvider),
+        db: ref.watch(databaseProvider),
+        online: ref.watch(connectivityControllerProvider),
+        clock: const SystemClock(),
+      ),
+    ),
+    remindersRepositoryProvider.overrideWith(
+      (ref) => RemindersRepository(
+        api: ref.watch(apiClientProvider),
+        db: ref.watch(databaseProvider),
+        online: ref.watch(connectivityControllerProvider),
+        clock: const SystemClock(),
+      ),
+    ),
+    historyRepositoryProvider.overrideWith(
+      (ref) => HistoryRepository(
+        api: ref.watch(apiClientProvider),
+        db: ref.watch(databaseProvider),
+        online: ref.watch(connectivityControllerProvider),
+        clock: const SystemClock(),
+      ),
+    ),
+    actionsRepositoryProvider.overrideWith(
+      (ref) => ActionsRepository(api: ref.watch(apiClientProvider)),
+    ),
+    actionsBytesProvider.overrideWith((ref) {
+      final api = ref.watch(apiClientProvider);
+      return api.getBytes;
+    }),
+
+    ttsPlayerProvider.overrideWith((ref) {
+      final api = ref.watch(apiClientProvider);
+      final settings = ref.watch(settingsRepositoryProvider);
+      final token = ref.watch(tokenHolderProvider);
+      final auth = ref.watch(authControllerProvider);
+      return createTtsPlayer(
+        isLinux: Platform.isLinux,
+        // A local token means the app runs on the daemon's own machine, so
+        // the daemon can speak through its speakers.
+        isLocalSource: auth.state.source == AuthSource.local,
+        api: api,
+        baseUrl: () => settings.current.serverUrl,
+        token: () => token.token,
+      );
+    }),
+  ];
+}

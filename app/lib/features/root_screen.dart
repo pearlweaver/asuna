@@ -1,0 +1,152 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:perla/core/auth/auth_controller.dart';
+import 'package:perla/core/connectivity/connectivity_controller.dart';
+import 'package:perla/core/providers.dart';
+import 'package:perla/core/settings/settings_repository.dart';
+import 'package:perla/features/actions/actions_providers.dart';
+import 'package:perla/features/chat/chat_screen.dart';
+import 'package:perla/features/drive/drive_providers.dart';
+import 'package:perla/features/gate/gate_screen.dart';
+import 'package:perla/features/history/history_providers.dart';
+import 'package:perla/features/reminders/reminders_providers.dart';
+import 'package:perla/features/settings/settings_screen.dart';
+import 'package:perla/ui/layout/destinations.dart';
+import 'package:perla/ui/layout/shell.dart';
+import 'package:perla/ui/layout/shell_controller.dart';
+
+/// The app root: the Link Start gate while auth asks for it, the shell
+/// otherwise.
+///
+/// Auth never guards the shell: offline with cached data enters the shell with
+/// no gate at all, and a 401 only brings the gate back while online. The root
+/// also runs the startup sequence and reacts to daemon reachability changes.
+class RootScreen extends ConsumerStatefulWidget {
+  const RootScreen({super.key});
+
+  /// How long reachability must stay changed before the open destination is
+  /// refreshed, so a flapping link does not re-fetch on every transition.
+  static const Duration refreshDebounce = Duration(milliseconds: 300);
+
+  @override
+  ConsumerState<RootScreen> createState() => _RootScreenState();
+}
+
+class _RootScreenState extends ConsumerState<RootScreen> {
+  late ConnectivityController _connectivity;
+  StreamSubscription<DaemonStatus>? _statusSubscription;
+  Timer? _refresh;
+
+  @override
+  void initState() {
+    super.initState();
+    _listenToConnectivity();
+    unawaited(_start());
+  }
+
+  /// (Re)binds the status listener to the current connectivity controller.
+  ///
+  /// Called again after a server URL change rebuilds the provider graph.
+  void _listenToConnectivity() {
+    _statusSubscription?.cancel();
+    _connectivity = ref.read(connectivityControllerProvider);
+    _statusSubscription = _connectivity.changes.listen(_onStatusChanged);
+  }
+
+  /// The startup sequence: reachability, auth, the outbox and today's chat.
+  Future<void> _start() async {
+    _connectivity.start();
+    // `start` polls in the background, but auth's gate decision reads
+    // `isOnline` immediately: await one check so the first bootstrap already
+    // knows whether the daemon is reachable.
+    await _connectivity.checkNow();
+    if (!mounted) return;
+    ref.read(sendQueueProvider).setOnline(_connectivity.isOnline);
+    await ref.read(authControllerProvider).bootstrap();
+    if (!mounted) return;
+    await ref.read(sendQueueProvider).recover();
+    if (!mounted) return;
+    await ref.read(chatControllerProvider).loadToday();
+  }
+
+  void _onStatusChanged(DaemonStatus status) {
+    // The queue must hear about reachability immediately; the visible data
+    // can wait out the debounce.
+    ref.read(sendQueueProvider).setOnline(status == DaemonStatus.online);
+    _refresh?.cancel();
+    _refresh = Timer(RootScreen.refreshDebounce, _refreshVisible);
+  }
+
+  /// Re-fetches whatever the open destination shows and reschedules the
+  /// reminder notifications.
+  void _refreshVisible() {
+    if (!mounted) return;
+    switch (ref.read(shellControllerProvider).destination) {
+      case Destination.chat:
+        // The transcript may hold live turns, so only re-seed it from
+        // history while it is still empty.
+        final chat = ref.read(chatControllerProvider);
+        if (chat.state.byTier.isEmpty) unawaited(chat.loadToday());
+      case Destination.drive:
+        ref.invalidate(
+          driveListingProvider((
+            path: ref.read(drivePathProvider),
+            hidden: ref.read(driveShowHiddenProvider),
+          )),
+        );
+      case Destination.history:
+        ref.invalidate(historyDaysProvider);
+        final day = ref.read(selectedHistoryDayProvider);
+        if (day != null) ref.invalidate(historyDayProvider(day));
+      case Destination.reminders:
+        ref.invalidate(remindersProvider);
+      case Destination.actions:
+        ref.invalidate(scopedCommandsProvider);
+    }
+    // Reloading the reminders also resyncs their scheduled notifications.
+    ref.invalidate(remindersProvider);
+  }
+
+  Future<void> _openSettings() async {
+    final before = ref.read(settingsRepositoryProvider).current.serverUrl;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => const Scaffold(body: SettingsScreen()),
+      ),
+    );
+    if (!mounted) return;
+    if (ref.read(settingsRepositoryProvider).current.serverUrl == before) {
+      return;
+    }
+    // The API client (and everything built on it) still points at the old
+    // server: rebuild the graph and run the startup sequence against the new
+    // one, so the URL takes effect without a restart.
+    ref.invalidate(apiClientProvider);
+    _listenToConnectivity();
+    await _start();
+  }
+
+  @override
+  void dispose() {
+    _refresh?.cancel();
+    _statusSubscription?.cancel();
+    _connectivity.stop();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = ref.watch(authStateProvider);
+    if (auth.gateVisible) {
+      return GateScreen(
+        auth: ref.read(authControllerProvider),
+        settings: ref.read(settingsRepositoryProvider),
+        onOpenSettings: _openSettings,
+      );
+    }
+    return const Shell();
+  }
+}

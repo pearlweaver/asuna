@@ -44,6 +44,9 @@ Android build needs an Android SDK with `ANDROID_HOME` set.
 - No push notifications when the laptop running the daemon is off.
 - Reply notifications only work while the app process is alive.
 - No voice input on Linux.
+- The send outbox persists text only: a queued attachment or voice clip is
+  kept in memory for the current session, so after an app restart only the
+  message text is re-sent.
 - The app talks plain HTTP (cleartext) to the personal daemon, which is why
   Android has `usesCleartextTraffic` enabled. Use it only against your own
   daemon, e.g. over Tailscale.
