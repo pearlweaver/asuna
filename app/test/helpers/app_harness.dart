@@ -1,0 +1,283 @@
+import 'package:dio/dio.dart';
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:perla/core/api/api_client.dart';
+import 'package:perla/core/audio/tts_player.dart';
+import 'package:perla/core/auth/auth_controller.dart';
+import 'package:perla/core/auth/local_token_source.dart';
+import 'package:perla/core/auth/token_store.dart';
+import 'package:perla/core/clock.dart';
+import 'package:perla/core/connectivity/connectivity_controller.dart';
+import 'package:perla/core/notifications/notification_backend.dart';
+import 'package:perla/core/notifications/notification_service.dart';
+import 'package:perla/core/voice/voice_recorder.dart';
+import 'package:perla/data/db/app_database.dart';
+import 'package:perla/data/models/actions.dart';
+import 'package:perla/data/models/drive.dart';
+import 'package:perla/data/models/history.dart';
+import 'package:perla/data/models/reminders.dart';
+import 'package:perla/data/queue/send_item.dart';
+import 'package:perla/data/repositories/actions_repository.dart';
+import 'package:perla/data/repositories/cached.dart';
+import 'package:perla/data/repositories/drive_repository.dart';
+import 'package:perla/data/repositories/history_repository.dart';
+import 'package:perla/data/repositories/reminders_repository.dart';
+import 'package:perla/features/actions/actions_providers.dart';
+import 'package:perla/features/chat/chat_controller.dart';
+import 'package:perla/features/chat/chat_screen.dart';
+import 'package:perla/features/drive/drive_providers.dart';
+import 'package:perla/features/history/history_providers.dart';
+import 'package:perla/features/reminders/reminders_providers.dart';
+import 'package:perla/ui/layout/shell.dart';
+import 'package:perla/ui/layout/shell_controller.dart';
+import 'package:perla/ui/theme/sao_theme.dart';
+
+/// The shell over every destination, with each throwing provider faked.
+///
+/// One in-memory database backs the cache-aware fakes and the settings
+/// repository; every other provider is a small in-process fake, so the whole
+/// shell (all five destinations are built by the IndexedStack) renders without
+/// a daemon.
+///
+/// [chat] can be supplied by the caller to drive prompt and transcript state;
+/// [isDesktop] mirrors the platform flag the reminders screen reads; [online]
+/// defaults to a reachable daemon.
+Widget appWithFakes({
+  HarnessChatController? chat,
+  bool isDesktop = true,
+  OnlineStatus? online,
+}) {
+  final db = AppDatabase.forTesting(NativeDatabase.memory());
+  final status = online ?? HarnessOnlineStatus();
+  final chatController = chat ?? HarnessChatController();
+
+  return ProviderScope(
+    overrides: [
+      databaseProvider.overrideWith((ref) {
+        ref.onDispose(db.close);
+        return db;
+      }),
+      chatControllerProvider.overrideWithValue(chatController),
+      authControllerProvider.overrideWithValue(_fakeAuth()),
+      notificationServiceProvider.overrideWithValue(
+        NotificationService(
+          backend: _NoopNotificationBackend(),
+          clock: const SystemClock(),
+        ),
+      ),
+      isDesktopProvider.overrideWithValue(isDesktop),
+      remindersRepositoryProvider.overrideWithValue(
+        _FakeRemindersRepository(db),
+      ),
+      driveRepositoryProvider.overrideWithValue(_FakeDriveRepository(db)),
+      driveOnlineProvider.overrideWithValue(status),
+      actionsRepositoryProvider.overrideWithValue(_FakeActionsRepository()),
+      actionsBytesProvider.overrideWithValue((_) async => const <int>[]),
+      historyRepositoryProvider.overrideWithValue(_FakeHistoryRepository(db)),
+      shellOnlineProvider.overrideWithValue(status),
+      voiceRecorderProvider.overrideWithValue(const UnsupportedVoiceRecorder()),
+      ttsPlayerProvider.overrideWithValue(_NoopTtsPlayer()),
+    ],
+    child: MaterialApp(theme: Sao.dark, home: const Shell()),
+  );
+}
+
+/// A [ChatController] stand-in for widget tests: it publishes a hand-built
+/// [ChatState] and swallows every command.
+///
+/// It implements the controller instead of extending it because the real
+/// constructor needs a whole send queue; the queue has its own tests.
+class HarnessChatController extends ChangeNotifier implements ChatController {
+  ChatState _state = const ChatState();
+
+  @override
+  ChatState get state => _state;
+
+  /// Every confirm answer the shell forwarded, in order.
+  final List<bool> confirms = [];
+
+  /// Replaces the state and notifies the shell, like a queue event would.
+  void emit(ChatState next) {
+    _state = next;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> loadToday() async {}
+
+  @override
+  Future<void> sendText(
+    String text, {
+    int tier = 1,
+    List<String> imageDataUrls = const [],
+    List<TextAttachment> textFiles = const [],
+  }) async {}
+
+  @override
+  Future<void> sendVoice(String filePath, {int tier = 1}) async {}
+
+  @override
+  Future<void> interrupt(int tier) async {}
+
+  @override
+  Future<void> answerQuestion(List<List<String>> answers) async {}
+
+  @override
+  Future<void> answerPermission(String reply) async {}
+
+  @override
+  Future<void> confirm(bool yes) async {
+    confirms.add(yes);
+  }
+
+  @override
+  Future<void> retry(String itemId) async {}
+
+  @override
+  Future<void> dismiss(String itemId) async {}
+}
+
+/// The reachability seam with a switchable answer.
+class HarnessOnlineStatus implements OnlineStatus {
+  HarnessOnlineStatus({this.online = true});
+
+  bool online;
+
+  @override
+  bool get isOnline => online;
+}
+
+// --- fakes -----------------------------------------------------------------
+
+ApiClient _api() => ApiClient(dio: Dio(BaseOptions(baseUrl: 'http://x')));
+
+AuthController _fakeAuth() => AuthController(
+  api: _api(),
+  store: InMemoryTokenStore(),
+  localToken: _NoLocalToken(),
+  isOnline: () => true,
+  onChanged: (_) {},
+);
+
+class _NoLocalToken implements LocalTokenSource {
+  @override
+  Future<String?> read() async => null;
+}
+
+class _NoopNotificationBackend implements NotificationBackend {
+  @override
+  bool get supportsScheduling => true;
+
+  @override
+  Future<void> init() async {}
+
+  @override
+  Future<void> zonedSchedule({
+    required int id,
+    required String title,
+    required String body,
+    required String payload,
+    required DateTime when,
+  }) async {}
+
+  @override
+  Future<void> show({
+    required int id,
+    required String title,
+    required String body,
+    String? payload,
+  }) async {}
+
+  @override
+  Future<List<PendingNotification>> pending() async => const [];
+
+  @override
+  Future<void> cancel(int id) async {}
+}
+
+class _NoopTtsPlayer implements TtsPlayer {
+  @override
+  Future<void> speak({required String text, String? audioUrl}) async {}
+
+  @override
+  Future<void> stop() async {}
+}
+
+class _FakeRemindersRepository extends RemindersRepository {
+  _FakeRemindersRepository(AppDatabase db)
+    : super(
+        api: _api(),
+        db: db,
+        online: HarnessOnlineStatus(),
+        clock: const SystemClock(),
+      );
+
+  @override
+  Future<Cached<ReminderBuckets>> load({bool refresh = false}) async =>
+      const Cached(
+        value: ReminderBuckets(pending: [], missed: [], delivered: []),
+      );
+}
+
+class _FakeDriveRepository extends DriveRepository {
+  _FakeDriveRepository(AppDatabase db)
+    : super(
+        api: _api(),
+        db: db,
+        online: HarnessOnlineStatus(),
+        clock: const SystemClock(),
+      );
+
+  @override
+  Future<Cached<DriveListing>> list(
+    String path, {
+    bool hidden = false,
+    bool refresh = false,
+  }) async => Cached(
+    value: DriveListing(path: path, entries: const []),
+  );
+}
+
+class _FakeHistoryRepository extends HistoryRepository {
+  _FakeHistoryRepository(AppDatabase db)
+    : super(
+        api: _api(),
+        db: db,
+        online: HarnessOnlineStatus(),
+        clock: const SystemClock(),
+      );
+
+  @override
+  Future<Cached<List<String>>> days({bool refresh = false}) async =>
+      const Cached(value: []);
+
+  @override
+  Future<Cached<List<HistoryEntry>>> day(
+    String date, {
+    bool refresh = false,
+  }) async => const Cached(value: []);
+}
+
+class _FakeActionsRepository extends ActionsRepository {
+  _FakeActionsRepository() : super(api: _api());
+
+  @override
+  Future<List<ScopedCommand>> scopedCommands() async => const [];
+
+  @override
+  Future<ActionResult> quickAction(String action, {String? target}) async =>
+      const ActionResult(ok: true, output: '');
+
+  @override
+  Future<ActionResult> scopedCommand(String name, {String? target}) async =>
+      const ActionResult(ok: true, output: '');
+
+  @override
+  Future<bool> checkSession() async => true;
+
+  @override
+  Future<void> restartService() async {}
+}

@@ -1,0 +1,206 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+
+import 'package:perla/core/auth/auth_controller.dart';
+import 'package:perla/features/settings/settings_providers.dart';
+import 'package:perla/ui/theme/sao_theme.dart';
+import 'package:perla/ui/widgets/life_gauge.dart';
+import 'package:perla/ui/widgets/ring_icon.dart';
+import 'package:perla/ui/widgets/selection_bar.dart';
+
+import 'destinations.dart';
+import 'shell_controller.dart';
+
+/// The wide (≥ 900 dp) shell: a vertical ring rail on the left, the selected
+/// destination header and panel on the right, and the tier/session footer.
+///
+/// Every panel is a SAO widget; the rail is the same ring column as the mobile
+/// bar, only on the vertical axis.
+class DesktopShell extends ConsumerStatefulWidget {
+  const DesktopShell({super.key});
+
+  @override
+  ConsumerState<DesktopShell> createState() => _DesktopShellState();
+}
+
+class _DesktopShellState extends ConsumerState<DesktopShell> {
+  /// The elevation duration first seen for the current elevation, used as the
+  /// gauge's denominator: [AuthState] reports only what remains.
+  Duration? _elevationTotal;
+
+  @override
+  Widget build(BuildContext context) {
+    final sao = context.sao;
+    final shell = ref.watch(shellControllerProvider);
+    final auth = ref.watch(authControllerProvider).state;
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          width: 72,
+          decoration: BoxDecoration(
+            border: Border(right: BorderSide(color: sao.hairline)),
+          ),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                child: SvgPicture.asset(
+                  'assets/icons/perla_mark.svg',
+                  width: 28,
+                ),
+              ),
+              Expanded(
+                child: Center(
+                  child: RingIconColumn(
+                    key: const ValueKey('ring-rail-vertical'),
+                    assets: [
+                      for (final destination in Destination.values)
+                        destination.icon,
+                    ],
+                    selectedIndex: shell.destination.index,
+                    onSelected: (index) => ref
+                        .read(shellControllerProvider.notifier)
+                        .select(Destination.values[index]),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: RingIconButton(
+                  key: const ValueKey('settings-ring'),
+                  asset: 'assets/icons/settings.svg',
+                  selected: shell.settingsOpen,
+                  onTap: () =>
+                      ref.read(shellControllerProvider.notifier).openSettings(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SaoSelectionRow(
+                key: const ValueKey('destination-header'),
+                label: shell.destination.label,
+                selected: true,
+                showConnector: true,
+              ),
+              const Expanded(child: DestinationHost()),
+              _Footer(
+                tier: shell.tier,
+                elevationFraction: _elevationFraction(auth),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// How much elevation is left, as 0..1 of the duration it started with.
+  double _elevationFraction(AuthState auth) {
+    if (!auth.elevated) {
+      _elevationTotal = null;
+      return 0;
+    }
+    final remaining = auth.elevationRemaining;
+    if (remaining == null) return 1;
+    final total = _elevationTotal;
+    if (total == null || remaining > total) {
+      _elevationTotal = remaining;
+      return 1;
+    }
+    return remaining.inMilliseconds / total.inMilliseconds;
+  }
+}
+
+/// The bottom chrome: the send-tier switcher, the elevation life gauge and the
+/// daemon status strip.
+class _Footer extends ConsumerWidget {
+  const _Footer({required this.tier, required this.elevationFraction});
+
+  final int tier;
+  final double elevationFraction;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final sao = context.sao;
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: sao.hairline)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 4,
+        children: [
+          SaoSelectionRow(
+            key: const ValueKey('tier-row-1'),
+            label: 'TIER 1',
+            selected: tier == 1,
+            onTap: () =>
+                ref.read(shellControllerProvider.notifier).selectTier(1),
+          ),
+          SaoSelectionRow(
+            key: const ValueKey('tier-row-2'),
+            label: 'TIER 2',
+            selected: tier == 2,
+            onTap: () =>
+                ref.read(shellControllerProvider.notifier).selectTier(2),
+          ),
+          const SizedBox(height: 2),
+          Row(
+            children: [
+              LifeGauge(fraction: elevationFraction, width: 120),
+              const SizedBox(width: 10),
+              const Expanded(child: _StatusStrip()),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// `ONLINE` while the daemon answers, else the age of the cached data.
+class _StatusStrip extends ConsumerWidget {
+  const _StatusStrip();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final sao = context.sao;
+    final online = ref.watch(shellOnlineProvider).isOnline;
+    // Only an offline strip needs the cache footprint, so online never
+    // triggers the database read.
+    final cache = online ? null : ref.watch(cacheInfoProvider);
+    final text = online
+        ? 'ONLINE'
+        : 'OFFLINE - cached as of ${_hhmm(cache?.value?.lastSync)}';
+
+    return Text(
+      text,
+      key: const ValueKey('shell-status'),
+      textAlign: TextAlign.right,
+      style: TextStyle(
+        fontFamily: 'SAOUI',
+        fontSize: 9,
+        letterSpacing: 1,
+        color: online ? sao.selection : sao.muted,
+      ),
+    );
+  }
+
+  /// `HH:MM` in local time, or `--:--` when nothing was ever cached.
+  String _hhmm(DateTime? at) {
+    if (at == null) return '--:--';
+    final local = at.toLocal();
+    final h = local.hour.toString().padLeft(2, '0');
+    final m = local.minute.toString().padLeft(2, '0');
+    return '$h:$m';
+  }
+}
