@@ -25,6 +25,25 @@
     whisper_model = "tiny";
     whisper_lang = "en";
 
+    # === RVC voice conversion (piper's WAV -> Asuna's voice) ===
+    #
+    # The daemon speaks to the warm asuna-rvc service over loopback; the RVC
+    # unit itself needs the voice model, its FAISS index and the HuBERT/rmvpe
+    # assets. The .pth and .index are unzipped from YuukiAsuna.zip by the Nix
+    # activation; the assets are downloaded on first start.
+    rvc_enabled = true;
+    rvc_url = "http://127.0.0.1:5067/convert";
+    rvc_timeout_seconds = 120;
+    rvc_model = "${homeDirectory}/.local/share/asuna/rvc/models/YuukiAsuna.pth";
+    rvc_index = "${homeDirectory}/.local/share/asuna/rvc/models/added_IVF281_Flat_nprobe_1_YuukiAsuna_v2.index";
+    rvc_assets = "${homeDirectory}/.local/share/asuna/rvc/assets";
+    # Quality knobs (design defaults): rmvpe pitch tracking, half-strength
+    # index blend, 0.33 protect for consonants, no transposition.
+    rvc_f0_method = "rmvpe";
+    rvc_index_rate = 0.5;
+    rvc_protect = 0.33;
+    rvc_pitch = 0;
+
     opencode_model = "opencode/deepseek-v4.1-flash-free";
     ollama_model = "qwen2.5:3b";
 

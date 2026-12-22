@@ -167,6 +167,37 @@ let
   # Not a NixOS port collision risk — this is a home-manager user unit bound
   # to loopback, and the daemon's own port is 8443.
   asunaTtsPort = 5066;
+
+  # RVC conversion is the second warm stage: piper speaks (5066), this turns
+  # the WAV into Asuna's voice (5067). Loopback only, like the TTS unit.
+  asunaRvcPort = 5067;
+
+  # The Python 3.11 environment for the RVC inference service. Every package
+  # here was checked present in nixpkgs for python311: torch, faiss,
+  # transformers, librosa, soundfile, numpy, pyworld, torchcrepe,
+  # praat-parselmouth, av, ffmpeg-python, scipy. nixpkgs owns the versions.
+  #
+  # python311, not the daemon's python3: torch/faiss wheels here are built
+  # for 3.11, and the service speaks HTTP to the daemon - it never imports
+  # daemon code, so the two interpreters do not have to match.
+  asunaRvcPython = pkgs.python311.withPackages (ps: [
+    ps.torch
+    ps.faiss
+    ps.transformers
+    ps.librosa
+    ps.soundfile
+    ps.numpy
+    ps.pyworld
+    ps.torchcrepe
+    ps.praat-parselmouth
+    ps.av
+    ps.ffmpeg-python
+    ps.scipy
+  ]);
+
+  # Named after the interpreter, like asunaTtsSite above, so a nixpkgs bump
+  # to python 3.12 does not leave a stale "python3.11" in PYTHONPATH.
+  asunaRvcSite = "python${lib.versions.majorMinor pkgs.python311.version}";
 in {
   home.sessionPath = [ "${config.home.homeDirectory}/.local/bin" ];
 
@@ -1019,8 +1050,8 @@ in {
   systemd.user.services.asuna-companion = {
     Unit = {
       Description = "${cfg.assistant_name} companion web API";
-      Wants = [ "asuna-tts.service" ];
-      After = [ "pipewire.service" "asuna-t1.service" "asuna-tts.service" ];
+      Wants = [ "asuna-tts.service" "asuna-rvc.service" ];
+      After = [ "pipewire.service" "asuna-t1.service" "asuna-tts.service" "asuna-rvc.service" ];
     };
     Service = {
       Type = "simple";
@@ -1038,6 +1069,9 @@ in {
         "ASUNA_VOICE_DIR=%h/.local/share/asuna-voice"
         "ASUNA_COMPANION_PORT=8443"
         "ASUNA_TTS_URL=http://127.0.0.1:${toString asunaTtsPort}/synthesize"
+        "ASUNA_RVC_ENABLED=${if cfg.rvc_enabled then "1" else "0"}"
+        "ASUNA_RVC_URL=${cfg.rvc_url}"
+        "ASUNA_RVC_TIMEOUT=${toString cfg.rvc_timeout_seconds}"
         # ASUNA_VOICE was present in asuna.env but NOT here, so the daemon has
         # been silently falling back to its hardcoded default. asuna.env is read
         # only by asuna.sh; the unit's Environment is what the daemon reads.
@@ -1078,6 +1112,71 @@ in {
       Type = "simple";
       Environment = [ "PYTHONPATH=${asunaTtsEnv}/lib/${asunaTtsSite}/site-packages" ];
       ExecStart = "${pkgs.python3}/bin/python3 -m piper.http_server --host 127.0.0.1 --port ${toString asunaTtsPort} -m %h/.local/share/piper-tts/voices/${cfg.voice_model}.onnx --length-scale 1.1";
+      Restart = "on-failure";
+      RestartSec = 5;
+    };
+    Install.WantedBy = [ "default.target" ];
+  };
+
+  # === RVC voice conversion ===
+  #
+  # The warm service that turns piper's WAV into Asuna's voice. The module is
+  # deployed under ~/.local/lib/asuna (the server puts that on PYTHONPATH) and
+  # the entrypoint under ~/.local/bin, like the daemon.
+  home.file.".local/lib/asuna/asuna_rvc" = {
+    force = true;
+    source = ../tools/asuna_rvc;
+    recursive = true;
+  };
+
+  home.file.".local/bin/asuna-rvc-server" = {
+    force = true;
+    source = ../tools/asuna-rvc-server.py;
+    executable = true;
+  };
+
+  # The .pth and the FAISS index are user data shipped inside YuukiAsuna.zip,
+  # not build products. Unzip on activation only when either file is missing
+  # (idempotent), ignoring __MACOSX/ metadata, and never delete the archive.
+  home.activation.asuna-rvc-model = lib.mkAfter ''
+    rvc_models="${dirOf cfg.rvc_model}"
+    if [ ! -f "${cfg.rvc_model}" ] || [ ! -f "${cfg.rvc_index}" ]; then
+      mkdir -p "$rvc_models"
+      ${pkgs.unzip}/bin/unzip -o -q "${../YuukiAsuna.zip}" -x '__MACOSX/*' -d "$rvc_models"
+    fi
+  '';
+
+  # === Warm RVC conversion service ===
+  #
+  # piper (asuna-tts) synthesises the sentence; this second warm stage
+  # converts it to Asuna's voice. Loading HuBERT, net_g, the FAISS index and
+  # rmvpe costs seconds to tens of seconds, so it happens once here, not per
+  # turn. The model itself is user data (see the activation above); the
+  # HuBERT/rmvpe assets are downloaded by the server on first start.
+  #
+  # The companion WANTS this unit (never Requires): a dead RVC service must
+  # degrade to piper audio, not stop the assistant from answering.
+  systemd.user.services.asuna-rvc = {
+    Unit = {
+      Description = "${cfg.assistant_name} RVC voice conversion";
+    };
+    Service = {
+      Type = "simple";
+      Environment = [
+        "PYTHONDONTWRITEBYTECODE=1"
+        "PYTHONPATH=${asunaRvcPython}/lib/${asunaRvcSite}/site-packages:${config.home.homeDirectory}/.local/lib/asuna"
+        "ASUNA_RVC_MODEL=${cfg.rvc_model}"
+        "ASUNA_RVC_INDEX=${cfg.rvc_index}"
+        "ASUNA_RVC_ASSETS=${cfg.rvc_assets}"
+        "ASUNA_RVC_F0_METHOD=${cfg.rvc_f0_method}"
+        "ASUNA_RVC_INDEX_RATE=${toString cfg.rvc_index_rate}"
+        "ASUNA_RVC_PROTECT=${toString cfg.rvc_protect}"
+        "ASUNA_RVC_PITCH=${toString cfg.rvc_pitch}"
+      ];
+      # The interpreter is explicit: the deployed script's shebang is
+      # /usr/bin/env python3, which in a user unit is the system python, not
+      # the 3.11 environment torch/faiss were built against.
+      ExecStart = "${asunaRvcPython}/bin/python3 %h/.local/bin/asuna-rvc-server --host 127.0.0.1 --port ${toString asunaRvcPort}";
       Restart = "on-failure";
       RestartSec = 5;
     };
