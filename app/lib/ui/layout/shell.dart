@@ -4,14 +4,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:perla/data/queue/send_queue.dart';
+import 'package:perla/features/actions/actions_screen.dart';
 import 'package:perla/features/chat/chat_controller.dart';
 import 'package:perla/features/chat/chat_screen.dart';
 import 'package:perla/features/chat/widgets/prompt_window.dart';
+import 'package:perla/features/drive/drive_screen.dart';
+import 'package:perla/features/history/history_screen.dart';
+import 'package:perla/features/reminders/reminders_screen.dart';
 import 'package:perla/features/settings/settings_screen.dart';
 import 'package:perla/ui/theme/sao_theme.dart';
 import 'package:perla/ui/widgets/section_label.dart';
 
 import 'desktop_shell.dart';
+import 'destinations.dart';
 import 'mobile_shell.dart';
 import 'shell_controller.dart';
 
@@ -43,10 +48,13 @@ class Shell extends ConsumerWidget {
           listenable: chat,
           builder: (context, _) {
             final prompt = chat.state.prompt;
+            const body = _DestinationHost();
             return Stack(
               fit: StackFit.expand,
               children: [
-                desktop ? const DesktopShell() : const MobileShell(),
+                desktop
+                    ? const DesktopShell(body: body)
+                    : const MobileShell(body: body),
                 if (settingsOpen) const _SettingsOverlay(),
                 if (prompt != null) _PromptOverlay(prompt: prompt, chat: chat),
               ],
@@ -54,6 +62,51 @@ class Shell extends ConsumerWidget {
           },
         );
       },
+    );
+  }
+}
+
+/// The one visible destination panel, hosted by both shells.
+///
+/// An [IndexedStack] keeps every screen's state alive while only the selected
+/// one is onstage. The two cross-destination effects the actions screen needs
+/// are wired here, where navigation and the chat view live: opening reminders
+/// is a destination switch, and clearing the chat view remounts the chat
+/// screen under a fresh key (the transcript itself belongs to the chat
+/// controller, not to this shell).
+class _DestinationHost extends ConsumerStatefulWidget {
+  const _DestinationHost();
+
+  @override
+  ConsumerState<_DestinationHost> createState() => _DestinationHostState();
+}
+
+class _DestinationHostState extends ConsumerState<_DestinationHost> {
+  /// Bumped to reset the chat screen's local view.
+  int _chatEpoch = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final destination = ref.watch(shellControllerProvider).destination;
+
+    return IndexedStack(
+      index: destination.index,
+      sizing: StackFit.expand,
+      children: [
+        KeyedSubtree(
+          key: ValueKey('chat-view-$_chatEpoch'),
+          child: const ChatScreen(),
+        ),
+        const DriveScreen(),
+        const HistoryScreen(),
+        const RemindersScreen(),
+        ActionsScreen(
+          onOpenReminders: () => ref
+              .read(shellControllerProvider.notifier)
+              .select(Destination.reminders),
+          onClearChat: () => setState(() => _chatEpoch++),
+        ),
+      ],
     );
   }
 }

@@ -87,16 +87,30 @@ void main() {
   });
 
   testWidgets('the footer tier switcher changes the send tier', (tester) async {
-    await pumpShell(tester, size: const Size(1400, 900));
+    final chat = HarnessChatController();
+    await pumpShell(tester, size: const Size(1400, 900), chat: chat);
     final container = ProviderScope.containerOf(
       tester.element(find.byType(Shell)),
     );
-    expect(container.read(shellControllerProvider).tier, 1);
+    expect(container.read(selectedTierProvider), 1);
 
     await tester.tap(find.byKey(const ValueKey('tier-row-2')));
     await tester.pump();
+    expect(container.read(selectedTierProvider), 2);
 
-    expect(container.read(shellControllerProvider).tier, 2);
+    // The chat surface reads the same tier: a send goes out on tier 2.
+    await tester.enterText(
+      find.byKey(const ValueKey('composer-input')),
+      'to tier two',
+    );
+    await tester.tap(find.byKey(const ValueKey('composer-send')));
+    await tester.pump();
+    expect(chat.sent.single.tier, 2);
+
+    // The chat screen's own tabs write that same source of truth.
+    await tester.tap(find.byKey(const ValueKey('tier-tab-1')));
+    await tester.pump();
+    expect(container.read(selectedTierProvider), 1);
   });
 
   testWidgets('the settings ring opens the settings overlay and the close '

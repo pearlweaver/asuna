@@ -18,7 +18,10 @@ import 'shell_controller.dart';
 /// Every panel is a SAO widget; the rail is the same ring column as the mobile
 /// bar, only on the vertical axis.
 class DesktopShell extends ConsumerStatefulWidget {
-  const DesktopShell({super.key});
+  const DesktopShell({super.key, required this.body});
+
+  /// The destination panel stack, built by [Shell].
+  final Widget body;
 
   @override
   ConsumerState<DesktopShell> createState() => _DesktopShellState();
@@ -90,11 +93,8 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
                 selected: true,
                 showConnector: true,
               ),
-              const Expanded(child: DestinationHost()),
-              _Footer(
-                tier: shell.tier,
-                elevationFraction: _elevationFraction(auth),
-              ),
+              Expanded(child: widget.body),
+              _Footer(elevationFraction: _elevationFraction(auth)),
             ],
           ),
         ),
@@ -122,14 +122,14 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
 /// The bottom chrome: the send-tier switcher, the elevation life gauge and the
 /// daemon status strip.
 class _Footer extends ConsumerWidget {
-  const _Footer({required this.tier, required this.elevationFraction});
+  const _Footer({required this.elevationFraction});
 
-  final int tier;
   final double elevationFraction;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sao = context.sao;
+    final tier = ref.watch(selectedTierProvider);
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(

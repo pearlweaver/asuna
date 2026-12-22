@@ -99,6 +99,9 @@ class HarnessChatController extends ChangeNotifier implements ChatController {
   /// Every confirm answer the shell forwarded, in order.
   final List<bool> confirms = [];
 
+  /// Every message the chat surface sent, with the tier it used.
+  final List<({String text, int tier})> sent = [];
+
   /// Replaces the state and notifies the shell, like a queue event would.
   void emit(ChatState next) {
     _state = next;
@@ -114,7 +117,9 @@ class HarnessChatController extends ChangeNotifier implements ChatController {
     int tier = 1,
     List<String> imageDataUrls = const [],
     List<TextAttachment> textFiles = const [],
-  }) async {}
+  }) async {
+    sent.add((text: text, tier: tier));
+  }
 
   @override
   Future<void> sendVoice(String filePath, {int tier = 1}) async {}

@@ -10,6 +10,7 @@ import 'package:perla/core/settings/settings_repository.dart';
 import 'package:perla/core/voice/voice_recorder.dart';
 import 'package:perla/features/chat/chat_controller.dart';
 import 'package:perla/features/chat/chat_message.dart';
+import 'package:perla/ui/layout/shell_controller.dart';
 import 'package:perla/ui/theme/sao_theme.dart';
 import 'package:perla/ui/widgets/section_label.dart';
 
@@ -31,8 +32,6 @@ class ChatScreen extends ConsumerStatefulWidget {
 }
 
 class _ChatScreenState extends ConsumerState<ChatScreen> {
-  int _tier = 1;
-
   /// Ids already handled by the TTS hook, so a rebuilt state never re-speaks.
   final Set<String> _seen = {};
 
@@ -50,7 +49,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     controller.addListener(_onControllerChanged);
     _listening = controller;
     _seen.addAll(
-      controller.state.messagesFor(_tier).map((message) => message.id),
+      controller.state
+          .messagesFor(ref.read(selectedTierProvider))
+          .map((message) => message.id),
     );
   }
 
@@ -68,7 +69,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           .read(chatControllerProvider)
           .sendText(
             payload.text,
-            tier: _tier,
+            tier: ref.read(selectedTierProvider),
             imageDataUrls: payload.imageDataUrls,
             textFiles: payload.textFiles,
           ),
@@ -78,22 +79,29 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   void _stop() {
     unawaited(ref.read(ttsPlayerProvider).stop());
     if (_speaking) setState(() => _speaking = false);
-    unawaited(ref.read(chatControllerProvider).interrupt(_tier));
+    unawaited(
+      ref
+          .read(chatControllerProvider)
+          .interrupt(ref.read(selectedTierProvider)),
+    );
   }
 
+  /// Switches the shared send tier; the shell chrome shows the same value.
   void _selectTier(int tier) {
-    if (tier == _tier) return;
-    setState(() {
-      _tier = tier;
-      // Everything already in the new transcript is old: never speak it.
-      _seen.addAll(
-        ref
-            .read(chatControllerProvider)
-            .state
-            .messagesFor(tier)
-            .map((message) => message.id),
-      );
-    });
+    if (tier == ref.read(selectedTierProvider)) return;
+    ref.read(selectedTierProvider.notifier).select(tier);
+  }
+
+  /// Marks [tier]'s transcript as already handled, so switching to it never
+  /// speaks its old audio replies.
+  void _markSeen(int tier) {
+    _seen.addAll(
+      ref
+          .read(chatControllerProvider)
+          .state
+          .messagesFor(tier)
+          .map((message) => message.id),
+    );
   }
 
   void _dismiss(String id) =>
@@ -110,7 +118,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         setState(() => _recording = false);
         if (path != null) {
           unawaited(
-            ref.read(chatControllerProvider).sendVoice(path, tier: _tier),
+            ref
+                .read(chatControllerProvider)
+                .sendVoice(path, tier: ref.read(selectedTierProvider)),
           );
         }
       } catch (error) {
@@ -143,7 +153,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   // --- text to speech -------------------------------------------------------
 
   void _onControllerChanged() {
-    final messages = ref.read(chatControllerProvider).state.messagesFor(_tier);
+    final messages = ref
+        .read(chatControllerProvider)
+        .state
+        .messagesFor(ref.read(selectedTierProvider));
     for (final message in messages) {
       if (_seen.add(message.id)) _speakIfAudio(message);
     }
@@ -175,6 +188,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Widget build(BuildContext context) {
     final controller = ref.watch(chatControllerProvider);
     final auth = ref.watch(authControllerProvider);
+    final tier = ref.watch(selectedTierProvider);
+    // Any selector (the chat tabs or the shell chrome) can switch the tier;
+    // whatever was already in the new transcript is old and must not speak.
+    ref.listen(selectedTierProvider, (previous, next) {
+      if (previous != next) _markSeen(next);
+    });
 
     return Material(
       type: MaterialType.transparency,
@@ -184,14 +203,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           child: ListenableBuilder(
             listenable: controller,
             builder: (context, _) {
-              final messages = controller.state.messagesFor(_tier);
+              final messages = controller.state.messagesFor(tier);
               final busy = messages.any(
                 (message) => message.status == MessageStatus.pending,
               );
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _header(auth),
+                  _header(auth, tier),
                   Expanded(child: _transcript(messages)),
                   Composer(
                     onSend: _send,
@@ -211,7 +230,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
   }
 
-  Widget _header(AuthController auth) {
+  Widget _header(AuthController auth, int tier) {
     final sao = context.sao;
     final elevated = auth.state.elevated;
     return Container(
@@ -242,7 +261,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 ),
               ),
               const SizedBox(width: 8),
-              TierBadge(key: const ValueKey('tier-badge'), tier: _tier),
+              TierBadge(key: const ValueKey('tier-badge'), tier: tier),
             ],
           ),
           Row(
@@ -251,7 +270,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 child: _TierTab(
                   key: const ValueKey('tier-tab-1'),
                   tier: 1,
-                  selected: _tier == 1,
+                  selected: tier == 1,
                   onTap: () => _selectTier(1),
                 ),
               ),
@@ -260,7 +279,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 child: _TierTab(
                   key: const ValueKey('tier-tab-2'),
                   tier: 2,
-                  selected: _tier == 2,
+                  selected: tier == 2,
                   locked: !elevated,
                   onTap: () => _selectTier(2),
                 ),

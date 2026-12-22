@@ -16,12 +16,16 @@ import 'shell_controller.dart';
 /// The ring bar is the rail's look on the horizontal axis: the same rings, the
 /// same `ring-$index` keys, the same selected fill.
 class MobileShell extends ConsumerWidget {
-  const MobileShell({super.key});
+  const MobileShell({super.key, required this.body});
+
+  /// The destination panel stack, built by [Shell].
+  final Widget body;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sao = context.sao;
     final shell = ref.watch(shellControllerProvider);
+    final tier = ref.watch(selectedTierProvider);
 
     return Column(
       children: [
@@ -40,11 +44,11 @@ class MobileShell extends ConsumerWidget {
                 key: const ValueKey('tier-badge-toggle'),
                 onTap: () => ref
                     .read(shellControllerProvider.notifier)
-                    .selectTier(shell.tier == 1 ? 2 : 1),
+                    .selectTier(tier == 1 ? 2 : 1),
                 behavior: HitTestBehavior.opaque,
                 child: TierBadge(
                   key: const ValueKey('shell-tier-badge'),
-                  tier: shell.tier,
+                  tier: tier,
                 ),
               ),
               const SizedBox(width: 10),
@@ -59,7 +63,7 @@ class MobileShell extends ConsumerWidget {
             ],
           ),
         ),
-        const Expanded(child: DestinationHost()),
+        Expanded(child: body),
         Container(
           height: 64,
           decoration: BoxDecoration(
