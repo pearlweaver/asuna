@@ -25,6 +25,11 @@
     whisper_model = "tiny";
     whisper_lang = "en";
 
+    # === Avatar ===
+    # The VRM model the daemon serves at /api/avatar/vrm (bearer-auth).
+    # Deployed beside the avatar page under ~/.config/asuna/avatar/.
+    vrm_model = "${homeDirectory}/.config/asuna/avatar/asuna.vrm";
+
     # === RVC voice conversion (piper's WAV -> Asuna's voice) ===
     #
     # The daemon speaks to the warm asuna-rvc service over loopback; the RVC

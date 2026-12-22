@@ -915,6 +915,31 @@ in {
     source = ../ui/asuna.jpg;
   };
 
+  # === Avatar page + VRM model ===
+  #
+  # The page (index.html), its bundle and styles are served publicly at
+  # /call, /call/avatar.js and /call/avatar.css - code with no private data.
+  # The VRM is served at /api/avatar/vrm behind the bearer token and is
+  # deployed from the repo file: the flake only sees git-tracked files, so
+  # asuna_yuuki.vrm must be committed (by name) for this to evaluate.
+  # dist/avatar.js is the committed esbuild output (ui/avatar/build.sh).
+  home.file.".config/asuna/avatar/index.html" = {
+    force = true;
+    source = ../ui/avatar/index.html;
+  };
+  home.file.".config/asuna/avatar/avatar.js" = {
+    force = true;
+    source = ../ui/avatar/dist/avatar.js;
+  };
+  home.file.".config/asuna/avatar/avatar.css" = {
+    force = true;
+    source = ../ui/avatar/src/style.css;
+  };
+  home.file.".config/asuna/avatar/asuna.vrm" = {
+    force = true;
+    source = ../asuna_yuuki.vrm;
+  };
+
   # === T1 OpenCode server (restricted — Obsidian MCP only, no shell) ===
   home.file.".local/bin/asuna-t1-server" = {
     force = true;
@@ -1067,6 +1092,7 @@ in {
         "ASUNA_WHISPER_LANG=${cfg.whisper_lang}"
         "ASUNA_AUDIO_DIR=%h/.local/share/asuna-audio"
         "ASUNA_VOICE_DIR=%h/.local/share/asuna-voice"
+        "ASUNA_VRM=${cfg.vrm_model}"
         "ASUNA_COMPANION_PORT=8443"
         "ASUNA_TTS_URL=http://127.0.0.1:${toString asunaTtsPort}/synthesize"
         "ASUNA_RVC_ENABLED=${if cfg.rvc_enabled then "1" else "0"}"

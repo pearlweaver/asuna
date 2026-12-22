@@ -46,6 +46,10 @@ PASTE_PERSONA = os.environ.get("ASUNA_PASTE_PERSONA", "0").strip().lower() in (
     "1", "true", "yes", "on",
 )
 ASUNA_AVATAR = os.environ.get("ASUNA_AVATAR", os.path.expanduser("~/.config/asuna/asuna.jpg"))
+# The VRM model the avatar page renders. Deployed beside the page (see
+# nix/asuna.nix) and served only to authenticated callers (/api/avatar/vrm):
+# unlike the page shell, the model is the user's own file.
+ASUNA_VRM = os.environ.get("ASUNA_VRM", os.path.expanduser("~/.config/asuna/avatar/asuna.vrm"))
 ASUNA_WHISPER_MODEL = os.environ.get("ASUNA_WHISPER_MODEL", "tiny")
 ASUNA_WHISPER_LANG = os.environ.get("ASUNA_WHISPER_LANG", "en")
 ASUNA_AUDIO_DIR = os.environ.get("ASUNA_AUDIO_DIR", os.path.expanduser("~/.local/share/asuna-audio"))

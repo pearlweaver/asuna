@@ -59,6 +59,7 @@ from .config import (
     ASUNA_SCREENSHOT_DIR,
     ASUNA_SENT_FILES_DIR,
     ASUNA_VOICE_DIR,
+    ASUNA_VRM,
     VOICE_FILE_RE,
 )
 from .conversation import is_memory_worthy, process_message
@@ -117,6 +118,11 @@ from .uploads import (
 
 # The one process-wide store instance shared by the HTTP handler.
 session_tokens = SessionTokenStore()
+
+# Where nix/asuna.nix deploys the avatar page (index.html, avatar.js,
+# avatar.css) and, by default, the VRM. Only the fixed basenames below are
+# ever joined to it - nothing from the request path reaches the filesystem.
+AVATAR_PAGE_DIR = os.path.expanduser("~/.config/asuna/avatar")
 
 
 class CompanionHandler(BaseHTTPRequestHandler):
@@ -230,6 +236,31 @@ class CompanionHandler(BaseHTTPRequestHandler):
                 self.send_file(ASUNA_AVATAR, content_type)
             else:
                 self.send_error(404)
+            return
+
+        # --- the avatar page (public shell) and its VRM (private) ----------
+        # The page, bundle and styles are public: they are code with no
+        # private data, and the page fetches the model and audio with the
+        # bearer token its host injects. The VRM itself is the user's model
+        # and needs a token, like every other private route.
+        if path == "/call":
+            self.send_file(os.path.join(AVATAR_PAGE_DIR, "index.html"), "text/html")
+            return
+
+        if path == "/call/avatar.js":
+            self.send_file(os.path.join(AVATAR_PAGE_DIR, "avatar.js"), "application/javascript")
+            return
+
+        if path == "/call/avatar.css":
+            # text/css, not application/css: browsers refuse a stylesheet in
+            # standards mode unless the MIME type is text/css.
+            self.send_file(os.path.join(AVATAR_PAGE_DIR, "avatar.css"), "text/css")
+            return
+
+        if path == "/api/avatar/vrm":
+            if not self.check_auth():
+                return
+            self.send_file(ASUNA_VRM, "model/gltf-binary")
             return
 
         if path.startswith("/api/voice/"):
