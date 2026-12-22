@@ -187,7 +187,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   @override
   Widget build(BuildContext context) {
     final controller = ref.watch(chatControllerProvider);
-    final auth = ref.watch(authControllerProvider);
+    final auth = ref.watch(authStateProvider);
     final tier = ref.watch(selectedTierProvider);
     // Any selector (the chat tabs or the shell chrome) can switch the tier;
     // whatever was already in the new transcript is old and must not speak.
@@ -204,8 +204,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             listenable: controller,
             builder: (context, _) {
               final messages = controller.state.messagesFor(tier);
+              // Only a turn that is actually running (or parked on a prompt)
+              // swaps send for stop: a merely queued message must not block
+              // the composer or turn STOP into a lie.
               final busy = messages.any(
-                (message) => message.status == MessageStatus.pending,
+                (message) =>
+                    message.status == MessageStatus.sending ||
+                    message.status == MessageStatus.awaitingPrompt,
               );
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -230,9 +235,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
   }
 
-  Widget _header(AuthController auth, int tier) {
+  Widget _header(AuthState auth, int tier) {
     final sao = context.sao;
-    final elevated = auth.state.elevated;
+    final elevated = auth.elevated;
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       decoration: BoxDecoration(

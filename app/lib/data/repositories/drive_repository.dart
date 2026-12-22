@@ -22,12 +22,16 @@ class DriveRepository {
     required this._db,
     required this._online,
     required this._clock,
+    this._onUnauthorized,
   });
 
   final ApiClient _api;
   final AppDatabase _db;
   final OnlineStatus _online;
   final Clock _clock;
+
+  /// Called when the daemon answers a read with a 401.
+  final void Function()? _onUnauthorized;
 
   /// The entries directly under [path].
   Future<Cached<DriveListing>> list(
@@ -40,6 +44,7 @@ class DriveRepository {
       online: _online,
       readCache: () => _readListing(path),
       fetch: () => _fetchListing(path, hidden: hidden),
+      onUnauthorized: _onUnauthorized,
     );
   }
 

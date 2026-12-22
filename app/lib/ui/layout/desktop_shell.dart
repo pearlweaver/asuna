@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import 'package:perla/core/auth/auth_controller.dart';
+import 'package:perla/core/connectivity/connectivity_controller.dart';
 import 'package:perla/features/settings/settings_providers.dart';
 import 'package:perla/ui/theme/sao_theme.dart';
 import 'package:perla/ui/widgets/life_gauge.dart';
@@ -36,7 +37,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
   Widget build(BuildContext context) {
     final sao = context.sao;
     final shell = ref.watch(shellControllerProvider);
-    final auth = ref.watch(authControllerProvider).state;
+    final auth = ref.watch(authStateProvider);
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -110,12 +111,15 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     }
     final remaining = auth.elevationRemaining;
     if (remaining == null) return 1;
+    if (remaining <= Duration.zero) return 0;
     final total = _elevationTotal;
     if (total == null || remaining > total) {
       _elevationTotal = remaining;
       return 1;
     }
-    return remaining.inMilliseconds / total.inMilliseconds;
+    final totalMs = total.inMilliseconds;
+    if (totalMs <= 0) return 0;
+    return remaining.inMilliseconds / totalMs;
   }
 }
 
@@ -174,7 +178,7 @@ class _StatusStrip extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sao = context.sao;
-    final online = ref.watch(shellOnlineProvider).isOnline;
+    final online = ref.watch(daemonStatusProvider) == DaemonStatus.online;
     // Only an offline strip needs the cache footprint, so online never
     // triggers the database read.
     final cache = online ? null : ref.watch(cacheInfoProvider);

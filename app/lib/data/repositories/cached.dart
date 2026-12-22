@@ -21,7 +21,10 @@ class Cached<T> {
 /// - Offline and not [refresh]: return the cache when there is one.
 /// - Otherwise call [fetch] (which upserts the cache on success).
 /// - On a network [ApiException] fall back to the cache when present.
-/// - On any other [ApiException] (401, 4xx, 5xx) rethrow, leaving the cache
+/// - On a 401 report it through [onUnauthorized] (the app returns to the gate
+///   while online) and still serve the cache when present, so the cached view
+///   never disappears; with nothing cached the error is rethrown.
+/// - On any other [ApiException] (4xx, 5xx) rethrow, leaving the cache
 ///   untouched.
 ///
 /// With nothing cached and no connection there is no cache to return, so the
@@ -31,13 +34,19 @@ Future<Cached<T>> readThrough<T>({
   required OnlineStatus online,
   required Future<Cached<T>?> Function() readCache,
   required Future<Cached<T>> Function() fetch,
+  void Function()? onUnauthorized,
 }) async {
   final cached = await readCache();
   if (!online.isOnline && !refresh && cached != null) return cached;
   try {
     return await fetch();
   } on ApiException catch (e) {
-    if (e.isNetwork && cached != null) return cached;
+    if (e.isUnauthorized) {
+      onUnauthorized?.call();
+      if (cached != null) return cached;
+    } else if (e.isNetwork && cached != null) {
+      return cached;
+    }
     rethrow;
   }
 }

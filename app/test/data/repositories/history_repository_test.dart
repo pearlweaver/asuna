@@ -38,12 +38,14 @@ void main() {
   });
   tearDown(() => db.close());
 
-  HistoryRepository repo() => HistoryRepository(
-    api: ApiClient(dio: dio),
-    db: db,
-    online: online,
-    clock: _Clock(),
-  );
+  HistoryRepository repo({void Function()? onUnauthorized}) =>
+      HistoryRepository(
+        api: ApiClient(dio: dio),
+        db: db,
+        online: online,
+        clock: _Clock(),
+        onUnauthorized: onUnauthorized,
+      );
 
   Map<String, dynamic> entry({
     String input = 'hi',
@@ -93,16 +95,32 @@ void main() {
     expect(cached.value.single.input, 'hi');
   });
 
-  test('a 401 rethrows and leaves the cache untouched', () async {
+  test('a 401 serves the cache and reports the session as unauthorized', () async {
+    var unauthorized = 0;
+    final hooked = repo(onUnauthorized: () => unauthorized++);
     stubDay([entry(input: 'first', response: 'cached')]);
-    await repo().day(date, refresh: true);
+    await hooked.day(date, refresh: true);
+    adapter.onGet(
+      '/api/history/day',
+      queryParameters: {'date': date},
+      (s) => s.reply(401, {'error': 'unauthorized'}),
+    );
+    final cached = await hooked.day(date, refresh: true);
+    expect(cached.value.single.input, 'first');
+    expect(cached.hasLiveConnection, isFalse);
+    expect(unauthorized, 1);
+  });
+
+  test('a 401 without a cache rethrows and reports unauthorized', () async {
+    var unauthorized = 0;
+    final hooked = repo(onUnauthorized: () => unauthorized++);
     adapter.onGet(
       '/api/history/day',
       queryParameters: {'date': date},
       (s) => s.reply(401, {'error': 'unauthorized'}),
     );
     await expectLater(
-      repo().day(date, refresh: true),
+      hooked.day(date, refresh: true),
       throwsA(
         isA<ApiException>().having(
           (e) => e.isUnauthorized,
@@ -111,9 +129,7 @@ void main() {
         ),
       ),
     );
-    online.online = false;
-    final cached = await repo().day(date);
-    expect(cached.value.single.input, 'first');
+    expect(unauthorized, 1);
   });
 
   test('offline reads the cache without calling the API', () async {

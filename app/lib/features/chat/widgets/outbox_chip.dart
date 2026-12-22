@@ -27,6 +27,8 @@ class OutboxChip extends StatelessWidget {
     final (label, color) = switch (status) {
       MessageStatus.sent => ('', sao.muted),
       MessageStatus.pending => ('QUEUED', sao.muted),
+      MessageStatus.sending => ('SENDING', sao.muted),
+      MessageStatus.awaitingPrompt => ('WAITING', sao.muted),
       MessageStatus.interrupted => ('STOPPED', sao.muted),
       MessageStatus.failed => ('FAILED', sao.danger),
     };

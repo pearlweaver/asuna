@@ -13,6 +13,7 @@ import 'package:perla/features/drive/drive_providers.dart';
 import 'package:perla/features/gate/gate_screen.dart';
 import 'package:perla/features/history/history_providers.dart';
 import 'package:perla/features/reminders/reminders_providers.dart';
+import 'package:perla/features/settings/settings_providers.dart';
 import 'package:perla/features/settings/settings_screen.dart';
 import 'package:perla/ui/layout/destinations.dart';
 import 'package:perla/ui/layout/shell.dart';
@@ -35,7 +36,8 @@ class RootScreen extends ConsumerStatefulWidget {
   ConsumerState<RootScreen> createState() => _RootScreenState();
 }
 
-class _RootScreenState extends ConsumerState<RootScreen> {
+class _RootScreenState extends ConsumerState<RootScreen>
+    with WidgetsBindingObserver {
   late ConnectivityController _connectivity;
   StreamSubscription<DaemonStatus>? _statusSubscription;
   Timer? _refresh;
@@ -43,8 +45,26 @@ class _RootScreenState extends ConsumerState<RootScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // The provider write is not allowed during mount, so the first sync runs
+    // after the tree is built.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _syncForeground(WidgetsBinding.instance.lifecycleState);
+    });
     _listenToConnectivity();
     unawaited(_start());
+  }
+
+  /// Drives the queue's foreground gate and the chat visibility predicate.
+  void _syncForeground(AppLifecycleState? state) {
+    final resumed = state == null || state == AppLifecycleState.resumed;
+    ref.read(sendQueueProvider).setForeground(resumed);
+    ref.read(appResumedProvider.notifier).set(resumed);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _syncForeground(state);
   }
 
   /// (Re)binds the status listener to the current connectivity controller.
@@ -111,19 +131,19 @@ class _RootScreenState extends ConsumerState<RootScreen> {
   }
 
   Future<void> _openSettings() async {
-    final before = ref.read(settingsRepositoryProvider).current.serverUrl;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (context) => const Scaffold(body: SettingsScreen()),
       ),
     );
-    if (!mounted) return;
-    if (ref.read(settingsRepositoryProvider).current.serverUrl == before) {
-      return;
-    }
-    // The API client (and everything built on it) still points at the old
-    // server: rebuild the graph and run the startup sequence against the new
-    // one, so the URL takes effect without a restart.
+  }
+
+  /// Rebuilds the API graph and restarts the app against a new daemon URL.
+  ///
+  /// The API client captured the URL when it was built, so everything derived
+  /// from it (connectivity, repositories, the send queue, auth) must be
+  /// rebuilt; then the startup sequence runs again against the new server.
+  Future<void> _restartForServerUrl() async {
     ref.invalidate(apiClientProvider);
     _listenToConnectivity();
     await _start();
@@ -131,6 +151,7 @@ class _RootScreenState extends ConsumerState<RootScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _refresh?.cancel();
     _statusSubscription?.cancel();
     _connectivity.stop();
@@ -139,6 +160,12 @@ class _RootScreenState extends ConsumerState<RootScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // A server URL can change from any settings surface (the gate's route or
+    // the shell's overlay); one listener here catches them all.
+    ref.listen(settingsNotifierProvider, (previous, next) {
+      if (previous?.serverUrl == next.serverUrl) return;
+      unawaited(_restartForServerUrl());
+    });
     final auth = ref.watch(authStateProvider);
     if (auth.gateVisible) {
       return GateScreen(

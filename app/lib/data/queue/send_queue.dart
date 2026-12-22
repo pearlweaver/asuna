@@ -330,6 +330,20 @@ class SendQueue {
     await _outbox.remove(itemId);
   }
 
+  /// Drops a not-yet-started item from the outbox.
+  ///
+  /// Returns false when the item is gone or a worker already claimed it (its
+  /// turn may be running): only [interrupt] can stop that one. A cancelled
+  /// item is never sent.
+  Future<bool> cancelQueued(String itemId) async {
+    final item = _items[itemId];
+    if (item == null || item.status != SendStatus.queued) return false;
+    _items.remove(itemId);
+    _transcripts.remove(itemId);
+    await _outbox.remove(itemId);
+    return true;
+  }
+
   /// Stops all work and closes [events].
   ///
   /// An active prompt is cancelled so its worker can unwind; pending turns are

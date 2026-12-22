@@ -33,9 +33,10 @@ class ChatState {
 ///
 /// The transcript is per tier: every message carries its tier and only that
 /// tier's list is ever touched, so a parked or failed turn on one tier never
-/// mixes into another. A sent message stays in the transcript and settles from
-/// [MessageStatus.pending] to [MessageStatus.sent]; the reply is appended
-/// after it, so a live turn reads exactly like a history-seeded one.
+/// mixes into another. A sent message stays in the transcript while its queue
+/// status moves from queued to running and finally settles as
+/// [MessageStatus.sent]; the reply is appended after it, so a live turn reads
+/// exactly like a history-seeded one.
 class ChatController extends ChangeNotifier {
   ChatController({
     required this._queue,
@@ -170,25 +171,43 @@ class ChatController extends ChangeNotifier {
     await _queue.enqueue(item);
   }
 
-  /// Stops [tier] and marks its in-flight messages interrupted.
+  /// Stops [tier]'s running turn and drops its not-yet-sent items.
   ///
   /// The queue owns the `/api/interrupt` POST (and clears a parked prompt);
-  /// the controller only settles the transcript.
+  /// queued items were never sent, so they are cancelled through the queue
+  /// instead of being marked while the outbox still sends them. The
+  /// controller settles the transcript to match.
   Future<void> interrupt(int tier) async {
-    final inFlight = [
-      for (final message in _byTier[tier] ?? const <ChatMessage>[])
-        if (message.role == MessageRole.user &&
-            message.status == MessageStatus.pending)
-          message.id,
-    ];
-    for (final id in inFlight) {
-      _update(
-        id,
-        (message) => message.copyWith(status: MessageStatus.interrupted),
-      );
+    final queued = <String>[];
+    final inFlight = <String>[];
+    for (final message in _byTier[tier] ?? const <ChatMessage>[]) {
+      if (message.role != MessageRole.user) continue;
+      switch (message.status) {
+        case MessageStatus.pending:
+          queued.add(message.id);
+        case MessageStatus.sending:
+        case MessageStatus.awaitingPrompt:
+          inFlight.add(message.id);
+        case MessageStatus.sent:
+        case MessageStatus.failed:
+        case MessageStatus.interrupted:
+          break;
+      }
     }
-    if (inFlight.isNotEmpty) _publish();
-    await _queue.interrupt(tier);
+
+    var changed = false;
+    for (final id in queued) {
+      if (await _queue.cancelQueued(id)) {
+        _update(id, (m) => m.copyWith(status: MessageStatus.interrupted));
+        changed = true;
+      }
+    }
+    for (final id in inFlight) {
+      _update(id, (m) => m.copyWith(status: MessageStatus.interrupted));
+      changed = true;
+    }
+    if (changed) _publish();
+    if (inFlight.isNotEmpty) await _queue.interrupt(tier);
   }
 
   /// Answers the active question prompt; the queue builds the request body.
@@ -276,16 +295,44 @@ class ChatController extends ChangeNotifier {
           _lastError = item.lastError;
           _publish();
         }
-      case ItemUpdated():
-      // The transcript already reflects enqueue, prompts and replies; item
-      // status changes alone (queued, sending, done) add nothing to it.
+      case ItemUpdated(:final item):
+        _applyItemStatus(item);
     }
+  }
+
+  /// Mirrors the queue's status onto the transcript bubble.
+  ///
+  /// The composer tells a merely queued item ([MessageStatus.pending]) from a
+  /// turn that is actually running, so the send ring only becomes STOP for the
+  /// latter.
+  void _applyItemStatus(SendItem item) {
+    final message = _find(item.id);
+    if (message == null) return;
+    final next = switch (item.status) {
+      SendStatus.queued => MessageStatus.pending,
+      SendStatus.sending => MessageStatus.sending,
+      SendStatus.awaitingPrompt => MessageStatus.awaitingPrompt,
+      // A finished item settles a running bubble, but never overwrites a
+      // stop or failure the user already sees.
+      SendStatus.done => switch (message.status) {
+        MessageStatus.pending ||
+        MessageStatus.sending ||
+        MessageStatus.awaitingPrompt => MessageStatus.sent,
+        _ => message.status,
+      },
+      SendStatus.failed => MessageStatus.failed,
+    };
+    if (next == message.status) return;
+    _update(item.id, (message) => message.copyWith(status: next));
+    _publish();
   }
 
   void _onReply(String itemId, TurnReply reply) {
     final pending = _find(itemId);
     if (pending != null) {
-      if (pending.status == MessageStatus.pending) {
+      if (pending.status == MessageStatus.pending ||
+          pending.status == MessageStatus.sending ||
+          pending.status == MessageStatus.awaitingPrompt) {
         _update(
           itemId,
           (message) => message.copyWith(status: MessageStatus.sent),

@@ -79,3 +79,27 @@ final selectedTierProvider = NotifierProvider<SelectedTier, int>(
 final shellOnlineProvider = Provider<OnlineStatus>(
   (ref) => throw UnimplementedError('shellOnlineProvider must be overridden'),
 );
+
+/// Daemon reachability as reactive state for chrome that must repaint on a
+/// transition.
+///
+/// [shellOnlineProvider] is a plain getter, so watching it never rebuilds.
+/// This notifier mirrors the connectivity controller's status stream (or the
+/// one-shot answer of a non-streaming fake), and the status strip watches it.
+class DaemonStatusNotifier extends Notifier<DaemonStatus> {
+  @override
+  DaemonStatus build() {
+    final online = ref.watch(shellOnlineProvider);
+    if (online is ConnectivityController) {
+      final subscription = online.changes.listen((status) => state = status);
+      ref.onDispose(subscription.cancel);
+      return online.status;
+    }
+    return online.isOnline ? DaemonStatus.online : DaemonStatus.offline;
+  }
+}
+
+/// The daemon's current reachability, kept live from the connectivity poller.
+final daemonStatusProvider = NotifierProvider<DaemonStatusNotifier, DaemonStatus>(
+  DaemonStatusNotifier.new,
+);

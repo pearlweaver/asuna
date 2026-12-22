@@ -21,4 +21,27 @@ void main() {
     expect(await recorder.stop(), isNull);
     await recorder.cancel();
   });
+
+  test('a denied microphone never starts the recorder', () async {
+    var created = 0;
+    final recorder = RecordVoiceRecorder(
+      createRecorder: () {
+        created++;
+        throw StateError('the recorder must not exist without permission');
+      },
+      requestPermission: () async => false,
+    );
+
+    await expectLater(
+      recorder.start(),
+      throwsA(
+        isA<MicrophonePermissionDenied>().having(
+          (e) => e.toString(),
+          'message',
+          'Microphone permission denied',
+        ),
+      ),
+    );
+    expect(created, 0);
+  });
 }

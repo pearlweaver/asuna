@@ -11,8 +11,14 @@ enum MessageRole {
 
 /// Where a chat message is in its journey through the send queue.
 enum MessageStatus {
-  /// Waiting for its turn to finish (queued, sending or parked on a prompt).
+  /// Waiting in the outbox: not sent yet.
   pending,
+
+  /// A turn for this message is running on the daemon.
+  sending,
+
+  /// The turn is parked on a question, permission or confirm prompt.
+  awaitingPrompt,
 
   /// The turn finished; the message is part of the settled transcript.
   sent,

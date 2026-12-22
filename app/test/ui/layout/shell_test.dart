@@ -1,6 +1,16 @@
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:perla/core/api/api_client.dart';
+import 'package:perla/core/audio/tts_player.dart';
+import 'package:perla/core/auth/auth_controller.dart';
+import 'package:perla/core/connectivity/connectivity_controller.dart';
+import 'package:perla/core/providers.dart';
+import 'package:perla/data/models/history.dart';
 import 'package:perla/data/queue/send_queue.dart';
 import 'package:perla/features/chat/chat_controller.dart';
 import 'package:perla/features/chat/chat_screen.dart';
@@ -13,6 +23,54 @@ import 'package:perla/ui/layout/shell_controller.dart';
 
 import '../../helpers/app_harness.dart';
 
+/// Records the daemon paths the shell asks for as bytes.
+class _RecordingApi extends ApiClient {
+  _RecordingApi() : super(dio: Dio());
+
+  final List<String> paths = [];
+
+  @override
+  Future<List<int>> getBytes(String path) async {
+    paths.add(path);
+    return utf8.encode('hello file');
+  }
+}
+
+/// Records what the shell asks the speech seam to play.
+class _RecordingTts implements TtsPlayer {
+  final List<({String text, String? audioUrl})> spoken = [];
+
+  @override
+  Future<void> speak({required String text, String? audioUrl}) async {
+    spoken.add((text: text, audioUrl: audioUrl));
+  }
+
+  @override
+  Future<void> stop() async {}
+}
+
+/// Auth state a test can republish, standing in for the controller's pushes.
+class _MutableAuthState extends AuthStateNotifier {
+  _MutableAuthState(this.initial);
+
+  final AuthState initial;
+
+  @override
+  AuthState build() => initial;
+}
+
+/// Daemon status a test can flip, standing in for the connectivity stream.
+class _MutableDaemonStatus extends DaemonStatusNotifier {
+  _MutableDaemonStatus(this.initial);
+
+  final DaemonStatus initial;
+
+  @override
+  DaemonStatus build() => initial;
+
+  void set(DaemonStatus status) => state = status;
+}
+
 void main() {
   /// Pumps the shell at [size]; the view size is restored after the test.
   Future<void> pumpShell(
@@ -20,12 +78,27 @@ void main() {
     required Size size,
     HarnessChatController? chat,
     bool isDesktop = true,
+    List<String> historyDays = const [],
+    List<HistoryEntry> historyEntries = const [],
+    ApiClient? api,
+    TtsPlayer? tts,
+    List<Override> overrides = const [],
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(appWithFakes(chat: chat, isDesktop: isDesktop));
+    await tester.pumpWidget(
+      appWithFakes(
+        chat: chat,
+        isDesktop: isDesktop,
+        historyDays: historyDays,
+        historyEntries: historyEntries,
+        api: api,
+        tts: tts,
+        overrides: overrides,
+      ),
+    );
     await tester.pump();
   }
 
@@ -125,6 +198,131 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('settings-close')));
     await tester.pumpAndSettle();
     expect(find.byType(SettingsScreen), findsNothing);
+  });
+
+  testWidgets('history file and voice rows reach the shell actions', (
+    tester,
+  ) async {
+    final api = _RecordingApi();
+    final tts = _RecordingTts();
+    await pumpShell(
+      tester,
+      size: const Size(1400, 900),
+      historyDays: const ['2026-12-21'],
+      historyEntries: [
+        HistoryEntry(
+          time: '09:00',
+          tier: 1,
+          source: 'remote',
+          input: 'hi',
+          response: 'yo',
+          file: const FileRef(filename: 'note.txt', id: 'abc'),
+          voice: 'turn.wav',
+        ),
+      ],
+      api: api,
+      tts: tts,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('ring-2')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('history-day-2026-12-21')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('history-voice-turn.wav')));
+    await tester.pump();
+    expect(tts.spoken.single.audioUrl, '/api/voice/turn.wav');
+
+    await tester.tap(find.byKey(const ValueKey('history-file-abc')));
+    await tester.pumpAndSettle();
+    expect(api.paths.single, '/api/files/abc/note.txt');
+    expect(find.text('NOTE.TXT'), findsOneWidget);
+  });
+
+  testWidgets('the status strip follows daemon reachability changes', (
+    tester,
+  ) async {
+    await pumpShell(
+      tester,
+      size: const Size(1400, 900),
+      overrides: [
+        daemonStatusProvider.overrideWith(
+          () => _MutableDaemonStatus(DaemonStatus.online),
+        ),
+      ],
+    );
+    expect(find.text('ONLINE'), findsOneWidget);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(Shell)),
+    );
+    (container.read(daemonStatusProvider.notifier) as _MutableDaemonStatus)
+        .set(DaemonStatus.offline);
+    await tester.pumpAndSettle();
+
+    expect(find.text('ONLINE'), findsNothing);
+    expect(find.textContaining('OFFLINE'), findsOneWidget);
+  });
+
+  testWidgets('the elevation gauge survives a zero remaining duration', (
+    tester,
+  ) async {
+    await pumpShell(
+      tester,
+      size: const Size(1400, 900),
+      overrides: [
+        authStateProvider.overrideWith(
+          () => _MutableAuthState(
+            const AuthState(
+              elevated: true,
+              elevationRemaining: Duration.zero,
+            ),
+          ),
+        ),
+      ],
+    );
+    expect(find.byKey(const ValueKey('life-gauge')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // A second build with a zero total used to divide 0 by 0 (NaN).
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(Shell)),
+    );
+    container.read(authStateProvider.notifier).publish(
+      AuthState(
+        token: 'next',
+        elevated: true,
+        elevationRemaining: Duration.zero,
+      ),
+    );
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('life-gauge')), findsOneWidget);
+  });
+
+  test('chat visibility requires focus and the chat destination', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    expect(container.read(chatVisibleProvider), isTrue);
+
+    container.read(appResumedProvider.notifier).set(false);
+    expect(container.read(chatVisibleProvider), isFalse);
+
+    container.read(appResumedProvider.notifier).set(true);
+    container
+        .read(shellControllerProvider.notifier)
+        .select(Destination.drive);
+    expect(container.read(chatVisibleProvider), isFalse);
+
+    container
+        .read(shellControllerProvider.notifier)
+        .select(Destination.chat);
+    container
+        .read(authStateProvider.notifier)
+        .publish(const AuthState(gateVisible: true));
+    expect(container.read(chatVisibleProvider), isFalse);
   });
 
   test('destinations expose uppercase labels and ring assets', () {

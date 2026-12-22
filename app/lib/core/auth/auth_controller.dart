@@ -181,6 +181,23 @@ class AuthController {
   }
 }
 
+/// The latest [AuthState] published by the app's auth controller.
+///
+/// [AuthController] is a plain object with a change callback, not a
+/// [Listenable], so the callback publishes here and widgets watch this.
+class AuthStateNotifier extends Notifier<AuthState> {
+  @override
+  AuthState build() => const AuthState();
+
+  /// Publishes [next], emitted by the auth controller on every change.
+  void publish(AuthState next) => state = next;
+}
+
+/// The app-wide auth state, for the root and any auth-aware chrome.
+final authStateProvider = NotifierProvider<AuthStateNotifier, AuthState>(
+  AuthStateNotifier.new,
+);
+
 /// The app-wide auth controller.
 ///
 /// Startup builds it from the API client, the token store and connectivity

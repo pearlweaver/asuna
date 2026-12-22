@@ -28,6 +28,7 @@ class HistoryRepository implements HistoryReader {
     required this._db,
     required this._online,
     required this._clock,
+    this._onUnauthorized,
   });
 
   static const String _daysKey = 'history.days';
@@ -38,6 +39,9 @@ class HistoryRepository implements HistoryReader {
   final OnlineStatus _online;
   final Clock _clock;
 
+  /// Called when the daemon answers a read with a 401.
+  final void Function()? _onUnauthorized;
+
   /// The dates that have a log file, newest first.
   Future<Cached<List<String>>> days({bool refresh = false}) {
     return readThrough<List<String>>(
@@ -45,6 +49,7 @@ class HistoryRepository implements HistoryReader {
       online: _online,
       readCache: _readDays,
       fetch: _fetchDays,
+      onUnauthorized: _onUnauthorized,
     );
   }
 
@@ -56,6 +61,7 @@ class HistoryRepository implements HistoryReader {
       online: _online,
       readCache: () => _readDay(date),
       fetch: () => _fetchDay(date),
+      onUnauthorized: _onUnauthorized,
     );
   }
 

@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:perla/core/api/api_client.dart';
@@ -13,6 +14,7 @@ import 'package:perla/core/clock.dart';
 import 'package:perla/core/connectivity/connectivity_controller.dart';
 import 'package:perla/core/notifications/notification_backend.dart';
 import 'package:perla/core/notifications/notification_service.dart';
+import 'package:perla/core/providers.dart';
 import 'package:perla/core/voice/voice_recorder.dart';
 import 'package:perla/data/db/app_database.dart';
 import 'package:perla/data/models/actions.dart';
@@ -49,6 +51,11 @@ Widget appWithFakes({
   HarnessChatController? chat,
   bool isDesktop = true,
   OnlineStatus? online,
+  List<String> historyDays = const [],
+  List<HistoryEntry> historyEntries = const [],
+  ApiClient? api,
+  TtsPlayer? tts,
+  List<Override> overrides = const [],
 }) {
   final db = AppDatabase.forTesting(NativeDatabase.memory());
   final status = online ?? HarnessOnlineStatus();
@@ -60,6 +67,7 @@ Widget appWithFakes({
         ref.onDispose(db.close);
         return db;
       }),
+      apiClientProvider.overrideWithValue(api ?? _api()),
       chatControllerProvider.overrideWithValue(chatController),
       authControllerProvider.overrideWithValue(_fakeAuth()),
       notificationServiceProvider.overrideWithValue(
@@ -76,10 +84,17 @@ Widget appWithFakes({
       driveOnlineProvider.overrideWithValue(status),
       actionsRepositoryProvider.overrideWithValue(_FakeActionsRepository()),
       actionsBytesProvider.overrideWithValue((_) async => const <int>[]),
-      historyRepositoryProvider.overrideWithValue(_FakeHistoryRepository(db)),
+      historyRepositoryProvider.overrideWithValue(
+        _FakeHistoryRepository(
+          db,
+          daysResult: Cached(value: historyDays),
+          dayResult: Cached(value: historyEntries),
+        ),
+      ),
       shellOnlineProvider.overrideWithValue(status),
       voiceRecorderProvider.overrideWithValue(const UnsupportedVoiceRecorder()),
-      ttsPlayerProvider.overrideWithValue(_NoopTtsPlayer()),
+      ttsPlayerProvider.overrideWithValue(tts ?? _NoopTtsPlayer()),
+      ...overrides,
     ],
     child: MaterialApp(theme: Sao.dark, home: const Shell()),
   );
@@ -247,23 +262,29 @@ class _FakeDriveRepository extends DriveRepository {
 }
 
 class _FakeHistoryRepository extends HistoryRepository {
-  _FakeHistoryRepository(AppDatabase db)
-    : super(
-        api: _api(),
-        db: db,
-        online: HarnessOnlineStatus(),
-        clock: const SystemClock(),
-      );
+  _FakeHistoryRepository(
+    AppDatabase db, {
+    this.daysResult = const Cached(value: []),
+    this.dayResult = const Cached(value: []),
+  }) : super(
+         api: _api(),
+         db: db,
+         online: HarnessOnlineStatus(),
+         clock: const SystemClock(),
+       );
+
+  final Cached<List<String>> daysResult;
+  final Cached<List<HistoryEntry>> dayResult;
 
   @override
   Future<Cached<List<String>>> days({bool refresh = false}) async =>
-      const Cached(value: []);
+      daysResult;
 
   @override
   Future<Cached<List<HistoryEntry>>> day(
     String date, {
     bool refresh = false,
-  }) async => const Cached(value: []);
+  }) async => dayResult;
 }
 
 class _FakeActionsRepository extends ActionsRepository {

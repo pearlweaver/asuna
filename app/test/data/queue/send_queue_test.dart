@@ -582,4 +582,45 @@ void main() {
     await waitIdle();
     expect(await db.outboxDao.all(), isEmpty);
   });
+
+  test('a cancelled queued item is never sent', () async {
+    queue.setOnline(false);
+    queue.setForeground(true);
+    await queue.enqueue(item('1'));
+    await waitIdle();
+    expect((await db.outboxDao.all()).single.status, 'queued');
+
+    expect(await queue.cancelQueued('1'), isTrue);
+    expect(await db.outboxDao.all(), isEmpty);
+
+    adapter.onPost(
+      '/api/text',
+      data: {'message': 'hi', 'tier': 1},
+      (s) => s.reply(200, {'text': 'yo', 'tier': 1}),
+    );
+    queue.setOnline(true);
+    await waitIdle();
+    expect(sentMessages, isEmpty);
+  });
+
+  test('cancelling an in-flight item is refused', () async {
+    adapter.onPost(
+      '/api/text',
+      data: {'message': 'hi', 'tier': 1},
+      (s) => s.reply(
+        200,
+        {'text': 'yo', 'tier': 1},
+        delay: const Duration(milliseconds: 100),
+      ),
+    );
+    queue.setOnline(true);
+    queue.setForeground(true);
+    await queue.enqueue(item('1'));
+    await waitIdle();
+
+    expect(await queue.cancelQueued('1'), isFalse);
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    await waitIdle();
+    expect(await db.outboxDao.all(), isEmpty);
+  });
 }

@@ -171,4 +171,21 @@ void main() {
       expect(backend.shown.last, 'short');
     },
   );
+
+  test('the notifications toggle gates reply notifications', () async {
+    final backend = _Backend();
+    final service = NotificationService(backend: backend, clock: _Clock());
+    var enabled = false;
+    final gated = GatedReplyNotifier(
+      inner: service,
+      enabled: () => enabled,
+    );
+
+    await gated.notifyReply('muted');
+    expect(backend.shown, isEmpty);
+
+    enabled = true;
+    await gated.notifyReply('heard');
+    expect(backend.shown.single, 'heard');
+  });
 }

@@ -335,7 +335,7 @@ class _ActionsScreenState extends ConsumerState<ActionsScreen> {
   Widget build(BuildContext context) {
     final sao = context.sao;
     final commands = ref.watch(scopedCommandsProvider);
-    final elevated = ref.watch(authControllerProvider).state.elevated;
+    final elevated = ref.watch(authStateProvider).elevated;
 
     return ColoredBox(
       color: sao.canvas,

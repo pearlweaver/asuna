@@ -49,11 +49,12 @@ void main() {
   });
   tearDown(() => db.close());
 
-  DriveRepository repo() => DriveRepository(
+  DriveRepository repo({void Function()? onUnauthorized}) => DriveRepository(
     api: ApiClient(dio: dio),
     db: db,
     online: online,
     clock: _Clock(),
+    onUnauthorized: onUnauthorized,
   );
 
   Map<String, dynamic> file(String name) => {
@@ -121,20 +122,35 @@ void main() {
     expect(cached.value.entries.single.name, 'a.txt');
   });
 
-  test('a 401 rethrows and leaves the cache untouched', () async {
+  test('a 401 serves the cache and reports unauthorized', () async {
+    var unauthorized = 0;
+    final hooked = repo(onUnauthorized: () => unauthorized++);
     stubListing('docs', entries: [file('a.txt')]);
-    await repo().list('docs');
+    await hooked.list('docs');
+    adapter.onGet(
+      '/api/drive/list',
+      queryParameters: {'path': 'docs', 'hidden': '0'},
+      (s) => s.reply(401, {'error': 'unauthorized'}),
+    );
+    final cached = await hooked.list('docs', refresh: true);
+    expect(cached.value.entries.single.name, 'a.txt');
+    expect(cached.hasLiveConnection, isFalse);
+    expect(unauthorized, 1);
+  });
+
+  test('a 401 without a cache rethrows and reports unauthorized', () async {
+    var unauthorized = 0;
+    final hooked = repo(onUnauthorized: () => unauthorized++);
     adapter.onGet(
       '/api/drive/list',
       queryParameters: {'path': 'docs', 'hidden': '0'},
       (s) => s.reply(401, {'error': 'unauthorized'}),
     );
     await expectLater(
-      repo().list('docs', refresh: true),
+      hooked.list('docs', refresh: true),
       throwsA(isA<ApiException>()),
     );
-    online.online = false;
-    expect((await repo().list('docs')).value.entries.single.name, 'a.txt');
+    expect(unauthorized, 1);
   });
 
   test('view returns the file content', () async {

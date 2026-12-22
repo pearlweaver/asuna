@@ -18,6 +18,17 @@ abstract class VoiceRecorder {
   Future<void> cancel();
 }
 
+/// Thrown when the platform refused microphone access.
+///
+/// [toString] is exactly the copy the composer shows, so a caller that only
+/// surfaces `error.toString()` still reads well.
+class MicrophonePermissionDenied implements Exception {
+  const MicrophonePermissionDenied();
+
+  @override
+  String toString() => 'Microphone permission denied';
+}
+
 /// The recorder used where no microphone capture exists (Linux).
 class UnsupportedVoiceRecorder implements VoiceRecorder {
   const UnsupportedVoiceRecorder();

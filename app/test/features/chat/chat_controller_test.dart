@@ -497,4 +497,47 @@ void main() {
     expect(controller.state.prompt, isNull);
     expect(messages(1).last.text, 'ok');
   });
+
+  test('interrupt cancels a queued item instead of marking it as sent', () async {
+    final posted = <String>[];
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          final data = options.data;
+          if (data is Map && data['message'] is String) {
+            posted.add(data['message'] as String);
+          }
+          handler.next(options);
+        },
+      ),
+    );
+    adapter.onPost(
+      '/api/text',
+      data: {'message': 'one', 'tier': 1},
+      (s) => s.reply(200, questionPayload()),
+    );
+    adapter.onPost(
+      '/api/text',
+      data: {'message': 'two', 'tier': 1},
+      (s) => s.reply(200, {'text': 'second reply', 'tier': 1}),
+    );
+    adapter.onPost(
+      '/api/interrupt',
+      data: {'tier': 1},
+      (s) => s.reply(200, {'ok': true}),
+    );
+
+    await controller.sendText('one');
+    await waitIdle();
+    await controller.sendText('two');
+    await waitIdle();
+    expect(messages(1).last.status, MessageStatus.pending);
+
+    await controller.interrupt(1);
+    await waitIdle();
+
+    expect(posted, ['one']);
+    expect(messages(1).last.status, MessageStatus.interrupted);
+    expect(messages(1).any((m) => m.text == 'second reply'), isFalse);
+  });
 }

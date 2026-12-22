@@ -13,6 +13,23 @@ abstract interface class ReplyNotifier {
   Future<void> notifyReply(String text);
 }
 
+/// A [ReplyNotifier] that drops replies while notifications are disabled.
+///
+/// [enabled] is read at notify time, so flipping the setting takes effect
+/// immediately without rebuilding the chat controller.
+class GatedReplyNotifier implements ReplyNotifier {
+  GatedReplyNotifier({required this.inner, required this.enabled});
+
+  final ReplyNotifier inner;
+  final bool Function() enabled;
+
+  @override
+  Future<void> notifyReply(String text) async {
+    if (!enabled()) return;
+    await inner.notifyReply(text);
+  }
+}
+
 /// Turns reminder buckets and chat replies into local notifications.
 ///
 /// Rescheduling is stateless: every [syncReminders] cancels whatever reminder

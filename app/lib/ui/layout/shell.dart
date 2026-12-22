@@ -1,8 +1,14 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:perla/core/api/api_exception.dart';
+import 'package:perla/core/auth/auth_controller.dart';
+import 'package:perla/core/providers.dart';
+import 'package:perla/data/models/history.dart';
 import 'package:perla/data/queue/send_queue.dart';
 import 'package:perla/features/actions/actions_screen.dart';
 import 'package:perla/features/chat/chat_controller.dart';
@@ -13,6 +19,7 @@ import 'package:perla/features/history/history_screen.dart';
 import 'package:perla/features/reminders/reminders_screen.dart';
 import 'package:perla/features/settings/settings_screen.dart';
 import 'package:perla/ui/theme/sao_theme.dart';
+import 'package:perla/ui/widgets/sao_window.dart';
 import 'package:perla/ui/widgets/section_label.dart';
 
 import 'desktop_shell.dart';
@@ -85,6 +92,84 @@ class _DestinationHostState extends ConsumerState<_DestinationHost> {
   /// Bumped to reset the chat screen's local view.
   int _chatEpoch = 0;
 
+  /// Extensions the history file viewer renders as an image instead of text.
+  static const _imageExtensions = {
+    '.png',
+    '.jpg',
+    '.jpeg',
+    '.gif',
+    '.webp',
+    '.bmp',
+  };
+
+  /// Fetches a file the daemon sent during a turn and shows it.
+  ///
+  /// Sent files are served from `/api/files/<id>/<filename>`; the drive
+  /// browser only knows drive paths, so this goes through the shared API
+  /// client's byte GET. A failure surfaces in a window, and a 401 also asks
+  /// auth for the gate.
+  Future<void> _openHistoryFile(FileRef file) async {
+    final path =
+        '/api/files/${file.id}/${Uri.encodeComponent(file.filename)}';
+    try {
+      final bytes = await ref.read(apiClientProvider).getBytes(path);
+      if (!mounted) return;
+      final isImage = _imageExtensions.any(
+        (extension) => file.filename.toLowerCase().endsWith(extension),
+      );
+      await showSaoWindow<void>(
+        context,
+        title: file.filename,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 320),
+          child: isImage
+              ? Image.memory(
+                  Uint8List.fromList(bytes),
+                  fit: BoxFit.contain,
+                  gaplessPlayback: true,
+                )
+              : SingleChildScrollView(
+                  child: SelectableText(
+                    utf8.decode(bytes, allowMalformed: true),
+                    style: TextStyle(
+                      fontFamily: 'SAOUI',
+                      fontSize: 12,
+                      height: 1.35,
+                      color: context.sao.text,
+                    ),
+                  ),
+                ),
+        ),
+      );
+    } on ApiException catch (error) {
+      if (error.isUnauthorized) {
+        ref.read(authControllerProvider).handleUnauthorized();
+      }
+      if (!mounted) return;
+      await showSaoWindow<void>(
+        context,
+        title: file.filename,
+        child: Text(
+          error.message,
+          style: TextStyle(
+            fontFamily: 'SAOUI',
+            fontSize: 12,
+            color: context.sao.danger,
+          ),
+        ),
+      );
+    }
+  }
+
+  /// Replays a voice clip the daemon stored for a history exchange.
+  void _replayHistoryVoice(String voice) {
+    unawaited(
+      ref
+          .read(ttsPlayerProvider)
+          .speak(text: '', audioUrl: '/api/voice/$voice'),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final destination = ref.watch(shellControllerProvider).destination;
@@ -98,7 +183,10 @@ class _DestinationHostState extends ConsumerState<_DestinationHost> {
           child: const ChatScreen(),
         ),
         const DriveScreen(),
-        const HistoryScreen(),
+        HistoryScreen(
+          onOpenFile: _openHistoryFile,
+          onReplayVoice: _replayHistoryVoice,
+        ),
         const RemindersScreen(),
         ActionsScreen(
           onOpenReminders: () => ref

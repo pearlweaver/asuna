@@ -341,11 +341,11 @@ void main() {
     expect(chat.sent.single.tier, 2);
   });
 
-  testWidgets('a pending turn swaps send for stop', (tester) async {
+  testWidgets('a sending turn swaps send for stop', (tester) async {
     chat.emit(
       ChatState(
         byTier: {
-          1: [_message('p1', 'waiting', status: MessageStatus.pending)],
+          1: [_message('p1', 'waiting', status: MessageStatus.sending)],
         },
       ),
     );
@@ -357,6 +357,36 @@ void main() {
 
     expect(chat.interrupted, [1]);
     expect(tts.stops, 1);
+  });
+
+  testWidgets('a queued message keeps the send ring', (tester) async {
+    chat.emit(
+      ChatState(
+        byTier: {
+          1: [_message('q1', 'queued', status: MessageStatus.pending)],
+        },
+      ),
+    );
+    await pumpChat(tester);
+
+    expect(find.byKey(const ValueKey('composer-send')), findsOneWidget);
+    expect(find.byKey(const ValueKey('composer-stop')), findsNothing);
+  });
+
+  testWidgets('the header follows the published auth state', (tester) async {
+    await pumpChat(tester);
+    expect(find.text('STANDARD'), findsOneWidget);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ChatScreen)),
+    );
+    container
+        .read(authStateProvider.notifier)
+        .publish(const AuthState(elevated: true));
+    await tester.pump();
+
+    expect(find.text('FULL MODE'), findsOneWidget);
+    expect(find.text('STANDARD'), findsNothing);
   });
 
   testWidgets('failed messages offer retry and dismiss; sent ones never do', (

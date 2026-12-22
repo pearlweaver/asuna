@@ -55,22 +55,35 @@ final connectivityControllerProvider = Provider<ConnectivityController>((ref) {
   return controller;
 });
 
-/// The latest [AuthState] published by the app's auth controller.
+/// Whether the app is in the foreground (`resumed`), driven by the root's
+/// [WidgetsBindingObserver].
 ///
-/// [AuthController] is a plain object with a change callback, not a
-/// [Listenable], so the callback publishes here and widgets watch this.
-class AuthStateNotifier extends Notifier<AuthState> {
+/// The send queue only starts work while the app is in front, and a reply is
+/// only "already seen" while the app is actually on screen.
+class AppResumedNotifier extends Notifier<bool> {
   @override
-  AuthState build() => const AuthState();
+  bool build() => true;
 
-  /// Publishes [next], emitted by the auth controller on every change.
-  void publish(AuthState next) => state = next;
+  /// Publishes the latest lifecycle answer.
+  void set(bool resumed) => state = resumed;
 }
 
-/// The app-wide auth state, for the root and any auth-aware chrome.
-final authStateProvider = NotifierProvider<AuthStateNotifier, AuthState>(
-  AuthStateNotifier.new,
+/// Whether the app is resumed (in front of the user).
+final appResumedProvider = NotifierProvider<AppResumedNotifier, bool>(
+  AppResumedNotifier.new,
 );
+
+/// Whether a chat reply is already visible: resumed with chat open.
+///
+/// A reply that lands while the app is backgrounded (or another destination is
+/// open) is not seen, so the reply notification is raised for it.
+final chatVisibleProvider = Provider<bool>((ref) {
+  final auth = ref.watch(authStateProvider);
+  final shell = ref.watch(shellControllerProvider);
+  return ref.watch(appResumedProvider) &&
+      !auth.gateVisible &&
+      shell.destination == Destination.chat;
+});
 
 /// The FIFO send pipeline, backed by the database outbox.
 final sendQueueProvider = Provider<SendQueue>((ref) {
@@ -124,14 +137,16 @@ List<Override> appOverrides({
       final chat = ChatController(
         queue: ref.watch(sendQueueProvider),
         history: ref.watch(historyRepositoryProvider),
-        notifier: ref.watch(notificationServiceProvider),
+        notifier: GatedReplyNotifier(
+          inner: ref.watch(notificationServiceProvider),
+          // Read at notify time: a toggle applies to the next reply.
+          enabled: () =>
+              ref.read(settingsRepositoryProvider).current.notificationsEnabled,
+        ),
         clock: const SystemClock(),
-        // Only a reply that lands while chat is on screen is already seen.
-        isVisible: () {
-          final auth = ref.read(authStateProvider);
-          final shell = ref.read(shellControllerProvider);
-          return !auth.gateVisible && shell.destination == Destination.chat;
-        },
+        // Only a reply that lands while chat is actually on screen (app
+        // resumed, no gate) is already seen.
+        isVisible: () => ref.read(chatVisibleProvider),
       );
       ref.onDispose(chat.dispose);
       return chat;
@@ -149,6 +164,9 @@ List<Override> appOverrides({
         db: ref.watch(databaseProvider),
         online: ref.watch(connectivityControllerProvider),
         clock: const SystemClock(),
+        // A 401 on any read returns to the gate (when online) while the
+        // cached view stays on screen.
+        onUnauthorized: () => ref.read(authControllerProvider).handleUnauthorized(),
       ),
     ),
     remindersRepositoryProvider.overrideWith(
@@ -157,6 +175,7 @@ List<Override> appOverrides({
         db: ref.watch(databaseProvider),
         online: ref.watch(connectivityControllerProvider),
         clock: const SystemClock(),
+        onUnauthorized: () => ref.read(authControllerProvider).handleUnauthorized(),
       ),
     ),
     historyRepositoryProvider.overrideWith(
@@ -165,6 +184,7 @@ List<Override> appOverrides({
         db: ref.watch(databaseProvider),
         online: ref.watch(connectivityControllerProvider),
         clock: const SystemClock(),
+        onUnauthorized: () => ref.read(authControllerProvider).handleUnauthorized(),
       ),
     ),
     actionsRepositoryProvider.overrideWith(

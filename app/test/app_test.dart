@@ -20,6 +20,7 @@ import 'package:perla/core/providers.dart';
 import 'package:perla/core/settings/settings_repository.dart';
 import 'package:perla/core/voice/voice_recorder.dart';
 import 'package:perla/data/db/app_database.dart';
+import 'package:perla/data/queue/send_item.dart';
 import 'package:perla/data/queue/send_queue.dart';
 import 'package:perla/data/repositories/actions_repository.dart';
 import 'package:perla/data/repositories/drive_repository.dart';
@@ -99,6 +100,7 @@ void main() {
   final clock = _FixedClock(DateTime.utc(2026, 12, 22, 10, 30));
   const date = '2026-12-22';
 
+  late Dio dio;
   late DioAdapter adapter;
   late ApiClient api;
   late AppDatabase db;
@@ -108,9 +110,10 @@ void main() {
   late SendQueue queue;
   late HistoryRepository history;
   late NotificationService notifications;
+  late int apiBuilds;
 
   setUp(() async {
-    final dio = Dio(BaseOptions(baseUrl: 'http://x'));
+    dio = Dio(BaseOptions(baseUrl: 'http://x'));
     adapter = DioAdapter(dio: dio);
     api = ApiClient(dio: dio);
     db = AppDatabase.forTesting(NativeDatabase.memory());
@@ -129,6 +132,7 @@ void main() {
       backend: _NoopNotificationBackend(),
       clock: clock,
     );
+    apiBuilds = 0;
   });
 
   tearDown(() async {
@@ -143,14 +147,17 @@ void main() {
     return tester.pumpWidget(
       ProviderScope(
         overrides: [
-          apiClientProvider.overrideWithValue(api),
+          apiClientProvider.overrideWith((ref) {
+            apiBuilds++;
+            return api;
+          }),
           connectivityControllerProvider.overrideWithValue(connectivity),
           databaseProvider.overrideWithValue(db),
           settingsRepositoryProvider.overrideWithValue(settings),
           notificationServiceProvider.overrideWithValue(notifications),
           authControllerProvider.overrideWith(
             (ref) => AuthController(
-              api: api,
+              api: ref.watch(apiClientProvider),
               store: store,
               localToken: _noLocalToken,
               isOnline: () => connectivity.isOnline,
@@ -274,5 +281,76 @@ void main() {
 
     expect(find.byType(GateScreen), findsNothing);
     expect(find.byType(Shell), findsOneWidget);
+  });
+
+  testWidgets('a server URL change from the shell settings rebuilds and '
+      'restarts', (tester) async {
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    var healthCalls = 0;
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          if (options.path == '/api/health') healthCalls++;
+          handler.next(options);
+        },
+      ),
+    );
+    adapter.onGet(RegExp('.*'), (s) => s.throws(0, _networkError()));
+
+    await pumpApp(tester);
+    await pumpFor(tester, const Duration(milliseconds: 400));
+    final buildsBefore = apiBuilds;
+    final healthBefore = healthCalls;
+
+    await tester.tap(find.byKey(const ValueKey('settings-ring')));
+    await pumpFor(tester, const Duration(milliseconds: 200));
+    await tester.enterText(
+      find.byKey(const ValueKey('settings-server-url')),
+      'http://127.0.0.1:9443',
+    );
+    await tester.tap(find.byKey(const ValueKey('save-server')));
+    await pumpFor(tester, const Duration(milliseconds: 600));
+
+    expect(settings.current.serverUrl, 'http://127.0.0.1:9443');
+    // The API graph was rebuilt and the startup sequence ran again.
+    expect(apiBuilds, greaterThan(buildsBefore));
+    expect(healthCalls, greaterThan(healthBefore));
+  });
+
+  testWidgets('backgrounding pauses the queue and resuming drains it', (
+    tester,
+  ) async {
+    adapter.onGet(RegExp('.*'), (s) => s.reply(200, <String, dynamic>{}));
+    adapter.onGet('/api/health', (s) => s.reply(200, {'status': 'ok'}));
+    adapter.onPost(
+      '/api/text',
+      data: {'message': 'later', 'tier': 1},
+      (s) => s.reply(200, {'text': 'yo', 'tier': 1}),
+    );
+    await store.write('t');
+    await pumpApp(tester);
+    await pumpFor(tester, const Duration(milliseconds: 400));
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    await queue.enqueue(
+      SendItem(
+        id: '1',
+        message: 'later',
+        tier: 1,
+        imageDataUrls: const [],
+        textFiles: const [],
+      ),
+    );
+    await pumpFor(tester, const Duration(milliseconds: 200));
+    expect((await db.outboxDao.all()).single.status, 'queued');
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await pumpFor(tester, const Duration(milliseconds: 300));
+    expect(await db.outboxDao.all(), isEmpty);
   });
 }

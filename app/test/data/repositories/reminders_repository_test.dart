@@ -37,12 +37,14 @@ void main() {
   });
   tearDown(() => db.close());
 
-  RemindersRepository repo() => RemindersRepository(
-    api: ApiClient(dio: dio),
-    db: db,
-    online: online,
-    clock: _Clock(),
-  );
+  RemindersRepository repo({void Function()? onUnauthorized}) =>
+      RemindersRepository(
+        api: ApiClient(dio: dio),
+        db: db,
+        online: online,
+        clock: _Clock(),
+        onUnauthorized: onUnauthorized,
+      );
 
   Map<String, dynamic> buckets() => {
     'pending': [
@@ -111,15 +113,30 @@ void main() {
     expect((await repo().load(refresh: true)).value.pending, isNotEmpty);
   });
 
-  test('a 401 rethrows and leaves the cache untouched', () async {
+  test('a 401 serves the cache and reports unauthorized', () async {
+    var unauthorized = 0;
+    final hooked = repo(onUnauthorized: () => unauthorized++);
     stubLoad(buckets());
-    await repo().load(refresh: true);
+    await hooked.load(refresh: true);
+    adapter.onGet(
+      '/api/reminders',
+      (s) => s.reply(401, {'error': 'unauthorized'}),
+    );
+    final cached = await hooked.load(refresh: true);
+    expect(cached.value.pending.single.id, 'r1');
+    expect(cached.hasLiveConnection, isFalse);
+    expect(unauthorized, 1);
+  });
+
+  test('a 401 without a cache rethrows and reports unauthorized', () async {
+    var unauthorized = 0;
+    final hooked = repo(onUnauthorized: () => unauthorized++);
     adapter.onGet(
       '/api/reminders',
       (s) => s.reply(401, {'error': 'unauthorized'}),
     );
     await expectLater(
-      repo().load(refresh: true),
+      hooked.load(refresh: true),
       throwsA(
         isA<ApiException>().having(
           (e) => e.isUnauthorized,
@@ -128,8 +145,7 @@ void main() {
         ),
       ),
     );
-    online.online = false;
-    expect((await repo().load()).value.pending.single.id, 'r1');
+    expect(unauthorized, 1);
   });
 
   test(

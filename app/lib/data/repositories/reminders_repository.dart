@@ -21,6 +21,7 @@ class RemindersRepository {
     required this._db,
     required this._online,
     required this._clock,
+    this._onUnauthorized,
   });
 
   static const String _pending = 'pending';
@@ -32,6 +33,9 @@ class RemindersRepository {
   final OnlineStatus _online;
   final Clock _clock;
 
+  /// Called when the daemon answers a read with a 401.
+  final void Function()? _onUnauthorized;
+
   /// Pending, missed and delivered reminders.
   Future<Cached<ReminderBuckets>> load({bool refresh = false}) {
     return readThrough<ReminderBuckets>(
@@ -39,6 +43,7 @@ class RemindersRepository {
       online: _online,
       readCache: _readCache,
       fetch: _fetch,
+      onUnauthorized: _onUnauthorized,
     );
   }
 
