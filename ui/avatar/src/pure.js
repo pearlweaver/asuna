@@ -52,15 +52,16 @@ const BLINK_MAX_MS = 6000;
 //
 // The signs depend on the VRM version, which is why this lives here where the
 // test can see it: VRM 0.x faces -Z in bone-local space, so its left arm is on
-// -X and a POSITIVE z rotation lowers it. VRM 1.0 faces +Z, its left arm is on
-// +X, and the same rotation would raise it - so the whole pose mirrors, every
-// angle, on one factor. rotateVRM0() only turns the scene; it does not change
-// bone-local space, so it cannot be relied on to fix this.
+// -X. VRM 1.0 is the same skeleton turned 180 degrees about Y, so its left arm
+// is on +X. A 180-degree turn conjugates every rotation - an axis a becomes
+// M*a - and M*Z = -Z while M*Y = Y: z rotations mirror between the versions,
+// y rotations keep their sign. rotateVRM0() only turns the scene; it does not
+// change bone-local space, so it cannot be relied on to fix this.
 //
 // No VRM 1.0 model is available locally: the 0.x pose is screenshot-verified,
 // the 1.0 side is reasoned from the rig conventions (VRMHumanoidRig.
 // _setupTransforms builds identity-rest normalized bones) and pinned by the
-// mirror test.
+// mirror and elbow-direction tests.
 export const ARM_DOWN = 1.3; // ~75 deg, inside the brief's 60-75
 export const ELBOW_IN = 0.18;
 export const ELBOW_FORWARD = 0.15;
@@ -72,8 +73,9 @@ export function restPose(metaVersion) {
     ["rightUpperArm", "z", -mirror * ARM_DOWN],
     ["leftLowerArm", "z", mirror * ELBOW_IN],
     ["rightLowerArm", "z", -mirror * ELBOW_IN],
-    ["leftLowerArm", "y", -mirror * ELBOW_FORWARD],
-    ["rightLowerArm", "y", mirror * ELBOW_FORWARD],
+    // Not mirrored: the y axis survives the 180-degree turn.
+    ["leftLowerArm", "y", -ELBOW_FORWARD],
+    ["rightLowerArm", "y", ELBOW_FORWARD],
   ];
 }
 

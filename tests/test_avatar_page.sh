@@ -94,11 +94,11 @@ t("the blink closes and reopens",
 
 // --- the arm-lowering pose -------------------------------------------------
 // VRM 0.x faces -Z in bone-local space (left arm on -X), VRM 1.0 faces +Z
-// (left arm on +X), so the same lowering rotation has opposite signs. No VRM
-// 1.0 model exists locally; this pins the mirror relationship the geometry
-// implies instead.
+// (left arm on +X). A 180-degree turn about Y conjugates every rotation: an
+// axis a becomes M*a, so z rotations flip (M*Z = -Z) while y rotations keep
+// their sign (M*Y = Y). No VRM 1.0 model exists locally; the geometric check
+// below pins the elbow direction the mirror rule implies.
 const pose0 = Object.fromEntries(restPose("0").map(([n, ax, a]) => [n + "." + ax, a]));
-const pose1 = Object.fromEntries(restPose("1").map(([n, ax, a]) => [n + "." + ax, a]));
 t("the rest pose names both upper arms",
   ["leftUpperArm.z" in pose0, "rightUpperArm.z" in pose0], [true, true]);
 t("the two upper arms lower in opposite directions",
@@ -106,8 +106,36 @@ t("the two upper arms lower in opposite directions",
 const degrees = (rad) => (Math.abs(rad) * 180) / Math.PI;
 t("the upper arms come down 60-75 degrees",
   [degrees(pose0["leftUpperArm.z"]) >= 60, degrees(pose0["leftUpperArm.z"]) <= 75], [true, true]);
-t("a VRM 1.0 pose is the exact mirror of a VRM 0.x pose",
-  JSON.stringify(restPose("1").map(([n, ax, a]) => [n, ax, -a])), JSON.stringify(restPose("0")));
+t("a VRM 1.0 pose mirrors z and keeps y",
+  JSON.stringify(restPose("1")),
+  JSON.stringify(restPose("0").map(([n, ax, a]) => [n, ax, ax === "z" ? -a : a])));
+
+// Geometric check: where does the left forearm actually point? Rotate the
+// rest arm by the upper-arm z angle, then bend the elbow about the forearm's
+// local Y (which the upper arm turned with it), and look at the z sign - it
+// must point toward the model's front (-Z for 0.x, +Z for 1.0). Mirroring the
+// elbow y for 1.0 makes the forearm point backward and fails this.
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const scale = (a, k) => a.map((v) => v * k);
+const add = (a, b) => a.map((v, i) => v + b[i]);
+const rotateAbout = (v, axis, angle) => { // Rodrigues, axis unit
+  const c = Math.cos(angle), s = Math.sin(angle);
+  return add(add(scale(v, c), scale(cross(axis, v), s)), scale(axis, dot(axis, v) * (1 - c)));
+};
+const forearmDirection = (metaVersion) => {
+  const angles = Object.fromEntries(restPose(metaVersion).map(([n, ax, a]) => [n + "." + ax, a]));
+  const restArm = [metaVersion === "0" ? -1 : 1, 0, 0]; // the left arm in bone-local space
+  const z = angles["leftUpperArm.z"];
+  const afterUpperArm = rotateAbout(restArm, [0, 0, 1], z);
+  const elbowAxis = rotateAbout([0, 1, 0], [0, 0, 1], z); // the forearm's local Y, turned with the arm
+  return rotateAbout(afterUpperArm, elbowAxis, angles["leftLowerArm.y"]);
+};
+for (const version of ["0", "1"]) {
+  const front = version === "0" ? -1 : 1;
+  t(`the ${version === "0" ? "0.x" : "1.0"} elbow bends toward the model's front`,
+    Math.sign(forearmDirection(version)[2]), front);
+}
 
 let failed = 0;
 for (const r of results) {
@@ -130,8 +158,8 @@ while IFS="$tab" read -r state name rest; do
 done <<<"$out"
 if [ "$status" -ne 0 ] && [ "$n" -eq 0 ]; then
   bad "the pure helpers load and run" "$(head -5 <<<"$out" | tr '\n' ' ')"
-elif [ "$n" -lt 19 ]; then
-  bad "all assertions ran" "only $n reported (expected >= 19): $(head -2 <<<"$out" | tr '\n' ' ')"
+elif [ "$n" -lt 21 ]; then
+  bad "all assertions ran" "only $n reported (expected >= 21): $(head -2 <<<"$out" | tr '\n' ' ')"
 else
   ok "all assertions ran ($n)"
 fi
