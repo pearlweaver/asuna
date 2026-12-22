@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:perla/core/providers.dart';
 import 'package:perla/data/models/turn_outcome.dart';
 import 'package:perla/features/chat/chat_message.dart';
 import 'package:perla/ui/theme/sao_theme.dart';
@@ -91,6 +93,8 @@ class MessagePanel extends StatelessWidget {
                 key: ValueKey('message-markdown-${message.id}'),
                 data: message.text,
                 styleSheet: _markdownStyle(sao),
+                imageBuilder: (uri, title, alt) =>
+                    _MarkdownImage(uri: uri, alt: alt),
               ),
           ],
           if (message.imageUrl != null)
@@ -234,6 +238,51 @@ class _MediaRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// An image embedded in a markdown reply.
+///
+/// Daemon-relative URLs are fetched with the bearer token and shown from
+/// memory; external URLs are never fetched (the app talks to the daemon
+/// only) and render as their alt text instead.
+class _MarkdownImage extends ConsumerWidget {
+  const _MarkdownImage({required this.uri, this.alt});
+
+  final Uri uri;
+  final String? alt;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final sao = context.sao;
+    if (uri.hasScheme) {
+      return Text(
+        '[${alt ?? uri.toString()}]',
+        style: TextStyle(fontFamily: 'SAOUI', fontSize: 11, color: sao.muted),
+      );
+    }
+    return FutureBuilder<List<int>>(
+      future: ref.read(apiClientProvider).getBytes(uri.toString()),
+      builder: (context, snapshot) {
+        final bytes = snapshot.data;
+        if (bytes == null) {
+          return Text(
+            '[image]',
+            style: TextStyle(
+              fontFamily: 'SAOUI',
+              fontSize: 11,
+              color: sao.muted,
+            ),
+          );
+        }
+        return Image.memory(
+          Uint8List.fromList(bytes),
+          key: ValueKey('markdown-image-${uri.toString()}'),
+          fit: BoxFit.contain,
+          gaplessPlayback: true,
+        );
+      },
     );
   }
 }

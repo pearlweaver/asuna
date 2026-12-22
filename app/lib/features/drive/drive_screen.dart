@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -98,14 +99,30 @@ class _DriveScreenState extends ConsumerState<DriveScreen> {
     }
   }
 
+  static const _imageExtensions = {'.png', '.jpg', '.jpeg', '.gif', '.webp'};
+
   Future<void> _view(String path, String name) async {
     try {
-      final content = await ref.read(driveRepositoryProvider).view(path);
-      if (!mounted) return;
-      await showSaoWindow<void>(
-        context,
-        title: name,
-        child: SingleChildScrollView(
+      final repository = ref.read(driveRepositoryProvider);
+      final lower = name.toLowerCase();
+      final Widget body;
+      if (_imageExtensions.any(lower.endsWith)) {
+        // Images are not text: fetch the bytes and show them.
+        final bytes = await repository.download(path);
+        if (!mounted) return;
+        body = ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 360),
+          child: Image.memory(
+            Uint8List.fromList(bytes),
+            key: const ValueKey('drive-view-image'),
+            fit: BoxFit.contain,
+            gaplessPlayback: true,
+          ),
+        );
+      } else {
+        final content = await repository.view(path);
+        if (!mounted) return;
+        body = SingleChildScrollView(
           child: Text(
             content,
             key: const ValueKey('drive-view-content'),
@@ -116,7 +133,13 @@ class _DriveScreenState extends ConsumerState<DriveScreen> {
               color: context.sao.text,
             ),
           ),
-        ),
+        );
+      }
+      await showSaoWindow<void>(
+        context,
+        title: name,
+        onCancel: () => Navigator.of(context).pop(),
+        child: body,
       );
     } on ApiException catch (e) {
       _setStatus(e.message, error: true);
