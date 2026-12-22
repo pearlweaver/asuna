@@ -95,21 +95,24 @@ void main() {
     expect(cached.value.single.input, 'hi');
   });
 
-  test('a 401 serves the cache and reports the session as unauthorized', () async {
-    var unauthorized = 0;
-    final hooked = repo(onUnauthorized: () => unauthorized++);
-    stubDay([entry(input: 'first', response: 'cached')]);
-    await hooked.day(date, refresh: true);
-    adapter.onGet(
-      '/api/history/day',
-      queryParameters: {'date': date},
-      (s) => s.reply(401, {'error': 'unauthorized'}),
-    );
-    final cached = await hooked.day(date, refresh: true);
-    expect(cached.value.single.input, 'first');
-    expect(cached.hasLiveConnection, isFalse);
-    expect(unauthorized, 1);
-  });
+  test(
+    'a 401 serves the cache and reports the session as unauthorized',
+    () async {
+      var unauthorized = 0;
+      final hooked = repo(onUnauthorized: () => unauthorized++);
+      stubDay([entry(input: 'first', response: 'cached')]);
+      await hooked.day(date, refresh: true);
+      adapter.onGet(
+        '/api/history/day',
+        queryParameters: {'date': date},
+        (s) => s.reply(401, {'error': 'unauthorized'}),
+      );
+      final cached = await hooked.day(date, refresh: true);
+      expect(cached.value.single.input, 'first');
+      expect(cached.hasLiveConnection, isFalse);
+      expect(unauthorized, 1);
+    },
+  );
 
   test('a 401 without a cache rethrows and reports unauthorized', () async {
     var unauthorized = 0;

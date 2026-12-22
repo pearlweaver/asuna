@@ -7,8 +7,14 @@ void main() {
   test('light tokens match the reference pack', () {
     expect(SaoColors.light.canvas, const Color(0xFFFBFBFB));
     expect(SaoColors.light.selection, const Color(0xFFEBA601));
-    expect(SaoColors.light.onSelection, const Color(0xFF2A2A2A)); // 6.83:1, not white
-    expect(SaoColors.light.muted, const Color(0xFF6E7276));       // 4.69:1, not #808486
+    expect(
+      SaoColors.light.onSelection,
+      const Color(0xFF2A2A2A),
+    ); // 6.83:1, not white
+    expect(
+      SaoColors.light.muted,
+      const Color(0xFF6E7276),
+    ); // 4.69:1, not #808486
   });
   test('dark tokens match the reference pack', () {
     expect(SaoColors.dark.canvas, const Color(0xFF0E1626));

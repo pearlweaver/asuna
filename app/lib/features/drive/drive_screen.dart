@@ -247,8 +247,13 @@ class _DriveScreenState extends ConsumerState<DriveScreen> {
       // nothing safe to restore.
       if (trashName != null) {
         setState(() => _trashed[path] = trashName);
+        _setStatus('Moved $name to trash', error: false);
+      } else {
+        // With no trash name there is nothing safe to restore, so the row
+        // must not linger as if the delete had not happened.
+        _refresh();
+        _setStatus('Deleted $name', error: false);
       }
-      _setStatus('Moved $name to trash', error: false);
     } on ApiException catch (e) {
       _setStatus(e.message, error: true);
     }

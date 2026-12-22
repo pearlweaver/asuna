@@ -94,15 +94,13 @@ void main() {
     expect(find.text('Wrong password.'), findsOneWidget);
   });
 
-  testWidgets('the settings ring shows only without a server URL', (
+  testWidgets('the settings ring is always reachable from the gate', (
     tester,
   ) async {
     var opened = 0;
+    // Even with a configured URL: a wrong URL must stay editable.
     await pumpGate(tester, onOpenSettings: () => opened++);
-    expect(find.byKey(const ValueKey('gate-settings')), findsNothing);
-
-    await settings.save(settings.current.copyWith(serverUrl: ''));
-    await pumpGate(tester, onOpenSettings: () => opened++);
+    expect(find.byKey(const ValueKey('gate-settings')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('gate-settings')));
     expect(opened, 1);

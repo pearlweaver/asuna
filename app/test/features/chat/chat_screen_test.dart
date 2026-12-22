@@ -559,6 +559,127 @@ void main() {
     ]);
   });
 
+  testWidgets('SUBMIT is hidden when tapping an option is a complete answer', (
+    tester,
+  ) async {
+    await pumpPrompt(
+      tester,
+      const QuestionPrompt(
+        itemId: 'i',
+        requestId: 'r',
+        tier: 1,
+        questions: [
+          QuestionField(
+            key: 'k',
+            question: 'Which one?',
+            description: '',
+            options: [QuestionOption(label: 'Alpha', description: '')],
+            multiple: false,
+            custom: false,
+          ),
+        ],
+      ),
+      onAnswerQuestion: (_) {},
+    );
+
+    expect(find.byKey(const ValueKey('question-submit')), findsNothing);
+  });
+
+  testWidgets('a custom single-choice question waits for SUBMIT', (
+    tester,
+  ) async {
+    final answers = <List<List<String>>>[];
+    await pumpPrompt(
+      tester,
+      const QuestionPrompt(
+        itemId: 'i',
+        requestId: 'r',
+        tier: 1,
+        questions: [
+          QuestionField(
+            key: 'k',
+            question: 'Which one?',
+            description: '',
+            options: [QuestionOption(label: 'Alpha', description: '')],
+            multiple: false,
+            custom: true,
+          ),
+        ],
+      ),
+      onAnswerQuestion: answers.add,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('question-0-option-0')));
+    await tester.pump();
+    expect(answers, isEmpty, reason: 'custom text must stay possible');
+
+    await tester.tap(find.byKey(const ValueKey('question-submit')));
+    await tester.pump();
+    expect(answers.single, [
+      ['Alpha'],
+    ]);
+  });
+
+  testWidgets('an empty SUBMIT sends nothing', (tester) async {
+    final answers = <List<List<String>>>[];
+    await pumpPrompt(
+      tester,
+      const QuestionPrompt(
+        itemId: 'i',
+        requestId: 'r',
+        tier: 1,
+        questions: [
+          QuestionField(
+            key: 'k',
+            question: 'Pick many',
+            description: '',
+            options: [QuestionOption(label: 'Alpha', description: '')],
+            multiple: true,
+            custom: false,
+          ),
+        ],
+      ),
+      onAnswerQuestion: answers.add,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('question-submit')));
+    await tester.pump();
+    expect(answers, isEmpty);
+  });
+
+  testWidgets('the option description is part of the tap target', (
+    tester,
+  ) async {
+    final answers = <List<List<String>>>[];
+    await pumpPrompt(
+      tester,
+      const QuestionPrompt(
+        itemId: 'i',
+        requestId: 'r',
+        tier: 1,
+        questions: [
+          QuestionField(
+            key: 'k',
+            question: 'Pick one',
+            description: '',
+            options: [QuestionOption(label: 'Alpha', description: 'tap me')],
+            multiple: true,
+            custom: false,
+          ),
+        ],
+      ),
+      onAnswerQuestion: answers.add,
+    );
+
+    await tester.tap(find.text('tap me'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('question-submit')));
+    await tester.pump();
+    expect(answers.single, [
+      ['Alpha'],
+    ]);
+  });
+
   testWidgets('multiple questions collect every chosen option', (tester) async {
     final answers = <List<List<String>>>[];
     await pumpPrompt(

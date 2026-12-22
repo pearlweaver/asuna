@@ -12,10 +12,8 @@ class SaoSectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text.toUpperCase(),
-      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            color: context.sao.muted,
-            letterSpacing: 0.6,
-          ),
+      style: Theme.of(context).textTheme.labelSmall
+          ?.copyWith(color: context.sao.muted, letterSpacing: 0.6),
     );
   }
 }

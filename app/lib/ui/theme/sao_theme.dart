@@ -149,11 +149,37 @@ class Sao {
     final textTheme = base.textTheme
         .apply(fontFamily: font, bodyColor: c.text, displayColor: c.text)
         .copyWith(
-          headlineSmall: TextStyle(fontFamily: font, fontSize: 24, height: 1.2, color: c.text),
-          titleMedium: TextStyle(fontFamily: font, fontSize: 15, height: 1.2, color: c.text),
-          bodyMedium: TextStyle(fontFamily: font, fontSize: 13, height: 1.35, color: c.text),
-          bodySmall: TextStyle(fontFamily: font, fontSize: 12, height: 1.3, color: c.muted),
-          labelSmall: TextStyle(fontFamily: font, fontSize: 10, height: 1.2, color: c.muted, letterSpacing: 0.6),
+          headlineSmall: TextStyle(
+            fontFamily: font,
+            fontSize: 24,
+            height: 1.2,
+            color: c.text,
+          ),
+          titleMedium: TextStyle(
+            fontFamily: font,
+            fontSize: 15,
+            height: 1.2,
+            color: c.text,
+          ),
+          bodyMedium: TextStyle(
+            fontFamily: font,
+            fontSize: 13,
+            height: 1.35,
+            color: c.text,
+          ),
+          bodySmall: TextStyle(
+            fontFamily: font,
+            fontSize: 12,
+            height: 1.3,
+            color: c.muted,
+          ),
+          labelSmall: TextStyle(
+            fontFamily: font,
+            fontSize: 10,
+            height: 1.2,
+            color: c.muted,
+            letterSpacing: 0.6,
+          ),
         );
 
     return base.copyWith(
@@ -180,7 +206,8 @@ class Sao {
         thickness: WidgetStateProperty.all(4),
         radius: Radius.zero,
         thumbColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.hovered) ? c.hairlineStrong : c.hairline,
+          (s) =>
+              s.contains(WidgetState.hovered) ? c.hairlineStrong : c.hairline,
         ),
         crossAxisMargin: 2,
       ),
@@ -221,8 +248,17 @@ extension SaoLookup on BuildContext {
 
   /// Panel surface: hairline border, no elevation, glow instead of shadow.
   BoxDecoration get saoPanel => BoxDecoration(
-        color: sao.panel,
-        border: Border.all(color: sao.panelEdge),
-        boxShadow: [BoxShadow(color: sao.glow, blurRadius: 24, spreadRadius: 0)],
-      );
+    color: sao.panel,
+    border: Border.all(color: sao.panelEdge),
+    boxShadow: [BoxShadow(color: sao.glow, blurRadius: 24, spreadRadius: 0)],
+  );
+}
+
+extension SaoAccentText on SaoColors {
+  /// Amber that stays readable as *text*.
+  ///
+  /// The fill tone (#EBA601) is ~2:1 on light surfaces and fails AA, so light
+  /// mode uses a darker amber for text while fills and borders keep the
+  /// reference color.
+  Color get selectionText => isDark ? selection : const Color(0xFF8F6200);
 }

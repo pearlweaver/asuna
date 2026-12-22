@@ -10,6 +10,7 @@ import 'package:perla/data/models/reminders.dart';
 import 'package:perla/ui/theme/sao_theme.dart';
 import 'package:perla/ui/widgets/panel.dart';
 import 'package:perla/ui/widgets/ring_icon.dart';
+import 'package:perla/ui/widgets/sao_window.dart';
 import 'package:perla/ui/widgets/section_label.dart';
 import 'package:perla/ui/widgets/selection_bar.dart';
 
@@ -160,11 +161,45 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _clearCache() async {
+    final confirmed = await showSaoWindow<bool>(
+      context,
+      title: 'Clear cache',
+      onConfirm: () => Navigator.of(context).pop(true),
+      onCancel: () => Navigator.of(context).pop(false),
+      child: Text(
+        'Delete cached history, reminders and drive listings? Queued messages are kept.',
+        style: TextStyle(
+          fontFamily: 'SAOUI',
+          fontSize: 13,
+          color: context.sao.text,
+        ),
+      ),
+    );
+    if (confirmed != true) return;
     await clearCache(ref.read(databaseProvider));
+    if (!mounted) return;
     ref.invalidate(cacheInfoProvider);
+    setState(() => _gateStatus = (text: 'Cache cleared.', error: false));
   }
 
-  Future<void> _signOut() => ref.read(authControllerProvider).signOut();
+  Future<void> _signOut() async {
+    final confirmed = await showSaoWindow<bool>(
+      context,
+      title: 'Sign out',
+      onConfirm: () => Navigator.of(context).pop(true),
+      onCancel: () => Navigator.of(context).pop(false),
+      child: Text(
+        'Forget the session token on this device? Offline cache stays.',
+        style: TextStyle(
+          fontFamily: 'SAOUI',
+          fontSize: 13,
+          color: context.sao.text,
+        ),
+      ),
+    );
+    if (confirmed != true) return;
+    await ref.read(authControllerProvider).signOut();
+  }
 
   @override
   Widget build(BuildContext context) {

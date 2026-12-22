@@ -225,6 +225,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     recording: _recording,
                     onMicTap: _mic,
                     errorText: _composerError,
+                    onDismissError: () => setState(() => _composerError = null),
                   ),
                 ],
               );

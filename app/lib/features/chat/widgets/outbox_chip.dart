@@ -57,7 +57,7 @@ class OutboxChip extends StatelessWidget {
           _ChipAction(
             key: const ValueKey('outbox-retry'),
             label: 'RETRY',
-            color: sao.selection,
+            color: sao.selectionText,
             onTap: onRetry!,
           ),
         if (status == MessageStatus.failed && onDismiss != null)
@@ -91,7 +91,8 @@ class _ChipAction extends StatelessWidget {
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        // Generous vertical padding: a 9 px label alone is a tiny tap target.
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
         decoration: BoxDecoration(
           border: Border.all(color: color.withValues(alpha: .5)),
         ),

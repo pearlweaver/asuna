@@ -13,11 +13,12 @@ import 'package:perla/features/drive/drive_providers.dart';
 import 'package:perla/features/gate/gate_screen.dart';
 import 'package:perla/features/history/history_providers.dart';
 import 'package:perla/features/reminders/reminders_providers.dart';
+import 'package:perla/features/settings/settings_panel.dart';
 import 'package:perla/features/settings/settings_providers.dart';
-import 'package:perla/features/settings/settings_screen.dart';
 import 'package:perla/ui/layout/destinations.dart';
 import 'package:perla/ui/layout/shell.dart';
 import 'package:perla/ui/layout/shell_controller.dart';
+import 'package:perla/ui/theme/sao_theme.dart';
 
 /// The app root: the Link Start gate while auth asks for it, the shell
 /// otherwise.
@@ -133,7 +134,12 @@ class _RootScreenState extends ConsumerState<RootScreen>
   Future<void> _openSettings() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (context) => const Scaffold(body: SettingsScreen()),
+        // The panel carries its own header and close ring: on desktop there
+        // is no system back gesture to escape a bare screen.
+        builder: (context) => Scaffold(
+          backgroundColor: context.sao.canvas,
+          body: SettingsPanel(onClose: () => Navigator.of(context).maybePop()),
+        ),
       ),
     );
   }

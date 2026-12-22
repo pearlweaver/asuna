@@ -280,8 +280,7 @@ class _FakeHistoryRepository extends HistoryRepository {
   final Cached<List<HistoryEntry>> dayResult;
 
   @override
-  Future<Cached<List<String>>> days({bool refresh = false}) async =>
-      daysResult;
+  Future<Cached<List<String>>> days({bool refresh = false}) async => daysResult;
 
   @override
   Future<Cached<List<HistoryEntry>>> day(

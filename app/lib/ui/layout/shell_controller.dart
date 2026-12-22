@@ -100,6 +100,7 @@ class DaemonStatusNotifier extends Notifier<DaemonStatus> {
 }
 
 /// The daemon's current reachability, kept live from the connectivity poller.
-final daemonStatusProvider = NotifierProvider<DaemonStatusNotifier, DaemonStatus>(
-  DaemonStatusNotifier.new,
-);
+final daemonStatusProvider =
+    NotifierProvider<DaemonStatusNotifier, DaemonStatus>(
+      DaemonStatusNotifier.new,
+    );

@@ -2,8 +2,10 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:perla/core/api/api_client.dart';
 import 'package:perla/core/audio/tts_player.dart';
@@ -204,6 +206,52 @@ void main() {
     expect(find.byType(SettingsScreen), findsNothing);
   });
 
+  testWidgets('the system back gesture closes the settings overlay', (
+    tester,
+  ) async {
+    await pumpShell(tester, size: const Size(1400, 900));
+    await tester.tap(find.byKey(const ValueKey('settings-ring')));
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsScreen), findsOneWidget);
+
+    // The Android back button, as the platform sends it.
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'flutter/navigation',
+      const JSONMethodCodec().encodeMethodCall(const MethodCall('popRoute')),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SettingsScreen), findsNothing);
+  });
+
+  testWidgets('the desktop rail swaps to the selected icon variant', (
+    tester,
+  ) async {
+    await pumpShell(tester, size: const Size(1400, 900));
+
+    // Chat (index 0) is the initial destination: its ring must use the _on
+    // asset, and the others their resting asset.
+    String assetOf(int index) {
+      final svg = tester.widget<SvgPicture>(
+        find.descendant(
+          of: find.byKey(ValueKey('ring-$index')),
+          matching: find.byType(SvgPicture),
+        ),
+      );
+      return (svg.bytesLoader as SvgAssetLoader).assetName;
+    }
+
+    expect(assetOf(0), 'assets/icons/chat_on.svg');
+    expect(assetOf(1), 'assets/icons/drive.svg');
+
+    await tester.tap(find.byKey(const ValueKey('ring-1')));
+    await tester.pump();
+
+    expect(assetOf(0), 'assets/icons/chat.svg');
+    expect(assetOf(1), 'assets/icons/drive_on.svg');
+  });
+
   testWidgets('history file and voice rows reach the shell actions', (
     tester,
   ) async {
@@ -261,8 +309,9 @@ void main() {
     final container = ProviderScope.containerOf(
       tester.element(find.byType(Shell)),
     );
-    (container.read(daemonStatusProvider.notifier) as _MutableDaemonStatus)
-        .set(DaemonStatus.offline);
+    (container.read(daemonStatusProvider.notifier) as _MutableDaemonStatus).set(
+      DaemonStatus.offline,
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('ONLINE'), findsNothing);
@@ -278,10 +327,7 @@ void main() {
       overrides: [
         authStateProvider.overrideWith(
           () => _MutableAuthState(
-            const AuthState(
-              elevated: true,
-              elevationRemaining: Duration.zero,
-            ),
+            const AuthState(elevated: true, elevationRemaining: Duration.zero),
           ),
         ),
       ],
@@ -293,13 +339,15 @@ void main() {
     final container = ProviderScope.containerOf(
       tester.element(find.byType(Shell)),
     );
-    container.read(authStateProvider.notifier).publish(
-      AuthState(
-        token: 'next',
-        elevated: true,
-        elevationRemaining: Duration.zero,
-      ),
-    );
+    container
+        .read(authStateProvider.notifier)
+        .publish(
+          AuthState(
+            token: 'next',
+            elevated: true,
+            elevationRemaining: Duration.zero,
+          ),
+        );
     await tester.pump();
 
     expect(tester.takeException(), isNull);
@@ -316,14 +364,10 @@ void main() {
     expect(container.read(chatVisibleProvider), isFalse);
 
     container.read(appResumedProvider.notifier).set(true);
-    container
-        .read(shellControllerProvider.notifier)
-        .select(Destination.drive);
+    container.read(shellControllerProvider.notifier).select(Destination.drive);
     expect(container.read(chatVisibleProvider), isFalse);
 
-    container
-        .read(shellControllerProvider.notifier)
-        .select(Destination.chat);
+    container.read(shellControllerProvider.notifier).select(Destination.chat);
     container
         .read(authStateProvider.notifier)
         .publish(const AuthState(gateVisible: true));

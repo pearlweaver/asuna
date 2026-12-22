@@ -116,10 +116,22 @@ class _QuestionBodyState extends State<_QuestionBody> {
         _chosen[index] = {label};
       }
     });
-    if (widget.questions.length == 1 && !field.multiple) {
+    // A lone single-choice field with no free-text option can be answered by
+    // the tap itself; anything else still needs the SUBMIT action.
+    if (_autoSubmits) {
       widget.onAnswer(_answers);
     }
   }
+
+  /// True when the only question is single-choice and has no custom input,
+  /// so tapping an option is a complete answer.
+  bool get _autoSubmits {
+    if (widget.questions.length != 1) return false;
+    final only = widget.questions.single;
+    return !only.multiple && !only.custom;
+  }
+
+  bool get _hasAnswer => _answers.any((a) => a.isNotEmpty);
 
   @override
   Widget build(BuildContext context) {
@@ -131,12 +143,16 @@ class _QuestionBodyState extends State<_QuestionBody> {
           for (var i = 0; i < widget.questions.length; i++)
             _section(i, widget.questions[i]),
           const SizedBox(height: 12),
-          _PromptAction(
-            key: const ValueKey('question-submit'),
-            label: 'SUBMIT',
-            color: sao.selection,
-            onTap: () => widget.onAnswer(_answers),
-          ),
+          if (!_autoSubmits)
+            _PromptAction(
+              key: const ValueKey('question-submit'),
+              label: 'SUBMIT',
+              color: _hasAnswer ? sao.selectionText : sao.muted,
+              onTap: () {
+                if (!_hasAnswer) return;
+                widget.onAnswer(_answers);
+              },
+            ),
         ],
       ),
     );
@@ -168,24 +184,35 @@ class _QuestionBodyState extends State<_QuestionBody> {
               ),
             ),
           for (var o = 0; o < field.options.length; o++) ...[
-            SaoSelectionRow(
-              key: ValueKey('question-$index-option-$o'),
-              label: field.options[o].label,
-              selected: _chosen[index].contains(field.options[o].label),
+            // The description belongs to the option's tap target, not beside
+            // it: one gesture area per option.
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
               onTap: () => _select(index, field, field.options[o].label),
-            ),
-            if (field.options[o].description.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(left: 10, bottom: 2),
-                child: Text(
-                  field.options[o].description,
-                  style: TextStyle(
-                    fontFamily: 'SAOUI',
-                    fontSize: 10,
-                    color: sao.muted,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SaoSelectionRow(
+                    key: ValueKey('question-$index-option-$o'),
+                    label: field.options[o].label,
+                    selected: _chosen[index].contains(field.options[o].label),
+                    onTap: () => _select(index, field, field.options[o].label),
                   ),
-                ),
+                  if (field.options[o].description.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 10, bottom: 2),
+                      child: Text(
+                        field.options[o].description,
+                        style: TextStyle(
+                          fontFamily: 'SAOUI',
+                          fontSize: 10,
+                          color: sao.muted,
+                        ),
+                      ),
+                    ),
+                ],
               ),
+            ),
           ],
           if (field.custom)
             TextField(
@@ -243,7 +270,7 @@ class _PermissionBody extends StatelessWidget {
               _CircleAction(
                 key: const ValueKey('permission-always'),
                 label: 'ALWAYS',
-                color: sao.selection,
+                color: sao.selectionText,
                 glyph: _CircleGlyph.double,
                 onTap: () => onAnswer('always'),
               ),

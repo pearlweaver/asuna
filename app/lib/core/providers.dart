@@ -166,7 +166,8 @@ List<Override> appOverrides({
         clock: const SystemClock(),
         // A 401 on any read returns to the gate (when online) while the
         // cached view stays on screen.
-        onUnauthorized: () => ref.read(authControllerProvider).handleUnauthorized(),
+        onUnauthorized: () =>
+            ref.read(authControllerProvider).handleUnauthorized(),
       ),
     ),
     remindersRepositoryProvider.overrideWith(
@@ -175,7 +176,8 @@ List<Override> appOverrides({
         db: ref.watch(databaseProvider),
         online: ref.watch(connectivityControllerProvider),
         clock: const SystemClock(),
-        onUnauthorized: () => ref.read(authControllerProvider).handleUnauthorized(),
+        onUnauthorized: () =>
+            ref.read(authControllerProvider).handleUnauthorized(),
       ),
     ),
     historyRepositoryProvider.overrideWith(
@@ -184,7 +186,8 @@ List<Override> appOverrides({
         db: ref.watch(databaseProvider),
         online: ref.watch(connectivityControllerProvider),
         clock: const SystemClock(),
-        onUnauthorized: () => ref.read(authControllerProvider).handleUnauthorized(),
+        onUnauthorized: () =>
+            ref.read(authControllerProvider).handleUnauthorized(),
       ),
     ),
     actionsRepositoryProvider.overrideWith(

@@ -17,10 +17,9 @@ import 'package:perla/features/chat/widgets/prompt_window.dart';
 import 'package:perla/features/drive/drive_screen.dart';
 import 'package:perla/features/history/history_screen.dart';
 import 'package:perla/features/reminders/reminders_screen.dart';
-import 'package:perla/features/settings/settings_screen.dart';
+import 'package:perla/features/settings/settings_panel.dart';
 import 'package:perla/ui/theme/sao_theme.dart';
 import 'package:perla/ui/widgets/sao_window.dart';
-import 'package:perla/ui/widgets/section_label.dart';
 
 import 'desktop_shell.dart';
 import 'destinations.dart';
@@ -62,8 +61,26 @@ class Shell extends ConsumerWidget {
                 desktop
                     ? const DesktopShell(body: body)
                     : const MobileShell(body: body),
-                if (settingsOpen) const _SettingsOverlay(),
-                if (prompt != null) _PromptOverlay(prompt: prompt, chat: chat),
+                // Overlays swallow the system back gesture instead of letting
+                // it pop the route behind them: settings closes, a prompt
+                // stays until it is answered (the daemon owns its timeout).
+                if (settingsOpen)
+                  PopScope(
+                    canPop: false,
+                    onPopInvokedWithResult: (didPop, _) {
+                      if (!didPop) {
+                        ref
+                            .read(shellControllerProvider.notifier)
+                            .closeSettings();
+                      }
+                    },
+                    child: const _SettingsOverlay(),
+                  ),
+                if (prompt != null)
+                  PopScope(
+                    canPop: false,
+                    child: _PromptOverlay(prompt: prompt, chat: chat),
+                  ),
               ],
             );
           },
@@ -109,8 +126,7 @@ class _DestinationHostState extends ConsumerState<_DestinationHost> {
   /// client's byte GET. A failure surfaces in a window, and a 401 also asks
   /// auth for the gate.
   Future<void> _openHistoryFile(FileRef file) async {
-    final path =
-        '/api/files/${file.id}/${Uri.encodeComponent(file.filename)}';
+    final path = '/api/files/${file.id}/${Uri.encodeComponent(file.filename)}';
     try {
       final bytes = await ref.read(apiClientProvider).getBytes(path);
       if (!mounted) return;
@@ -192,6 +208,8 @@ class _DestinationHostState extends ConsumerState<_DestinationHost> {
               .read(shellControllerProvider.notifier)
               .select(Destination.reminders),
           onClearChat: () => setState(() => _chatEpoch++),
+          onOpenSettings: () =>
+              ref.read(shellControllerProvider.notifier).openSettings(),
         ),
       ],
     );
@@ -249,87 +267,8 @@ class _SettingsOverlay extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sao = context.sao;
-    return ColoredBox(
-      color: sao.canvas,
-      child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-              child: Row(
-                children: [
-                  const SaoSectionLabel('Settings'),
-                  const Spacer(),
-                  _CloseRing(
-                    onTap: () => ref
-                        .read(shellControllerProvider.notifier)
-                        .closeSettings(),
-                  ),
-                ],
-              ),
-            ),
-            const SaoDivider(),
-            const Expanded(child: SettingsScreen()),
-          ],
-        ),
-      ),
+    return SettingsPanel(
+      onClose: () => ref.read(shellControllerProvider.notifier).closeSettings(),
     );
   }
-}
-
-/// A hairline ring with a painted X, the settings overlay's dismiss action.
-class _CloseRing extends StatelessWidget {
-  const _CloseRing({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final sao = context.sao;
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-        key: const ValueKey('settings-close'),
-        width: 28,
-        height: 28,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: sao.danger),
-        ),
-        child: CustomPaint(painter: _CrossPainter(color: sao.danger)),
-      ),
-    );
-  }
-}
-
-class _CrossPainter extends CustomPainter {
-  const _CrossPainter({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final radius = size.shortestSide * .18;
-    final stroke = Paint()
-      ..color = color
-      ..strokeWidth = 1.4
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(
-      center + Offset(-radius, -radius),
-      center + Offset(radius, radius),
-      stroke,
-    );
-    canvas.drawLine(
-      center + Offset(radius, -radius),
-      center + Offset(-radius, radius),
-      stroke,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_CrossPainter oldDelegate) => oldDelegate.color != color;
 }

@@ -176,10 +176,7 @@ void main() {
     final backend = _Backend();
     final service = NotificationService(backend: backend, clock: _Clock());
     var enabled = false;
-    final gated = GatedReplyNotifier(
-      inner: service,
-      enabled: () => enabled,
-    );
+    final gated = GatedReplyNotifier(inner: service, enabled: () => enabled);
 
     await gated.notifyReply('muted');
     expect(backend.shown, isEmpty);

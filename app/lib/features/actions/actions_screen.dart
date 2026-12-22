@@ -78,13 +78,22 @@ const _actionLabels = {
 /// (opening reminders, resetting the chat view) are injected callbacks: the
 /// shell owns navigation and the chat transcript.
 class ActionsScreen extends ConsumerStatefulWidget {
-  const ActionsScreen({super.key, this.onOpenReminders, this.onClearChat});
+  const ActionsScreen({
+    super.key,
+    this.onOpenReminders,
+    this.onClearChat,
+    this.onOpenSettings,
+  });
 
   /// Opens the reminders destination; supplied by the shell.
   final VoidCallback? onOpenReminders;
 
   /// Resets the chat view; supplied by the shell.
   final VoidCallback? onClearChat;
+
+  /// Opens the settings panel; supplied by the shell. Offered when a session
+  /// expires so the message is not a dead end.
+  final VoidCallback? onOpenSettings;
 
   @override
   ConsumerState<ActionsScreen> createState() => _ActionsScreenState();
@@ -95,6 +104,14 @@ class _ActionsScreenState extends ConsumerState<ActionsScreen> {
   bool _busy = false;
 
   ActionsRepository get _repository => ref.read(actionsRepositoryProvider);
+
+  /// The busy flag is re-entrancy protection AND visible state: every change
+  /// goes through setState so the header shows WORKING and the list stops
+  /// accepting taps while a dispatch runs.
+  void _setBusy(bool busy) {
+    if (!mounted) return;
+    setState(() => _busy = busy);
+  }
 
   void _onApiError(ApiException error) {
     if (error.isUnauthorized) {
@@ -139,7 +156,7 @@ class _ActionsScreenState extends ConsumerState<ActionsScreen> {
       if (target == null || !mounted) return;
     }
 
-    _busy = true;
+    _setBusy(true);
     try {
       final result = await _repository.quickAction(action, target: target);
       if (!mounted) return;
@@ -154,7 +171,7 @@ class _ActionsScreenState extends ConsumerState<ActionsScreen> {
       if (!mounted) return;
       await _showMessage(_label(action), error.message, error: true);
     } finally {
-      if (mounted) _busy = false;
+      _setBusy(false);
     }
   }
 
@@ -171,7 +188,7 @@ class _ActionsScreenState extends ConsumerState<ActionsScreen> {
       if (target == null || !mounted) return;
     }
 
-    _busy = true;
+    _setBusy(true);
     try {
       final result = await _repository.scopedCommand(
         command.name,
@@ -188,7 +205,7 @@ class _ActionsScreenState extends ConsumerState<ActionsScreen> {
         error: true,
       );
     } finally {
-      if (mounted) _busy = false;
+      _setBusy(false);
     }
   }
 
@@ -196,29 +213,48 @@ class _ActionsScreenState extends ConsumerState<ActionsScreen> {
 
   Future<void> _checkSession() async {
     if (_busy) return;
-    _busy = true;
+    _setBusy(true);
     try {
       final valid = await _repository.checkSession();
       if (!mounted) return;
-      await _showMessage(
-        'Session',
-        valid
-            ? 'Session is valid.'
-            : 'Session expired. Unlock again from Settings.',
-        error: !valid,
-      );
+      if (valid) {
+        await _showMessage('Session', 'Session is valid.');
+      } else {
+        await _showSessionExpired();
+      }
     } on ApiException catch (error) {
       _onApiError(error);
       if (!mounted) return;
       await _showMessage('Session', error.message, error: true);
     } finally {
-      if (mounted) _busy = false;
+      _setBusy(false);
     }
   }
 
+  /// A 401 left the session dead: offer the way to unlock again instead of
+  /// telling the user to find Settings themselves.
+  Future<void> _showSessionExpired() => _showSaoDialog<void>(
+    context,
+    builder: (dialogContext) => SaoWindow(
+      title: 'Session',
+      confirmTooltip: 'Open settings',
+      cancelTooltip: 'Close',
+      onConfirm: () {
+        Navigator.of(dialogContext).pop();
+        widget.onOpenSettings?.call();
+      },
+      onCancel: () => Navigator.of(dialogContext).pop(),
+      child: Text(
+        'Session expired. Unlock again from Settings.',
+        key: const ValueKey('action-result'),
+        style: _messageStyle(dialogContext, color: dialogContext.sao.danger),
+      ),
+    ),
+  );
+
   Future<void> _restartService() async {
     if (_busy) return;
-    _busy = true;
+    _setBusy(true);
     try {
       await _repository.restartService();
       if (!mounted) return;
@@ -231,7 +267,7 @@ class _ActionsScreenState extends ConsumerState<ActionsScreen> {
       if (!mounted) return;
       await _showMessage('Restart service', error.message, error: true);
     } finally {
-      if (mounted) _busy = false;
+      _setBusy(false);
     }
   }
 
@@ -349,6 +385,20 @@ class _ActionsScreenState extends ConsumerState<ActionsScreen> {
                 children: [
                   const SaoSectionLabel('Actions'),
                   const Spacer(),
+                  if (_busy)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: Text(
+                        'WORKING',
+                        key: const ValueKey('actions-busy'),
+                        style: TextStyle(
+                          fontFamily: 'SAOUI',
+                          fontSize: 9,
+                          letterSpacing: 1,
+                          color: sao.muted,
+                        ),
+                      ),
+                    ),
                   Text(
                     elevated ? 'FULL MODE' : 'STANDARD',
                     key: const ValueKey('actions-auth-mode'),
@@ -363,40 +413,43 @@ class _ActionsScreenState extends ConsumerState<ActionsScreen> {
               ),
             ),
             Expanded(
-              child: ListView(
-                children: [
-                  _section('Quick actions', [
-                    _ActionGrid(onRun: _runQuickAction),
-                  ]),
-                  _section('Commands', [
-                    commands.when(
-                      data: _commandRows,
-                      loading: () => const _Note('LOADING'),
-                      error: (error, stack) => SaoSelectionRow(
-                        key: const ValueKey('commands-retry'),
-                        label: 'Commands unavailable - retry',
-                        onTap: () => ref.invalidate(scopedCommandsProvider),
+              child: AbsorbPointer(
+                absorbing: _busy,
+                child: ListView(
+                  children: [
+                    _section('Quick actions', [
+                      _ActionGrid(onRun: _runQuickAction),
+                    ]),
+                    _section('Commands', [
+                      commands.when(
+                        data: _commandRows,
+                        loading: () => const _Note('LOADING'),
+                        error: (error, stack) => SaoSelectionRow(
+                          key: const ValueKey('commands-retry'),
+                          label: 'Commands unavailable - retry',
+                          onTap: () => ref.invalidate(scopedCommandsProvider),
+                        ),
                       ),
-                    ),
-                  ]),
-                  _section('Session', [
-                    SaoSelectionRow(
-                      key: const ValueKey('session-check'),
-                      label: 'Check session',
-                      onTap: _checkSession,
-                    ),
-                    SaoSelectionRow(
-                      key: const ValueKey('session-restart'),
-                      label: 'Restart companion service',
-                      onTap: _restartService,
-                    ),
-                    SaoSelectionRow(
-                      key: const ValueKey('session-clear-chat'),
-                      label: 'Clear chat view',
-                      onTap: widget.onClearChat == null ? null : _clearChat,
-                    ),
-                  ]),
-                ],
+                    ]),
+                    _section('Session', [
+                      SaoSelectionRow(
+                        key: const ValueKey('session-check'),
+                        label: 'Check session',
+                        onTap: _checkSession,
+                      ),
+                      SaoSelectionRow(
+                        key: const ValueKey('session-restart'),
+                        label: 'Restart companion service',
+                        onTap: _restartService,
+                      ),
+                      SaoSelectionRow(
+                        key: const ValueKey('session-clear-chat'),
+                        label: 'Clear chat view',
+                        onTap: widget.onClearChat == null ? null : _clearChat,
+                      ),
+                    ]),
+                  ],
+                ),
               ),
             ),
           ],

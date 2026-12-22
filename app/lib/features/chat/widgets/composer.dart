@@ -60,6 +60,7 @@ class Composer extends StatefulWidget {
     this.recording = false,
     this.onMicTap,
     this.errorText,
+    this.onDismissError,
     this.pickImages,
     this.pickFiles,
   });
@@ -82,6 +83,9 @@ class Composer extends StatefulWidget {
 
   /// Error line under the field, e.g. a denied microphone.
   final String? errorText;
+
+  /// Clears the parent-owned error (the dismiss glyph next to [errorText]).
+  final VoidCallback? onDismissError;
 
   final Future<List<PickedImage>> Function()? pickImages;
   final Future<List<PickedTextFile>> Function()? pickFiles;
@@ -150,6 +154,7 @@ class _ComposerState extends State<Composer> {
       _text.clear();
       _images.clear();
       _files.clear();
+      _localError = null;
     });
   }
 
@@ -176,7 +181,7 @@ class _ComposerState extends State<Composer> {
                 for (var i = 0; i < _images.length; i++)
                   _AttachmentChip(
                     key: ValueKey('composer-image-$i'),
-                    label: 'IMAGE',
+                    label: 'IMAGE ${i + 1}',
                     onRemove: () => setState(() => _images.removeAt(i)),
                   ),
                 for (var i = 0; i < _files.length; i++)
@@ -188,14 +193,40 @@ class _ComposerState extends State<Composer> {
               ],
             ),
           if (error != null)
-            Text(
-              error,
-              key: const ValueKey('composer-error'),
-              style: TextStyle(
-                fontFamily: 'SAOUI',
-                fontSize: 11,
-                color: sao.danger,
-              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Text(
+                    error,
+                    key: const ValueKey('composer-error'),
+                    style: TextStyle(
+                      fontFamily: 'SAOUI',
+                      fontSize: 11,
+                      color: sao.danger,
+                    ),
+                  ),
+                ),
+                GestureDetector(
+                  key: const ValueKey('composer-error-dismiss'),
+                  onTap: () {
+                    widget.onDismissError?.call();
+                    setState(() => _localError = null);
+                  },
+                  behavior: HitTestBehavior.opaque,
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Text(
+                      'x',
+                      style: TextStyle(
+                        fontFamily: 'SAOUI',
+                        fontSize: 12,
+                        color: sao.danger,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -310,23 +341,30 @@ class _AttachmentChip extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         spacing: 6,
         children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontFamily: 'SAOUI',
-              fontSize: 10,
-              color: sao.muted,
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: 'SAOUI',
+                fontSize: 10,
+                color: sao.muted,
+              ),
             ),
           ),
           GestureDetector(
             onTap: onRemove,
             behavior: HitTestBehavior.opaque,
-            child: Text(
-              'x',
-              style: TextStyle(
-                fontFamily: 'SAOUI',
-                fontSize: 11,
-                color: sao.danger,
+            child: Padding(
+              // The glyph is 11 px; the padding makes the tap target usable.
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+              child: Text(
+                'x',
+                style: TextStyle(
+                  fontFamily: 'SAOUI',
+                  fontSize: 11,
+                  color: sao.danger,
+                ),
               ),
             ),
           ),

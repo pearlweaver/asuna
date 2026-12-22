@@ -3,9 +3,9 @@ class FileRef {
   const FileRef({required this.filename, required this.id});
 
   factory FileRef.fromJson(Map<String, dynamic> json) => FileRef(
-        filename: (json['filename'] as String?) ?? '',
-        id: (json['id'] as String?) ?? '',
-      );
+    filename: (json['filename'] as String?) ?? '',
+    id: (json['id'] as String?) ?? '',
+  );
 
   final String filename;
   final String id;

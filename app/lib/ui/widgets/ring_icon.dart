@@ -10,8 +10,8 @@ import '../theme/sao_theme.dart';
 /// at 45% of [size] inside the ring.
 ///
 /// A plain [GestureDetector] by design: the theme disables ink splashes and
-/// the widget must not depend on the Material ink machinery. [tooltip] is
-/// reserved for a future version and is intentionally unused in v1.
+/// the widget must not depend on the Material ink machinery. [tooltip], when
+/// given, doubles as the accessibility label.
 class RingIconButton extends StatelessWidget {
   const RingIconButton({
     super.key,
@@ -26,14 +26,20 @@ class RingIconButton extends StatelessWidget {
   final bool selected;
   final VoidCallback? onTap;
 
-  /// Reserved; no tooltip is shown in v1.
+  /// Announced to assistive tech and shown as a long-press tooltip.
   final String? tooltip;
 
   final double size;
 
   @override
   Widget build(BuildContext context) {
-    return _Ring(asset: asset, selected: selected, onTap: onTap, size: size);
+    return _Ring(
+      asset: asset,
+      selected: selected,
+      onTap: onTap,
+      size: size,
+      tooltip: tooltip,
+    );
   }
 }
 
@@ -84,6 +90,7 @@ class _Ring extends StatelessWidget {
     this.containerKey,
     this.onTap,
     this.size = 40,
+    this.tooltip,
   });
 
   final String asset;
@@ -91,11 +98,12 @@ class _Ring extends StatelessWidget {
   final Key? containerKey;
   final VoidCallback? onTap;
   final double size;
+  final String? tooltip;
 
   @override
   Widget build(BuildContext context) {
     final sao = context.sao;
-    return GestureDetector(
+    final ring = GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Container(
@@ -112,6 +120,17 @@ class _Ring extends StatelessWidget {
           ),
         ),
         child: SvgPicture.asset(asset, width: size * 0.45),
+      ),
+    );
+    final label = tooltip;
+    if (label == null) return ring;
+    return Semantics(
+      button: true,
+      label: label,
+      child: Tooltip(
+        message: label,
+        waitDuration: const Duration(milliseconds: 500),
+        child: ring,
       ),
     );
   }

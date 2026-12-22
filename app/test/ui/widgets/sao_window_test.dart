@@ -32,7 +32,7 @@ void main() {
     );
     expect(
       (confirmRing.decoration! as BoxDecoration).border,
-      Border.all(color: const Color(0xFF3278BE)),
+      Border.all(color: SaoColors.dark.link),
     );
     final cancelRing = tester.widget<Container>(
       find.byKey(const ValueKey('window-cancel')),

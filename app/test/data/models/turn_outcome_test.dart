@@ -66,7 +66,11 @@ void main() {
   });
   test('confirm, interrupted and voice replies', () {
     expect(
-      parseTurnOutcome({'text': 'sure?', 'confirm_required': true, 'action': 'lock'}),
+      parseTurnOutcome({
+        'text': 'sure?',
+        'confirm_required': true,
+        'action': 'lock',
+      }),
       isA<TurnConfirm>(),
     );
     expect(

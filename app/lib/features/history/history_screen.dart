@@ -461,7 +461,8 @@ class _TodayTag extends StatelessWidget {
           fontFamily: 'SAOUI',
           fontSize: 8,
           letterSpacing: 1,
-          color: sao.hairlineStrong,
+          // hairlineStrong is a border tone (~2:1 as text); muted is readable.
+          color: sao.muted,
         ),
       ),
     );

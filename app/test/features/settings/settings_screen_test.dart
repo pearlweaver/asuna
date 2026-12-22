@@ -126,6 +126,9 @@ void main() {
     await tester.ensureVisible(signOut);
     await tester.tap(signOut);
     await tester.pumpAndSettle();
+    // Signing out now asks first.
+    await tester.tap(find.byKey(const ValueKey('window-confirm')));
+    await tester.pumpAndSettle();
 
     expect(await tokenStore.read(), isNull);
   });
@@ -265,6 +268,9 @@ void main() {
     final clear = find.byKey(const ValueKey('clear-cache'));
     await tester.ensureVisible(clear);
     await tester.tap(clear);
+    await tester.pumpAndSettle();
+    // Clearing the cache now asks first.
+    await tester.tap(find.byKey(const ValueKey('window-confirm')));
     await tester.pumpAndSettle();
 
     expect(await db.historyDao.entriesForDay('2026-12-20'), isEmpty);

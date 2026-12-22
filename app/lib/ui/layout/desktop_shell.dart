@@ -62,7 +62,9 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
                     key: const ValueKey('ring-rail-vertical'),
                     assets: [
                       for (final destination in Destination.values)
-                        destination.icon,
+                        destination == shell.destination
+                            ? destination.iconSelected
+                            : destination.icon,
                     ],
                     selectedIndex: shell.destination.index,
                     onSelected: (index) => ref
@@ -194,7 +196,7 @@ class _StatusStrip extends ConsumerWidget {
         fontFamily: 'SAOUI',
         fontSize: 9,
         letterSpacing: 1,
-        color: online ? sao.selection : sao.muted,
+        color: online ? sao.selectionText : sao.muted,
       ),
     );
   }

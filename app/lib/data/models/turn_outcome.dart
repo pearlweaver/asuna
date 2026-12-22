@@ -82,13 +82,13 @@ class QuestionField {
   });
 
   factory QuestionField.fromJson(Map<String, dynamic> json) => QuestionField(
-        key: (json['key'] as String?) ?? '',
-        question: (json['question'] as String?) ?? '',
-        description: (json['description'] as String?) ?? '',
-        options: _parseOptions(json['options']),
-        multiple: json['multiple'] == true,
-        custom: json['custom'] == true,
-      );
+    key: (json['key'] as String?) ?? '',
+    question: (json['question'] as String?) ?? '',
+    description: (json['description'] as String?) ?? '',
+    options: _parseOptions(json['options']),
+    multiple: json['multiple'] == true,
+    custom: json['custom'] == true,
+  );
 
   final String key;
   final String question;
@@ -99,9 +99,9 @@ class QuestionField {
 
   static List<QuestionOption> _parseOptions(dynamic value) => value is List
       ? value
-          .whereType<Map<String, dynamic>>()
-          .map(QuestionOption.fromJson)
-          .toList()
+            .whereType<Map<String, dynamic>>()
+            .map(QuestionOption.fromJson)
+            .toList()
       : const <QuestionOption>[];
 }
 
@@ -109,11 +109,10 @@ class QuestionField {
 class QuestionOption {
   const QuestionOption({required this.label, required this.description});
 
-  factory QuestionOption.fromJson(Map<String, dynamic> json) =>
-      QuestionOption(
-        label: (json['label'] as String?) ?? '',
-        description: (json['description'] as String?) ?? '',
-      );
+  factory QuestionOption.fromJson(Map<String, dynamic> json) => QuestionOption(
+    label: (json['label'] as String?) ?? '',
+    description: (json['description'] as String?) ?? '',
+  );
 
   final String label;
   final String description;
@@ -124,9 +123,9 @@ class SentFile {
   const SentFile({required this.url, required this.filename});
 
   factory SentFile.fromJson(Map<String, dynamic> json) => SentFile(
-        url: (json['url'] as String?) ?? '',
-        filename: (json['filename'] as String?) ?? '',
-      );
+    url: (json['url'] as String?) ?? '',
+    filename: (json['filename'] as String?) ?? '',
+  );
 
   final String url;
   final String filename;
@@ -154,9 +153,9 @@ TurnOutcome parseTurnOutcome(Map<String, dynamic> json) {
       requestId: (json['request_id'] as String?) ?? '',
       questions: questions is List
           ? questions
-              .whereType<Map<String, dynamic>>()
-              .map(QuestionField.fromJson)
-              .toList()
+                .whereType<Map<String, dynamic>>()
+                .map(QuestionField.fromJson)
+                .toList()
           : const <QuestionField>[],
       tier: (json['tier'] as num?)?.toInt() ?? 0,
     );

@@ -607,11 +607,10 @@ void main() {
     adapter.onPost(
       '/api/text',
       data: {'message': 'hi', 'tier': 1},
-      (s) => s.reply(
-        200,
-        {'text': 'yo', 'tier': 1},
-        delay: const Duration(milliseconds: 100),
-      ),
+      (s) => s.reply(200, {
+        'text': 'yo',
+        'tier': 1,
+      }, delay: const Duration(milliseconds: 100)),
     );
     queue.setOnline(true);
     queue.setForeground(true);

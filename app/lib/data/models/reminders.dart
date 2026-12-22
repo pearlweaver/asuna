@@ -10,13 +10,13 @@ class Reminder {
   });
 
   factory Reminder.fromJson(Map<String, dynamic> json) => Reminder(
-        id: (json['id'] as String?) ?? '',
-        due: (json['due'] as String?) ?? '',
-        repeat: json['repeat'] as String?,
-        text: (json['text'] as String?) ?? '',
-        overdue: json['overdue'] == true,
-        delivered: json['delivered'] as String?,
-      );
+    id: (json['id'] as String?) ?? '',
+    due: (json['due'] as String?) ?? '',
+    repeat: json['repeat'] as String?,
+    text: (json['text'] as String?) ?? '',
+    overdue: json['overdue'] == true,
+    delivered: json['delivered'] as String?,
+  );
 
   final String id;
   final String due;
@@ -46,9 +46,6 @@ class ReminderBuckets {
   final List<Reminder> delivered;
 
   static List<Reminder> _parseList(dynamic value) => value is List
-      ? value
-          .whereType<Map<String, dynamic>>()
-          .map(Reminder.fromJson)
-          .toList()
+      ? value.whereType<Map<String, dynamic>>().map(Reminder.fromJson).toList()
       : const <Reminder>[];
 }

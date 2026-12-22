@@ -29,7 +29,7 @@ class SaoWindow extends StatelessWidget {
   final String cancelTooltip;
 
   /// SAO alert blue, from the reference window artwork.
-  static const _confirmBlue = Color(0xFF3278BE);
+  // (The glyph color now comes from sao.link, which is readable on both themes.)
 
   @override
   Widget build(BuildContext context) {
@@ -70,7 +70,9 @@ class SaoWindow extends StatelessWidget {
                   if (onConfirm != null)
                     _CircleAction(
                       containerKey: const ValueKey('window-confirm'),
-                      color: _confirmBlue,
+                      // sao.link: #3278BE is only 3.45:1 on the dark panel,
+                      // #4FA8E0 is 6.05:1.
+                      color: sao.link,
                       tooltip: confirmTooltip,
                       onTap: onConfirm,
                       cross: false,
@@ -103,6 +105,10 @@ Future<T?> showSaoWindow<T>(
   required String title,
   required Widget child,
   bool barrierDismissible = true,
+  VoidCallback? onConfirm,
+  VoidCallback? onCancel,
+  String confirmTooltip = 'Confirm',
+  String cancelTooltip = 'Cancel',
 }) {
   return showGeneralDialog<T>(
     context: context,
@@ -121,7 +127,14 @@ Future<T?> showSaoWindow<T>(
               // fields, buttons) keeps working without painting a surface.
               child: Material(
                 type: MaterialType.transparency,
-                child: SaoWindow(title: title, child: child),
+                child: SaoWindow(
+                  title: title,
+                  onConfirm: onConfirm,
+                  onCancel: onCancel,
+                  confirmTooltip: confirmTooltip,
+                  cancelTooltip: cancelTooltip,
+                  child: child,
+                ),
               ),
             ),
           ),

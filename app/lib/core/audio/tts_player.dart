@@ -37,7 +37,8 @@ TtsPlayer createTtsPlayer({
   required String? Function() token,
   TtsPlayer Function()? createUrlPlayer,
 }) {
-  final urlPlayer = createUrlPlayer?.call() ??
+  final urlPlayer =
+      createUrlPlayer?.call() ??
       JustAudioTtsPlayer(baseUrl: baseUrl, token: token);
   if (isLinux && isLocalSource) {
     return DaemonTtsPlayer(api: api, clipPlayer: urlPlayer);

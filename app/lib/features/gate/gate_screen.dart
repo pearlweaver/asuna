@@ -93,106 +93,121 @@ class _GateScreenState extends State<GateScreen>
   Widget build(BuildContext context) {
     final sao = context.sao;
     final serverMissing = widget.settings.current.serverUrl.isEmpty;
-    final showSettings = serverMissing && widget.onOpenSettings != null;
 
     return ColoredBox(
       color: sao.canvas,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Opacity(
-            opacity: 0.4,
-            child: TechCircle(rotation: _rotation, size: 520),
-          ),
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 420),
-                // Material-transparent so the TextField keeps working without
-                // painting a surface, exactly like showSaoWindow does.
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: SaoWindow(
-                    title: 'LINK START',
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          'ENTER ACCESS CODE',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontFamily: 'SAOUI',
-                            fontSize: 11,
-                            letterSpacing: 2,
-                            color: sao.muted,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        TextField(
-                          key: const ValueKey('gate-password'),
-                          controller: _password,
-                          obscureText: true,
-                          enabled: !_busy,
-                          onSubmitted: (_) => _submit(),
-                          style: TextStyle(
-                            fontFamily: 'SAOUI',
-                            fontSize: 14,
-                            color: sao.text,
-                          ),
-                          decoration: const InputDecoration(
-                            hintText: 'Password',
-                          ),
-                        ),
-                        if (_error != null) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            _error!,
-                            key: const ValueKey('gate-error'),
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontFamily: 'SAOUI',
-                              fontSize: 12,
-                              color: sao.danger,
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 14),
-                        _UnlockButton(busy: _busy, onTap: _submit),
-                        if (showSettings) ...[
-                          const SizedBox(height: 14),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            spacing: 10,
+      child: SafeArea(
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Opacity(
+              opacity: 0.4,
+              child: TechCircle(rotation: _rotation, size: 520),
+            ),
+            LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    // Keeps the card vertically centred when it fits, and
+                    // scrollable instead of overflowing when the soft keyboard
+                    // shrinks the viewport.
+                    minHeight: (constraints.maxHeight - 48).clamp(
+                      0,
+                      double.infinity,
+                    ),
+                  ),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      // Material-transparent so the TextField keeps working without
+                      // painting a surface, exactly like showSaoWindow does.
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: SaoWindow(
+                          title: 'LINK START',
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               Text(
-                                'SERVER NOT CONFIGURED',
+                                'ENTER ACCESS CODE',
+                                textAlign: TextAlign.center,
                                 style: TextStyle(
                                   fontFamily: 'SAOUI',
-                                  fontSize: 10,
-                                  letterSpacing: 1,
+                                  fontSize: 11,
+                                  letterSpacing: 2,
                                   color: sao.muted,
                                 ),
                               ),
-                              RingIconButton(
-                                key: const ValueKey('gate-settings'),
-                                asset: 'assets/icons/settings.svg',
-                                selected: false,
-                                onTap: widget.onOpenSettings,
-                                size: 34,
+                              const SizedBox(height: 12),
+                              TextField(
+                                key: const ValueKey('gate-password'),
+                                controller: _password,
+                                obscureText: true,
+                                enabled: !_busy,
+                                onSubmitted: (_) => _submit(),
+                                style: TextStyle(
+                                  fontFamily: 'SAOUI',
+                                  fontSize: 14,
+                                  color: sao.text,
+                                ),
+                                decoration: const InputDecoration(
+                                  hintText: 'Password',
+                                ),
                               ),
+                              if (_error != null) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  _error!,
+                                  key: const ValueKey('gate-error'),
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontFamily: 'SAOUI',
+                                    fontSize: 12,
+                                    color: sao.danger,
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 14),
+                              _UnlockButton(busy: _busy, onTap: _submit),
+                              if (widget.onOpenSettings != null) ...[
+                                const SizedBox(height: 14),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  spacing: 10,
+                                  children: [
+                                    if (serverMissing)
+                                      Text(
+                                        'SERVER NOT CONFIGURED',
+                                        style: TextStyle(
+                                          fontFamily: 'SAOUI',
+                                          fontSize: 10,
+                                          letterSpacing: 1,
+                                          color: sao.muted,
+                                        ),
+                                      ),
+                                    RingIconButton(
+                                      key: const ValueKey('gate-settings'),
+                                      asset: 'assets/icons/settings.svg',
+                                      selected: false,
+                                      onTap: widget.onOpenSettings,
+                                      size: 34,
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ],
                           ),
-                        ],
-                      ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -212,6 +227,7 @@ class _UnlockButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final sao = context.sao;
     final color = busy ? sao.muted : sao.selection;
+    final textColor = busy ? sao.muted : sao.selectionText;
     return GestureDetector(
       key: const ValueKey('gate-submit'),
       onTap: busy ? null : onTap,
@@ -229,7 +245,7 @@ class _UnlockButton extends StatelessWidget {
             fontFamily: 'SAOUI',
             fontSize: 14,
             letterSpacing: 3,
-            color: color,
+            color: textColor,
           ),
         ),
       ),

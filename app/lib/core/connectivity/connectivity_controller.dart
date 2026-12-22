@@ -36,11 +36,7 @@ class ConnectivityController implements OnlineStatus {
     Duration healthTimeout = const Duration(seconds: 5),
   }) : this._(api, interval, healthTimeout);
 
-  ConnectivityController._(
-    this._api,
-    this._interval,
-    this._healthTimeout,
-  );
+  ConnectivityController._(this._api, this._interval, this._healthTimeout);
 
   final ApiClient _api;
   final Duration _interval;
