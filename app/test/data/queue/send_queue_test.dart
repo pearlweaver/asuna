@@ -55,6 +55,16 @@ void main() {
 
   Future<void> waitIdle() => pumpEventQueue();
 
+  /// Polls [condition] instead of sleeping a fixed delay: the guard timers
+  /// run on wall-clock time, so a loaded machine can take longer than any
+  /// guessed delay.
+  Future<void> waitUntil(bool Function() condition) async {
+    final deadline = DateTime.now().add(const Duration(seconds: 5));
+    while (!condition() && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+  }
+
   SendItem item(String id, {String message = 'hi', int tier = 1}) => SendItem(
     id: id,
     message: message,
@@ -436,7 +446,7 @@ void main() {
     await waitIdle();
     expect(expiring.activePrompt, isA<QuestionPrompt>());
 
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await waitUntil(() => expiring.activePrompt == null);
     await waitIdle();
     expect(expiring.activePrompt, isNull);
     final row = (await db.outboxDao.all()).single;
