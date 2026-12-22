@@ -191,6 +191,7 @@ class _DetailPane extends ConsumerWidget {
     final entries = ref.watch(historyDayProvider(day));
     final fetchedAt = entries.value?.fetchedAt;
     final today = _isoDate(ref.watch(clockProvider).now()) == day;
+    final tierFilter = ref.watch(historyTierFilterProvider);
 
     return ColoredBox(
       color: sao.canvas,
@@ -231,9 +232,26 @@ class _DetailPane extends ConsumerWidget {
                 ),
               ),
             ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: Row(
+              spacing: 6,
+              children: [
+                for (final option in const <int?>[null, 1, 2])
+                  _TierFilterChip(
+                    key: ValueKey('history-filter-${option ?? 'all'}'),
+                    label: option == null ? 'ALL' : 'TIER $option',
+                    selected: tierFilter == option,
+                    onTap: () => ref
+                        .read(historyTierFilterProvider.notifier)
+                        .select(option),
+                  ),
+              ],
+            ),
+          ),
           Expanded(
             child: entries.when(
-              data: (cached) => _entries(cached.value),
+              data: (cached) => _entries(cached.value, tierFilter),
               loading: () => const _Loading(),
               error: (error, stack) => _Failure(
                 onRetry: () => ref.invalidate(historyDayProvider(day)),
@@ -245,18 +263,63 @@ class _DetailPane extends ConsumerWidget {
     );
   }
 
-  Widget _entries(List<HistoryEntry> entries) {
-    if (entries.isEmpty) return const _Empty('NO EXCHANGES');
+  Widget _entries(List<HistoryEntry> entries, int? tierFilter) {
+    final visible = tierFilter == null
+        ? entries
+        : [
+            for (final entry in entries)
+              if (entry.tier == tierFilter) entry,
+          ];
+    if (visible.isEmpty) return const _Empty('NO EXCHANGES');
     return ListView.builder(
       padding: const EdgeInsets.all(12),
-      itemCount: entries.length,
+      itemCount: visible.length,
       itemBuilder: (context, index) => Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: _EntryPanel(
           key: ValueKey('history-entry-$index'),
-          entry: entries[index],
+          entry: visible[index],
           onOpenFile: onOpenFile,
           onReplayVoice: onReplayVoice,
+        ),
+      ),
+    );
+  }
+}
+
+/// One tier filter chip: hairline when off, amber when on.
+class _TierFilterChip extends StatelessWidget {
+  const _TierFilterChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final sao = context.sao;
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+        decoration: BoxDecoration(
+          color: selected ? sao.selection : Colors.transparent,
+          border: Border.all(color: selected ? sao.selection : sao.hairline),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontFamily: 'SAOUI',
+            fontSize: 9,
+            letterSpacing: 1,
+            color: selected ? sao.onSelection : sao.muted,
+          ),
         ),
       ),
     );

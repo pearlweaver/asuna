@@ -182,14 +182,10 @@ void main() {
       find.byKey(const ValueKey('composer-input')),
       'to tier two',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('composer-send')));
     await tester.pump();
     expect(chat.sent.single.tier, 2);
-
-    // The chat screen's own tabs write that same source of truth.
-    await tester.tap(find.byKey(const ValueKey('tier-tab-1')));
-    await tester.pump();
-    expect(container.read(selectedTierProvider), 1);
   });
 
   testWidgets('the settings ring opens the settings overlay and the close '

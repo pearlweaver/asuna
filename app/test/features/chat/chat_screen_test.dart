@@ -24,6 +24,7 @@ import 'package:perla/features/chat/chat_screen.dart';
 import 'package:perla/features/chat/widgets/composer.dart';
 import 'package:perla/features/chat/widgets/message_panel.dart';
 import 'package:perla/features/chat/widgets/prompt_window.dart';
+import 'package:perla/ui/layout/shell_controller.dart';
 import 'package:perla/ui/theme/sao_theme.dart';
 import 'package:perla/ui/widgets/panel.dart';
 
@@ -271,7 +272,7 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('messages render as SAO panels with tier badges', (tester) async {
+  testWidgets('messages render as SAO panels', (tester) async {
     chat.emit(
       ChatState(
         byTier: {
@@ -288,9 +289,9 @@ void main() {
     expect(find.byType(SaoPanel), findsNWidgets(2));
     expect(find.text('hello'), findsOneWidget);
     expect(find.text('hi there'), findsOneWidget);
-    expect(find.byKey(const ValueKey('message-tier-u1')), findsOneWidget);
-    expect(find.byKey(const ValueKey('message-tier-a1')), findsOneWidget);
-    expect(find.byKey(const ValueKey('tier-badge')), findsOneWidget);
+    // The tier marker moved to the shell chrome: messages carry none.
+    expect(find.byKey(const ValueKey('message-tier-u1')), findsNothing);
+    expect(find.byKey(const ValueKey('tier-badge')), findsNothing);
   });
 
   testWidgets('typing and sending clears the composer and enqueues', (
@@ -302,6 +303,7 @@ void main() {
       find.byKey(const ValueKey('composer-input')),
       'hello',
     );
+    await tester.pump(); // the action ring swaps mic → send on text
     await tester.tap(find.byKey(const ValueKey('composer-send')));
     await tester.pump();
 
@@ -329,7 +331,10 @@ void main() {
     expect(find.text('tier one'), findsOneWidget);
     expect(find.text('tier two'), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('tier-tab-2')));
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ChatScreen)),
+    );
+    container.read(selectedTierProvider.notifier).select(2);
     await tester.pump();
 
     expect(find.text('tier two'), findsOneWidget);
@@ -339,6 +344,7 @@ void main() {
       find.byKey(const ValueKey('composer-input')),
       'to tier two',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('composer-send')));
     await tester.pump();
 
@@ -363,7 +369,7 @@ void main() {
     expect(tts.stops, 1);
   });
 
-  testWidgets('a queued message keeps the send ring', (tester) async {
+  testWidgets('a queued message leaves the action ring free', (tester) async {
     chat.emit(
       ChatState(
         byTier: {
@@ -373,8 +379,10 @@ void main() {
     );
     await pumpChat(tester);
 
-    expect(find.byKey(const ValueKey('composer-send')), findsOneWidget);
+    // Nothing is running, the field is empty and the mic is supported: the
+    // ring is the mic, never a stop that would lie about the queued item.
     expect(find.byKey(const ValueKey('composer-stop')), findsNothing);
+    expect(find.byKey(const ValueKey('composer-mic')), findsOneWidget);
   });
 
   testWidgets('the header follows the published auth state', (tester) async {
@@ -461,11 +469,25 @@ void main() {
     await tester.pump();
     expect(recorder.starts, 1);
 
-    await tester.tap(find.byKey(const ValueKey('composer-mic')));
+    // The recorder bar replaces the composer while recording.
+    await tester.tap(find.byKey(const ValueKey('recording-send')));
     await tester.pump();
     expect(recorder.stops, 1);
     expect(chat.voices.single.path, '/tmp/voice.m4a');
     expect(chat.voices.single.tier, 1);
+  });
+
+  testWidgets('cancelling a recording discards it', (tester) async {
+    await pumpChat(tester);
+
+    await tester.tap(find.byKey(const ValueKey('composer-mic')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('recording-cancel')));
+    await tester.pump();
+
+    expect(recorder.stops, 0);
+    expect(chat.voices, isEmpty);
+    expect(find.byKey(const ValueKey('composer-input')), findsOneWidget);
   });
 
   testWidgets('an audio reply speaks when autoplay is on and stops on demand', (
@@ -828,18 +850,27 @@ void main() {
             onStop: () {},
             busy: false,
             micSupported: false,
-            pickImages: () async => [
-              (mime: 'image/png', bytes: [1, 2, 3]),
+            pickAttachments: () async => [
+              (
+                filename: 'shot.png',
+                mime: 'image/png',
+                bytes: [1, 2, 3],
+                isImage: true,
+              ),
+              (
+                filename: 'notes.md',
+                mime: 'text/plain',
+                bytes: utf8.encode('# hi'),
+                isImage: false,
+              ),
             ],
-            pickFiles: () async => [(filename: 'notes.md', content: '# hi')],
           ),
         ),
       ),
     );
 
-    await tester.tap(find.byKey(const ValueKey('composer-attach-image')));
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('composer-attach-file')));
+    // One attach button for everything.
+    await tester.tap(find.byKey(const ValueKey('composer-attach')));
     await tester.pump();
     await tester.enterText(
       find.byKey(const ValueKey('composer-input')),
@@ -854,5 +885,63 @@ void main() {
     );
     expect(payload!.textFiles.single.filename, 'notes.md');
     expect(payload!.text, 'with files');
+  });
+
+  testWidgets('the action ring is mic when empty and send once there is text', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: Sao.dark,
+        home: Scaffold(
+          body: Composer(
+            onSend: (_) {},
+            onStop: () {},
+            busy: false,
+            micSupported: true,
+            onMicTap: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byKey(const ValueKey('composer-mic')), findsOneWidget);
+    expect(find.byKey(const ValueKey('composer-send')), findsNothing);
+
+    await tester.enterText(find.byKey(const ValueKey('composer-input')), 'hi');
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('composer-send')), findsOneWidget);
+    expect(find.byKey(const ValueKey('composer-mic')), findsNothing);
+  });
+
+  testWidgets('recording shows the recorder bar with cancel and send', (
+    tester,
+  ) async {
+    var cancelled = 0, sent = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: Sao.dark,
+        home: Scaffold(
+          body: Composer(
+            onSend: (_) {},
+            onStop: () {},
+            busy: false,
+            micSupported: true,
+            recording: true,
+            onRecordingCancel: () => cancelled++,
+            onRecordingSend: () => sent++,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byKey(const ValueKey('composer-recording')), findsOneWidget);
+    expect(find.textContaining('REC 00:00'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('recording-cancel')));
+    await tester.tap(find.byKey(const ValueKey('recording-send')));
+    expect(cancelled, 1);
+    expect(sent, 1);
   });
 }

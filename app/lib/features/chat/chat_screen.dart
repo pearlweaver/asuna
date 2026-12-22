@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -6,12 +7,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:perla/core/audio/tts_player.dart';
 import 'package:perla/core/auth/auth_controller.dart';
+import 'package:perla/core/providers.dart';
 import 'package:perla/core/settings/settings_repository.dart';
 import 'package:perla/core/voice/voice_recorder.dart';
+import 'package:perla/data/models/turn_outcome.dart';
 import 'package:perla/features/chat/chat_controller.dart';
 import 'package:perla/features/chat/chat_message.dart';
 import 'package:perla/ui/layout/shell_controller.dart';
 import 'package:perla/ui/theme/sao_theme.dart';
+import 'package:perla/ui/widgets/sao_window.dart';
 import 'package:perla/ui/widgets/section_label.dart';
 
 import 'widgets/composer.dart';
@@ -86,12 +90,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
   }
 
-  /// Switches the shared send tier; the shell chrome shows the same value.
-  void _selectTier(int tier) {
-    if (tier == ref.read(selectedTierProvider)) return;
-    ref.read(selectedTierProvider.notifier).select(tier);
-  }
-
   /// Marks [tier]'s transcript as already handled, so switching to it never
   /// speaks its old audio replies.
   void _markSeen(int tier) {
@@ -107,31 +105,84 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   void _dismiss(String id) =>
       unawaited(ref.read(chatControllerProvider).dismiss(id));
 
+  // --- media viewers --------------------------------------------------------
+
+  /// Fetches an authenticated media URL and shows it in a window.
+  Future<void> _openImage(String url) async {
+    try {
+      final bytes = await ref.read(apiClientProvider).getBytes(url);
+      if (!mounted) return;
+      await showSaoWindow<void>(
+        context,
+        title: 'Image',
+        onCancel: () => Navigator.of(context).pop(),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 360),
+          child: Image.memory(
+            Uint8List.fromList(bytes),
+            key: const ValueKey('message-image-view'),
+            fit: BoxFit.contain,
+            gaplessPlayback: true,
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _composerError = error.toString());
+    }
+  }
+
+  /// Fetches a sent file and shows it as text (images render as an image).
+  Future<void> _openFile(SentFile file) async {
+    try {
+      final bytes = await ref.read(apiClientProvider).getBytes(file.url);
+      if (!mounted) return;
+      final lower = file.filename.toLowerCase();
+      final isImage =
+          lower.endsWith('.png') ||
+          lower.endsWith('.jpg') ||
+          lower.endsWith('.jpeg') ||
+          lower.endsWith('.gif') ||
+          lower.endsWith('.webp');
+      await showSaoWindow<void>(
+        context,
+        title: file.filename,
+        onCancel: () => Navigator.of(context).pop(),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 360),
+          child: isImage
+              ? Image.memory(
+                  Uint8List.fromList(bytes),
+                  fit: BoxFit.contain,
+                  gaplessPlayback: true,
+                )
+              : SingleChildScrollView(
+                  child: SelectableText(
+                    utf8.decode(bytes, allowMalformed: true),
+                    key: const ValueKey('message-file-view'),
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                      color: context.sao.text,
+                    ),
+                  ),
+                ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _composerError = error.toString());
+    }
+  }
+
+  void _playAudio(String url) =>
+      unawaited(ref.read(ttsPlayerProvider).playClip(url));
+
   // --- microphone -----------------------------------------------------------
 
-  Future<void> _mic() async {
+  Future<void> _startRecording() async {
+    if (_recording) return;
     final recorder = ref.read(voiceRecorderProvider);
-    if (_recording) {
-      try {
-        final path = await recorder.stop();
-        if (!mounted) return;
-        setState(() => _recording = false);
-        if (path != null) {
-          unawaited(
-            ref
-                .read(chatControllerProvider)
-                .sendVoice(path, tier: ref.read(selectedTierProvider)),
-          );
-        }
-      } catch (error) {
-        if (!mounted) return;
-        setState(() {
-          _recording = false;
-          _composerError = error.toString();
-        });
-      }
-      return;
-    }
     try {
       await recorder.start();
       if (!mounted) return;
@@ -148,6 +199,32 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             : text,
       );
     }
+  }
+
+  Future<void> _sendRecording() async {
+    try {
+      final path = await ref.read(voiceRecorderProvider).stop();
+      if (!mounted) return;
+      setState(() => _recording = false);
+      if (path != null) {
+        unawaited(
+          ref
+              .read(chatControllerProvider)
+              .sendVoice(path, tier: ref.read(selectedTierProvider)),
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _recording = false;
+        _composerError = error.toString();
+      });
+    }
+  }
+
+  Future<void> _cancelRecording() async {
+    await ref.read(voiceRecorderProvider).cancel();
+    if (mounted) setState(() => _recording = false);
   }
 
   // --- text to speech -------------------------------------------------------
@@ -215,7 +292,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _header(auth, tier),
+                  _header(auth),
                   Expanded(child: _transcript(messages)),
                   Composer(
                     onSend: _send,
@@ -223,7 +300,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     busy: busy,
                     micSupported: ref.watch(voiceRecorderProvider).isSupported,
                     recording: _recording,
-                    onMicTap: _mic,
+                    onMicTap: _startRecording,
+                    onRecordingSend: _sendRecording,
+                    onRecordingCancel: _cancelRecording,
                     errorText: _composerError,
                     onDismissError: () => setState(() => _composerError = null),
                   ),
@@ -236,7 +315,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
   }
 
-  Widget _header(AuthState auth, int tier) {
+  Widget _header(AuthState auth) {
     final sao = context.sao;
     final elevated = auth.elevated;
     return Container(
@@ -244,53 +323,23 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: sao.hairline)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
+      child: Row(
         children: [
-          Row(
-            children: [
-              const SaoSectionLabel('Chat'),
-              const Spacer(),
-              if (_speaking) ...[
-                _TtsStop(onTap: _stopTts),
-                const SizedBox(width: 10),
-              ],
-              Text(
-                elevated ? 'FULL MODE' : 'STANDARD',
-                key: const ValueKey('auth-mode'),
-                style: TextStyle(
-                  fontFamily: 'SAOUI',
-                  fontSize: 9,
-                  letterSpacing: 1,
-                  color: elevated ? sao.selection : sao.muted,
-                ),
-              ),
-              const SizedBox(width: 8),
-              TierBadge(key: const ValueKey('tier-badge'), tier: tier),
-            ],
-          ),
-          Row(
-            children: [
-              Expanded(
-                child: _TierTab(
-                  key: const ValueKey('tier-tab-1'),
-                  tier: 1,
-                  selected: tier == 1,
-                  onTap: () => _selectTier(1),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _TierTab(
-                  key: const ValueKey('tier-tab-2'),
-                  tier: 2,
-                  selected: tier == 2,
-                  locked: !elevated,
-                  onTap: () => _selectTier(2),
-                ),
-              ),
-            ],
+          const SaoSectionLabel('Chat'),
+          const Spacer(),
+          if (_speaking) ...[
+            _TtsStop(onTap: _stopTts),
+            const SizedBox(width: 10),
+          ],
+          Text(
+            elevated ? 'FULL MODE' : 'STANDARD',
+            key: const ValueKey('auth-mode'),
+            style: TextStyle(
+              fontFamily: 'SAOUI',
+              fontSize: 9,
+              letterSpacing: 1,
+              color: elevated ? sao.selectionText : sao.muted,
+            ),
           ),
         ],
       ),
@@ -327,70 +376,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             onRetry: (id) =>
                 unawaited(ref.read(chatControllerProvider).retry(id)),
             onDismiss: _dismiss,
+            onOpenImage: _openImage,
+            onOpenFile: _openFile,
+            onPlayAudio: _playAudio,
           ),
         );
       },
-    );
-  }
-}
-
-/// One tier of the switcher; amber when active.
-class _TierTab extends StatelessWidget {
-  const _TierTab({
-    super.key,
-    required this.tier,
-    required this.selected,
-    required this.onTap,
-    this.locked = false,
-  });
-
-  final int tier;
-  final bool selected;
-  final VoidCallback onTap;
-
-  /// Tier 2 needs full mode; the marker is informational, the daemon decides.
-  final bool locked;
-
-  @override
-  Widget build(BuildContext context) {
-    final sao = context.sao;
-    final foreground = selected ? sao.onSelection : sao.text;
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected ? sao.selection : Colors.transparent,
-          border: Border.all(color: selected ? sao.selection : sao.hairline),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 6,
-          children: [
-            Text(
-              'TIER $tier',
-              style: TextStyle(
-                fontFamily: 'SAOUI',
-                fontSize: 11,
-                letterSpacing: 2,
-                color: foreground,
-              ),
-            ),
-            if (locked)
-              Container(
-                width: 5,
-                height: 5,
-                decoration: BoxDecoration(
-                  border: Border.all(
-                    color: selected ? sao.onSelection : sao.muted,
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
     );
   }
 }

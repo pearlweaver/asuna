@@ -44,3 +44,17 @@ class SelectedHistoryDay extends Notifier<String?> {
 /// Which day the browser is showing.
 final selectedHistoryDayProvider =
     NotifierProvider<SelectedHistoryDay, String?>(SelectedHistoryDay.new);
+
+/// The tier filter of the detail pane; null shows every exchange.
+class HistoryTierFilter extends Notifier<int?> {
+  @override
+  int? build() => null;
+
+  /// Shows only [tier], or everything when null.
+  void select(int? tier) => state = tier;
+}
+
+/// Which tier the open day's exchanges are filtered by.
+final historyTierFilterProvider = NotifierProvider<HistoryTierFilter, int?>(
+  HistoryTierFilter.new,
+);

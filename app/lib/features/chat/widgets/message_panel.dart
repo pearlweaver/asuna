@@ -1,54 +1,52 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
+import 'package:perla/data/models/turn_outcome.dart';
 import 'package:perla/features/chat/chat_message.dart';
 import 'package:perla/ui/theme/sao_theme.dart';
 import 'package:perla/ui/widgets/panel.dart';
+import 'package:perla/ui/widgets/sao_window.dart';
+import 'package:perla/ui/widgets/selection_bar.dart';
 
 import 'outbox_chip.dart';
-
-/// The `T1` / `T2` tier marker shared by the transcript header and every
-/// message panel.
-class TierBadge extends StatelessWidget {
-  const TierBadge({super.key, required this.tier});
-
-  final int tier;
-
-  @override
-  Widget build(BuildContext context) {
-    final sao = context.sao;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      decoration: BoxDecoration(border: Border.all(color: sao.selection)),
-      child: Text(
-        'T$tier',
-        style: TextStyle(
-          fontFamily: 'SAOUI',
-          fontSize: 9,
-          letterSpacing: 1,
-          color: sao.selection,
-        ),
-      ),
-    );
-  }
-}
 
 /// One message of the transcript as a SAO panel.
 ///
 /// User rows carry the amber selection bar on their left edge and assistant
-/// rows are plain hairline panels. Media attached to a message is summarised
-/// as a chip (the app never loads remote images itself in v1), and the
-/// message's queue status is the [OutboxChip] at the bottom.
+/// rows are plain hairline panels, with their text rendered as markdown.
+/// Attached media is a tappable row (image viewer / file viewer), the audio is
+/// reached from the long-press menu instead of a tag, and the queue status is
+/// the [OutboxChip] at the bottom.
 class MessagePanel extends StatelessWidget {
-  const MessagePanel(this.message, {super.key, this.onRetry, this.onDismiss});
+  const MessagePanel(
+    this.message, {
+    super.key,
+    this.onRetry,
+    this.onDismiss,
+    this.onOpenImage,
+    this.onOpenFile,
+    this.onPlayAudio,
+  });
 
   final ChatMessage message;
   final ValueChanged<String>? onRetry;
   final ValueChanged<String>? onDismiss;
 
+  /// Opens the authenticated image at this URL.
+  final ValueChanged<String>? onOpenImage;
+
+  /// Opens this sent file's contents.
+  final ValueChanged<SentFile>? onOpenFile;
+
+  /// Plays this audio URL.
+  final ValueChanged<String>? onPlayAudio;
+
   @override
   Widget build(BuildContext context) {
     final sao = context.sao;
     final user = message.role == MessageRole.user;
+
     final panel = SaoPanel(
       padding: const EdgeInsets.all(10),
       child: Column(
@@ -62,13 +60,8 @@ class MessagePanel extends StatelessWidget {
                   fontFamily: 'SAOUI',
                   fontSize: 10,
                   letterSpacing: 1,
-                  color: user ? sao.selection : sao.muted,
+                  color: user ? sao.selectionText : sao.muted,
                 ),
-              ),
-              const SizedBox(width: 8),
-              TierBadge(
-                key: ValueKey('message-tier-${message.id}'),
-                tier: message.tier,
               ),
               const Spacer(),
               Text(
@@ -83,44 +76,39 @@ class MessagePanel extends StatelessWidget {
           ),
           if (message.text.isNotEmpty) ...[
             const SizedBox(height: 6),
-            Text(
-              message.text,
-              style: TextStyle(
-                fontFamily: 'SAOUI',
-                fontSize: 13,
-                height: 1.35,
-                color: sao.text,
+            if (user)
+              Text(
+                message.text,
+                style: TextStyle(
+                  fontFamily: 'SAOUI',
+                  fontSize: 13,
+                  height: 1.35,
+                  color: sao.text,
+                ),
+              )
+            else
+              MarkdownBody(
+                key: ValueKey('message-markdown-${message.id}'),
+                data: message.text,
+                styleSheet: _markdownStyle(sao),
               ),
-            ),
           ],
-          if (_media.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              children: [
-                for (final label in _media)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 1,
-                    ),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: sao.hairline),
-                    ),
-                    child: Text(
-                      label,
-                      style: TextStyle(
-                        fontFamily: 'SAOUI',
-                        fontSize: 9,
-                        letterSpacing: 1,
-                        color: sao.muted,
-                      ),
-                    ),
-                  ),
-              ],
+          if (message.imageUrl != null)
+            _MediaRow(
+              key: ValueKey('message-image-${message.id}'),
+              label: 'IMAGE',
+              onTap: onOpenImage == null
+                  ? null
+                  : () => onOpenImage!(message.imageUrl!),
             ),
-          ],
+          if (message.file != null)
+            _MediaRow(
+              key: ValueKey('message-file-${message.id}'),
+              label: message.file!.filename.toUpperCase(),
+              onTap: onOpenFile == null
+                  ? null
+                  : () => onOpenFile!(message.file!),
+            ),
           const SizedBox(height: 6),
           OutboxChip(
             key: ValueKey('outbox-${message.id}'),
@@ -132,27 +120,120 @@ class MessagePanel extends StatelessWidget {
       ),
     );
 
-    if (!user) return panel;
-    return Container(
-      decoration: BoxDecoration(
-        border: Border(left: BorderSide(color: sao.selection, width: 3)),
-      ),
-      child: panel,
+    return GestureDetector(
+      key: ValueKey('message-${message.id}'),
+      onLongPress: () => _openContextMenu(context),
+      child: user
+          ? Container(
+              decoration: BoxDecoration(
+                border: Border(
+                  left: BorderSide(color: sao.selection, width: 3),
+                ),
+              ),
+              child: panel,
+            )
+          : panel,
     );
   }
 
-  /// Short labels of everything attached to this message.
-  List<String> get _media => [
-    if (message.imageUrl != null) 'IMAGE',
-    if (message.audioUrl != null) 'AUDIO',
-    if (message.voiceUrl != null) 'VOICE',
-    if (message.file != null) message.file!.filename.toUpperCase(),
-  ];
+  /// Long-press menu: copy the text, and play the turn's audio when there is
+  /// one (the audio tag is gone from the transcript itself).
+  Future<void> _openContextMenu(BuildContext context) async {
+    final audio = message.audioUrl ?? message.voiceUrl;
+    await showSaoWindow<void>(
+      context,
+      title: 'Message',
+      onCancel: () => Navigator.of(context).pop(),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SaoSelectionRow(
+            key: const ValueKey('message-copy'),
+            label: 'Copy text',
+            onTap: () {
+              Clipboard.setData(ClipboardData(text: message.text));
+              Navigator.of(context).pop();
+            },
+          ),
+          if (audio != null)
+            SaoSelectionRow(
+              key: const ValueKey('message-play-audio'),
+              label: 'Play audio',
+              onTap: () {
+                Navigator.of(context).pop();
+                onPlayAudio?.call(audio);
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  MarkdownStyleSheet _markdownStyle(SaoColors sao) => MarkdownStyleSheet(
+    p: TextStyle(
+      fontFamily: 'SAOUI',
+      fontSize: 13,
+      height: 1.35,
+      color: sao.text,
+    ),
+    h1: TextStyle(fontFamily: 'SAOUIWelcome', fontSize: 18, color: sao.text),
+    h2: TextStyle(fontFamily: 'SAOUIWelcome', fontSize: 16, color: sao.text),
+    h3: TextStyle(fontFamily: 'SAOUI', fontSize: 14, color: sao.text),
+    a: TextStyle(color: sao.link, decoration: TextDecoration.underline),
+    code: TextStyle(fontFamily: 'monospace', fontSize: 12, color: sao.link),
+    codeblockDecoration: BoxDecoration(
+      color: sao.panel,
+      border: Border.all(color: sao.hairline),
+    ),
+    blockquoteDecoration: BoxDecoration(
+      border: Border(left: BorderSide(color: sao.selection, width: 3)),
+    ),
+    listBullet: TextStyle(fontFamily: 'SAOUI', fontSize: 13, color: sao.text),
+  );
 
   String _hhmm(DateTime at) {
     final local = at.toLocal();
     final h = local.hour.toString().padLeft(2, '0');
     final m = local.minute.toString().padLeft(2, '0');
     return '$h:$m';
+  }
+}
+
+/// A tappable hairline chip for one attached media item.
+class _MediaRow extends StatelessWidget {
+  const _MediaRow({super.key, required this.label, this.onTap});
+
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final sao = context.sao;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          decoration: BoxDecoration(
+            border: Border.all(
+              color: onTap == null ? sao.hairline : sao.hairlineStrong,
+            ),
+          ),
+          child: Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontFamily: 'SAOUI',
+              fontSize: 9,
+              letterSpacing: 1,
+              color: onTap == null ? sao.muted : sao.link,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
