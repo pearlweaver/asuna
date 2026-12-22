@@ -7,16 +7,9 @@
 // loader.parse().
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
-import { blinkAmount, nextBlinkDelay } from "./pure.js";
+import { blinkAmount, nextBlinkDelay, restPose } from "./pure.js";
 
 const BLINK_MS = 120;
-// The model is a VRoid T-pose. These are rotations on the NORMALIZED humanoid
-// bones, whose rest rotations are identity by construction, so they are set as
-// absolute values: ~75 deg down for the upper arms, a slight inward and forward
-// bend at the elbows. Tuned against the actual model with a screenshot.
-const ARM_DOWN = 1.3;
-const ELBOW_IN = 0.18;
-const ELBOW_FORWARD = 0.15;
 
 export function createAvatar({ scene, camera }) {
   let vrm = null;
@@ -29,24 +22,14 @@ export function createAvatar({ scene, camera }) {
   const loader = new GLTFLoader();
   loader.register((parser) => new VRMLoaderPlugin(parser));
 
-  // Lower the arms out of the T-pose. VRM 0.x and 1.0 share this: the
-  // normalized rig is a canonical T-pose either way.
+  // Lower the arms out of the T-pose. The pose lives in pure.restPose because
+  // its signs depend on the VRM version (0.x faces -Z in bone-local space,
+  // 1.0 faces +Z) - see the comment there. These are rotations on the
+  // NORMALIZED humanoid bones, set absolutely.
   function relaxArms(v) {
     const humanoid = v.humanoid;
     if (!humanoid) return;
-    // Signs are in the model's LOCAL space, and a VRM 0.x model faces -Z there
-    // (rotateVRM0 turns the whole scene around afterwards), so its left arm is
-    // on -X. A positive rotation around Z takes -X down; the mirror takes +X
-    // down with a negative one. Elbows bend toward the character's front (-Z).
-    const pose = [
-      ["leftUpperArm", "z", ARM_DOWN],
-      ["rightUpperArm", "z", -ARM_DOWN],
-      ["leftLowerArm", "z", ELBOW_IN],
-      ["rightLowerArm", "z", -ELBOW_IN],
-      ["leftLowerArm", "y", -ELBOW_FORWARD],
-      ["rightLowerArm", "y", ELBOW_FORWARD],
-    ];
-    for (const [name, axis, angle] of pose) {
+    for (const [name, axis, angle] of restPose(v.meta?.metaVersion)) {
       const bone = humanoid.getNormalizedBoneNode(name);
       if (bone) bone.rotation[axis] = angle;
     }

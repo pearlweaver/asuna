@@ -41,10 +41,15 @@ function finish(entry, result) {
 }
 
 // Stop the current playback (if any) and resolve it as "stopped".
+//
+// `generation` is bumped even when nothing is playing: a play() that is still
+// fetching has no entry in `current` yet, and this is what tells it it has
+// been cancelled. Without the unconditional bump, a stop() during the fetch
+// was lost and the audio started anyway.
 export function stop() {
+  generation += 1;
   const entry = current;
   if (!entry) return;
-  generation += 1;
   cleanup(entry);
   entry.resolve({ status: "stopped" });
 }
@@ -61,6 +66,10 @@ export function rms() {
 }
 
 export async function play(path, token) {
+  // Claim the audio: any earlier playback is stopped and any earlier in-flight
+  // fetch is invalidated (stop() bumps `generation` unconditionally). With two
+  // overlapping play() calls the loser resolves as "stopped" instead of
+  // orphaning its promise and its audio element.
   stop();
   const mine = generation;
   const response = await fetch(path, {
@@ -74,6 +83,9 @@ export async function play(path, token) {
   if (ctx.state === "suspended") {
     try { await ctx.resume(); } catch (_) { /* a gesture may still be missing */ }
   }
+  // resume() can wait for a user gesture; a stop(), a newer play() or a
+  // dispose() in the meantime must still win.
+  if (mine !== generation) return { status: "stopped" };
 
   const url = URL.createObjectURL(blob);
   const audio = new Audio();

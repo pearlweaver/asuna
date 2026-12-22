@@ -47,7 +47,7 @@ const t = (name, actual, expected) => {
   const a = JSON.stringify(actual), e = JSON.stringify(expected);
   results.push({ name, ok: a === e, got: a, want: e });
 };
-const { rmsToMouth, parseHostMessage, nextBlinkDelay, blinkAmount } = pure;
+const { rmsToMouth, parseHostMessage, nextBlinkDelay, blinkAmount, restPose } = pure;
 
 const ORIGIN = "https://asuna.example";
 
@@ -92,6 +92,23 @@ t("the blink delay stays within 2-6 s",
 t("the blink closes and reopens",
   [blinkAmount(0), blinkAmount(0.5), blinkAmount(1)], [0, 1, 0]);
 
+// --- the arm-lowering pose -------------------------------------------------
+// VRM 0.x faces -Z in bone-local space (left arm on -X), VRM 1.0 faces +Z
+// (left arm on +X), so the same lowering rotation has opposite signs. No VRM
+// 1.0 model exists locally; this pins the mirror relationship the geometry
+// implies instead.
+const pose0 = Object.fromEntries(restPose("0").map(([n, ax, a]) => [n + "." + ax, a]));
+const pose1 = Object.fromEntries(restPose("1").map(([n, ax, a]) => [n + "." + ax, a]));
+t("the rest pose names both upper arms",
+  ["leftUpperArm.z" in pose0, "rightUpperArm.z" in pose0], [true, true]);
+t("the two upper arms lower in opposite directions",
+  Math.sign(pose0["leftUpperArm.z"]) === -Math.sign(pose0["rightUpperArm.z"]), true);
+const degrees = (rad) => (Math.abs(rad) * 180) / Math.PI;
+t("the upper arms come down 60-75 degrees",
+  [degrees(pose0["leftUpperArm.z"]) >= 60, degrees(pose0["leftUpperArm.z"]) <= 75], [true, true]);
+t("a VRM 1.0 pose is the exact mirror of a VRM 0.x pose",
+  JSON.stringify(restPose("1").map(([n, ax, a]) => [n, ax, -a])), JSON.stringify(restPose("0")));
+
 let failed = 0;
 for (const r of results) {
   process.stdout.write((r.ok ? "PASS" : "FAIL") + "\t" + r.name +
@@ -113,8 +130,8 @@ while IFS="$tab" read -r state name rest; do
 done <<<"$out"
 if [ "$status" -ne 0 ] && [ "$n" -eq 0 ]; then
   bad "the pure helpers load and run" "$(head -5 <<<"$out" | tr '\n' ' ')"
-elif [ "$n" -lt 15 ]; then
-  bad "all assertions ran" "only $n reported (expected >= 15): $(head -2 <<<"$out" | tr '\n' ' ')"
+elif [ "$n" -lt 19 ]; then
+  bad "all assertions ran" "only $n reported (expected >= 19): $(head -2 <<<"$out" | tr '\n' ' ')"
 else
   ok "all assertions ran ($n)"
 fi

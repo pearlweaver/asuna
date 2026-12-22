@@ -47,6 +47,36 @@ export function parseHostMessage(data, origin, allowedOrigin) {
 const BLINK_MIN_MS = 2000;
 const BLINK_MAX_MS = 6000;
 
+// The arm-lowering rest pose, in the normalized humanoid rig's bone-local
+// space (whose rest rotations are identity by construction).
+//
+// The signs depend on the VRM version, which is why this lives here where the
+// test can see it: VRM 0.x faces -Z in bone-local space, so its left arm is on
+// -X and a POSITIVE z rotation lowers it. VRM 1.0 faces +Z, its left arm is on
+// +X, and the same rotation would raise it - so the whole pose mirrors, every
+// angle, on one factor. rotateVRM0() only turns the scene; it does not change
+// bone-local space, so it cannot be relied on to fix this.
+//
+// No VRM 1.0 model is available locally: the 0.x pose is screenshot-verified,
+// the 1.0 side is reasoned from the rig conventions (VRMHumanoidRig.
+// _setupTransforms builds identity-rest normalized bones) and pinned by the
+// mirror test.
+export const ARM_DOWN = 1.3; // ~75 deg, inside the brief's 60-75
+export const ELBOW_IN = 0.18;
+export const ELBOW_FORWARD = 0.15;
+
+export function restPose(metaVersion) {
+  const mirror = metaVersion === "0" ? 1 : -1;
+  return [
+    ["leftUpperArm", "z", mirror * ARM_DOWN],
+    ["rightUpperArm", "z", -mirror * ARM_DOWN],
+    ["leftLowerArm", "z", mirror * ELBOW_IN],
+    ["rightLowerArm", "z", -mirror * ELBOW_IN],
+    ["leftLowerArm", "y", -mirror * ELBOW_FORWARD],
+    ["rightLowerArm", "y", mirror * ELBOW_FORWARD],
+  ];
+}
+
 export function nextBlinkDelay(random = Math.random()) {
   const r = Number.isFinite(random) ? Math.min(1, Math.max(0, random)) : 0;
   return Math.round(BLINK_MIN_MS + r * (BLINK_MAX_MS - BLINK_MIN_MS));
