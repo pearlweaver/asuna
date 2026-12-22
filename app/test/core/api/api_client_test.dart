@@ -3,9 +3,9 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http_mock_adapter/http_mock_adapter.dart';
-import 'package:perla/core/api/api_client.dart';
-import 'package:perla/core/api/api_exception.dart';
-import 'package:perla/core/api/endpoints.dart';
+import 'package:asuna/core/api/api_client.dart';
+import 'package:asuna/core/api/api_exception.dart';
+import 'package:asuna/core/api/endpoints.dart';
 
 import '../../helpers/fake_api.dart';
 

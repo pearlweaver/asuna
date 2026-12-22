@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
-import 'package:perla/core/audio/tts_player.dart';
+import 'package:asuna/core/audio/tts_player.dart';
 
 /// Plays the daemon-rendered MP3 on this device with `just_audio`.
 ///

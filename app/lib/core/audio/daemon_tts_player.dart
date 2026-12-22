@@ -1,6 +1,6 @@
-import 'package:perla/core/api/api_client.dart';
-import 'package:perla/core/api/endpoints.dart';
-import 'package:perla/core/audio/tts_player.dart';
+import 'package:asuna/core/api/api_client.dart';
+import 'package:asuna/core/api/endpoints.dart';
+import 'package:asuna/core/audio/tts_player.dart';
 
 /// Speaks through the daemon's own speakers.
 ///

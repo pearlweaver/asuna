@@ -3,14 +3,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:perla/core/providers.dart';
-import 'package:perla/data/models/turn_outcome.dart';
-import 'package:perla/features/chat/chat_message.dart';
-import 'package:perla/core/audio/sfx.dart';
-import 'package:perla/ui/theme/sao_theme.dart';
-import 'package:perla/ui/widgets/panel.dart';
-import 'package:perla/ui/widgets/sao_window.dart';
-import 'package:perla/ui/widgets/selection_bar.dart';
+import 'package:asuna/core/providers.dart';
+import 'package:asuna/data/models/turn_outcome.dart';
+import 'package:asuna/features/chat/chat_message.dart';
+import 'package:asuna/core/audio/sfx.dart';
+import 'package:asuna/ui/theme/sao_theme.dart';
+import 'package:asuna/ui/widgets/panel.dart';
+import 'package:asuna/ui/widgets/sao_window.dart';
+import 'package:asuna/ui/widgets/selection_bar.dart';
 
 import 'outbox_chip.dart';
 
@@ -58,7 +58,7 @@ class MessagePanel extends StatelessWidget {
           Row(
             children: [
               Text(
-                user ? 'YOU' : 'PERLA',
+                user ? 'YOU' : 'ASUNA',
                 style: TextStyle(
                   fontFamily: 'SAOUI',
                   fontSize: 10,

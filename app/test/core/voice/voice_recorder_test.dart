@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perla/core/voice/record_voice_recorder.dart';
-import 'package:perla/core/voice/voice_recorder.dart';
+import 'package:asuna/core/voice/record_voice_recorder.dart';
+import 'package:asuna/core/voice/voice_recorder.dart';
 
 void main() {
   test('voice recording is unsupported on Linux', () {

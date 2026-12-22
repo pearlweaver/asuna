@@ -4,17 +4,17 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perla/core/api/api_client.dart';
-import 'package:perla/core/api/api_exception.dart';
-import 'package:perla/core/auth/auth_controller.dart';
-import 'package:perla/core/auth/local_token_source.dart';
-import 'package:perla/core/auth/token_store.dart';
-import 'package:perla/data/models/actions.dart';
-import 'package:perla/data/repositories/actions_repository.dart';
-import 'package:perla/features/actions/actions_providers.dart';
-import 'package:perla/features/actions/actions_screen.dart';
-import 'package:perla/ui/theme/sao_theme.dart';
-import 'package:perla/ui/widgets/sao_window.dart';
+import 'package:asuna/core/api/api_client.dart';
+import 'package:asuna/core/api/api_exception.dart';
+import 'package:asuna/core/auth/auth_controller.dart';
+import 'package:asuna/core/auth/local_token_source.dart';
+import 'package:asuna/core/auth/token_store.dart';
+import 'package:asuna/data/models/actions.dart';
+import 'package:asuna/data/repositories/actions_repository.dart';
+import 'package:asuna/features/actions/actions_providers.dart';
+import 'package:asuna/features/actions/actions_screen.dart';
+import 'package:asuna/ui/theme/sao_theme.dart';
+import 'package:asuna/ui/widgets/sao_window.dart';
 
 /// No device-local token: the session token is the only credential.
 class _NoLocalToken implements LocalTokenSource {
@@ -243,13 +243,13 @@ void main() {
 
     await tester.enterText(
       find.byKey(const ValueKey('action-target-field')),
-      'perla-companion.service',
+      'asuna-companion.service',
     );
     await closeWindow(tester);
 
     expect(repo.commandCalls.single, (
       name: 'restart_service',
-      target: 'perla-companion.service',
+      target: 'asuna-companion.service',
     ));
   });
 

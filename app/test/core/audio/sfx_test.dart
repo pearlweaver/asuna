@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perla/core/audio/sfx.dart';
+import 'package:asuna/core/audio/sfx.dart';
 
 class _RecordingSfx implements SfxPlayer {
   int clicks = 0;

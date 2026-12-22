@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:perla/core/clock.dart';
-import 'package:perla/core/notifications/flutter_notification_backend.dart';
-import 'package:perla/core/notifications/notification_backend.dart';
-import 'package:perla/data/models/reminders.dart';
+import 'package:asuna/core/clock.dart';
+import 'package:asuna/core/notifications/flutter_notification_backend.dart';
+import 'package:asuna/core/notifications/notification_backend.dart';
+import 'package:asuna/data/models/reminders.dart';
 
 /// The narrow seam for consumers that only need to raise reply notifications.
 ///
@@ -50,7 +50,7 @@ class NotificationService implements ReplyNotifier {
   /// notification uses the next id to never collide with one.
   static const _replyId = 0x10000;
 
-  static const _title = 'Perla';
+  static const _title = 'Asuna';
   static const _replyMaxLength = 120;
 
   final NotificationBackend _backend;

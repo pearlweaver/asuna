@@ -1,8 +1,8 @@
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:perla/core/settings/settings_repository.dart';
-import 'package:perla/data/db/app_database.dart';
+import 'package:asuna/core/settings/settings_repository.dart';
+import 'package:asuna/data/db/app_database.dart';
 
 /// The live [AppSettings] snapshot shared across features.
 ///

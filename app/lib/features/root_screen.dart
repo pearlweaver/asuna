@@ -3,22 +3,22 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:perla/core/auth/auth_controller.dart';
-import 'package:perla/core/connectivity/connectivity_controller.dart';
-import 'package:perla/core/providers.dart';
-import 'package:perla/core/settings/settings_repository.dart';
-import 'package:perla/features/actions/actions_providers.dart';
-import 'package:perla/features/chat/chat_screen.dart';
-import 'package:perla/features/drive/drive_providers.dart';
-import 'package:perla/features/gate/gate_screen.dart';
-import 'package:perla/features/history/history_providers.dart';
-import 'package:perla/features/reminders/reminders_providers.dart';
-import 'package:perla/features/settings/settings_panel.dart';
-import 'package:perla/features/settings/settings_providers.dart';
-import 'package:perla/ui/layout/destinations.dart';
-import 'package:perla/ui/layout/shell.dart';
-import 'package:perla/ui/layout/shell_controller.dart';
-import 'package:perla/ui/theme/sao_theme.dart';
+import 'package:asuna/core/auth/auth_controller.dart';
+import 'package:asuna/core/connectivity/connectivity_controller.dart';
+import 'package:asuna/core/providers.dart';
+import 'package:asuna/core/settings/settings_repository.dart';
+import 'package:asuna/features/actions/actions_providers.dart';
+import 'package:asuna/features/chat/chat_screen.dart';
+import 'package:asuna/features/drive/drive_providers.dart';
+import 'package:asuna/features/gate/gate_screen.dart';
+import 'package:asuna/features/history/history_providers.dart';
+import 'package:asuna/features/reminders/reminders_providers.dart';
+import 'package:asuna/features/settings/settings_panel.dart';
+import 'package:asuna/features/settings/settings_providers.dart';
+import 'package:asuna/ui/layout/destinations.dart';
+import 'package:asuna/ui/layout/shell.dart';
+import 'package:asuna/ui/layout/shell_controller.dart';
+import 'package:asuna/ui/theme/sao_theme.dart';
 
 /// The app root: the Link Start gate while auth asks for it, the shell
 /// otherwise.

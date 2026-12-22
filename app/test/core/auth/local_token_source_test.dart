@@ -1,13 +1,13 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perla/core/auth/local_token_source.dart';
+import 'package:asuna/core/auth/local_token_source.dart';
 
 void main() {
   late Directory dir;
 
   setUp(() async {
-    dir = await Directory.systemTemp.createTemp('perla-local-token');
+    dir = await Directory.systemTemp.createTemp('asuna-local-token');
   });
 
   tearDown(() => dir.delete(recursive: true));

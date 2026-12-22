@@ -1,11 +1,11 @@
-import 'package:perla/data/models/turn_outcome.dart';
+import 'package:asuna/data/models/turn_outcome.dart';
 
 /// Who authored one message in a chat transcript.
 enum MessageRole {
   /// The user's own message (typed text, attachments or a voice clip).
   user,
 
-  /// Perla's reply.
+  /// Asuna's reply.
   assistant,
 }
 

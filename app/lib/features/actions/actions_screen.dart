@@ -3,14 +3,14 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:perla/core/api/api_exception.dart';
-import 'package:perla/core/auth/auth_controller.dart';
-import 'package:perla/data/models/actions.dart';
-import 'package:perla/data/repositories/actions_repository.dart';
-import 'package:perla/ui/theme/sao_theme.dart';
-import 'package:perla/ui/widgets/sao_window.dart';
-import 'package:perla/ui/widgets/section_label.dart';
-import 'package:perla/ui/widgets/selection_bar.dart';
+import 'package:asuna/core/api/api_exception.dart';
+import 'package:asuna/core/auth/auth_controller.dart';
+import 'package:asuna/data/models/actions.dart';
+import 'package:asuna/data/repositories/actions_repository.dart';
+import 'package:asuna/ui/theme/sao_theme.dart';
+import 'package:asuna/ui/widgets/sao_window.dart';
+import 'package:asuna/ui/widgets/section_label.dart';
+import 'package:asuna/ui/widgets/selection_bar.dart';
 
 import 'actions_providers.dart';
 
@@ -183,7 +183,7 @@ class _ActionsScreenState extends ConsumerState<ActionsScreen> {
     if (_serviceCommands.contains(command.name)) {
       target = await _promptText(
         title: _commandLabel(command.name),
-        hint: 'Unit name (e.g. perla-companion.service)',
+        hint: 'Unit name (e.g. asuna-companion.service)',
       );
       if (target == null || !mounted) return;
     }

@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import 'package:perla/features/chat/chat_message.dart';
-import 'package:perla/core/audio/sfx.dart';
-import 'package:perla/ui/theme/sao_theme.dart';
+import 'package:asuna/features/chat/chat_message.dart';
+import 'package:asuna/core/audio/sfx.dart';
+import 'package:asuna/ui/theme/sao_theme.dart';
 
 /// The status chip of one message bubble.
 ///

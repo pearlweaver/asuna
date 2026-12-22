@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
-import 'package:perla/core/notifications/notification_backend.dart';
+import 'package:asuna/core/notifications/notification_backend.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
@@ -13,8 +13,8 @@ class FlutterNotificationBackend implements NotificationBackend {
   FlutterNotificationBackend({FlutterLocalNotificationsPlugin? plugin})
     : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
 
-  static const _channelId = 'perla_main';
-  static const _channelName = 'Perla';
+  static const _channelId = 'asuna_main';
+  static const _channelName = 'Asuna';
   static const _channelDescription = 'Reminders and companion replies';
 
   static const _details = NotificationDetails(
@@ -44,7 +44,7 @@ class FlutterNotificationBackend implements NotificationBackend {
     await _plugin.initialize(
       settings: const InitializationSettings(
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
-        linux: LinuxInitializationSettings(defaultActionName: 'Open Perla'),
+        linux: LinuxInitializationSettings(defaultActionName: 'Open Asuna'),
       ),
     );
     await _plugin

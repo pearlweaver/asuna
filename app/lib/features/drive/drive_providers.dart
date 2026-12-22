@@ -1,9 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:perla/core/connectivity/connectivity_controller.dart';
-import 'package:perla/data/models/drive.dart';
-import 'package:perla/data/repositories/cached.dart';
-import 'package:perla/data/repositories/drive_repository.dart';
+import 'package:asuna/core/connectivity/connectivity_controller.dart';
+import 'package:asuna/data/models/drive.dart';
+import 'package:asuna/data/repositories/cached.dart';
+import 'package:asuna/data/repositories/drive_repository.dart';
 
 /// The daemon's drive behind the browser.
 ///

@@ -1,9 +1,9 @@
 // test/ui/widgets/sao_window_test.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perla/ui/theme/sao_theme.dart';
-import 'package:perla/ui/widgets/hex_overlay.dart';
-import 'package:perla/ui/widgets/sao_window.dart';
+import 'package:asuna/ui/theme/sao_theme.dart';
+import 'package:asuna/ui/widgets/hex_overlay.dart';
+import 'package:asuna/ui/widgets/sao_window.dart';
 
 Widget _app(Widget child) => MaterialApp(
   theme: Sao.dark,

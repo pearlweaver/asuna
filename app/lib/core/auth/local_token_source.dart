@@ -17,16 +17,16 @@ class NoLocalTokenSource implements LocalTokenSource {
   Future<String?> read() async => null;
 }
 
-/// Reads the daemon's local token from `~/.config/perla/secrets/local-token`.///
+/// Reads the daemon's local token from `~/.config/asuna/secrets/local-token`.///
 /// The same file the daemon loads at startup (see its `auth.py`); a missing or
 /// blank file simply means "no local token".
 class LinuxLocalTokenSource implements LocalTokenSource {
   LinuxLocalTokenSource({String? path}) : _path = path ?? defaultPath;
 
   /// Path relative to the user's home directory.
-  static const String relativePath = '.config/perla/secrets/local-token';
+  static const String relativePath = '.config/asuna/secrets/local-token';
 
-  /// `~/.config/perla/secrets/local-token`, or empty when `HOME` is unknown.
+  /// `~/.config/asuna/secrets/local-token`, or empty when `HOME` is unknown.
   static String get defaultPath {
     final home = Platform.environment['HOME'];
     if (home == null || home.isEmpty) return '';

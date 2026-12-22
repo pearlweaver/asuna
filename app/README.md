@@ -1,6 +1,6 @@
-# Perla
+# Asuna
 
-Perla is a Flutter companion app (Linux desktop and Android) for the local AI
+Asuna is a Flutter companion app (Linux desktop and Android) for the local AI
 companion daemon in this repository. It talks to the daemon over its HTTP API:
 chat, history, reminders, drive and actions.
 
@@ -27,9 +27,9 @@ Android build needs an Android SDK with `ANDROID_HOME` set.
   persisted in the app database's key/value table under `settings.serverUrl`.
   It defaults to `http://127.0.0.1:8443`, the daemon's loopback address.
 - **Token**: the daemon-issued session token, stored in the platform keystore
-  via `flutter_secure_storage` (key `perla.sessionToken`). On Linux the app can
+  via `flutter_secure_storage` (key `asuna.sessionToken`). On Linux the app can
   also read the daemon's device-local secret from
-  `~/.config/perla/secrets/local-token`, so the same user is authenticated
+  `~/.config/asuna/secrets/local-token`, so the same user is authenticated
   without a password.
 
 ## Assets

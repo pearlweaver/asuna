@@ -1,5 +1,5 @@
 import 'package:path_provider/path_provider.dart';
-import 'package:perla/core/voice/voice_recorder.dart';
+import 'package:asuna/core/voice/voice_recorder.dart';
 import 'package:record/record.dart';
 
 /// Android voice capture backed by the `record` plugin.

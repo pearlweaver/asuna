@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 
-import 'package:perla/core/audio/sfx.dart';
-import 'package:perla/data/models/turn_outcome.dart';
-import 'package:perla/data/queue/send_queue.dart';
-import 'package:perla/ui/theme/sao_theme.dart';
-import 'package:perla/ui/widgets/sao_window.dart';
-import 'package:perla/ui/widgets/section_label.dart';
-import 'package:perla/ui/widgets/selection_bar.dart';
+import 'package:asuna/core/audio/sfx.dart';
+import 'package:asuna/data/models/turn_outcome.dart';
+import 'package:asuna/data/queue/send_queue.dart';
+import 'package:asuna/ui/theme/sao_theme.dart';
+import 'package:asuna/ui/widgets/sao_window.dart';
+import 'package:asuna/ui/widgets/section_label.dart';
+import 'package:asuna/ui/widgets/selection_bar.dart';
 
 /// The window for whichever interactive prompt the daemon raised: a
 /// question form, a permission request or a confirmation.

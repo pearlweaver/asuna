@@ -6,25 +6,25 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-import 'package:perla/app.dart';
-import 'package:perla/core/audio/sfx.dart';
-import 'package:perla/core/clock.dart';
-import 'package:perla/core/notifications/flutter_notification_backend.dart';
-import 'package:perla/core/notifications/notification_service.dart';
-import 'package:perla/core/providers.dart';
-import 'package:perla/core/settings/settings_repository.dart';
-import 'package:perla/data/db/app_database.dart';
+import 'package:asuna/app.dart';
+import 'package:asuna/core/audio/sfx.dart';
+import 'package:asuna/core/clock.dart';
+import 'package:asuna/core/notifications/flutter_notification_backend.dart';
+import 'package:asuna/core/notifications/notification_service.dart';
+import 'package:asuna/core/providers.dart';
+import 'package:asuna/core/settings/settings_repository.dart';
+import 'package:asuna/data/db/app_database.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   Sfx.instance = AssetSfxPlayer();
 
   // The cache and the outbox live in one SQLite file in the app's support
-  // directory; `perla.sqlite` is created on first run.
+  // directory; `asuna.sqlite` is created on first run.
   final support = await getApplicationSupportDirectory();
   await support.create(recursive: true);
   final database = AppDatabase(
-    NativeDatabase(File(p.join(support.path, 'perla.sqlite'))),
+    NativeDatabase(File(p.join(support.path, 'asuna.sqlite'))),
   );
 
   final settings = SettingsRepository(kv: database.kvDao);
@@ -45,7 +45,7 @@ Future<void> main() async {
         settings: settings,
         notifications: notifications,
       ),
-      child: const PerlaApp(),
+      child: const AsunaApp(),
     ),
   );
 }

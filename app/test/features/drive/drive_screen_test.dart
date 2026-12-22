@@ -3,18 +3,18 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perla/core/api/api_client.dart';
-import 'package:perla/core/clock.dart';
-import 'package:perla/core/connectivity/connectivity_controller.dart';
-import 'package:perla/data/db/app_database.dart';
-import 'package:perla/data/models/drive.dart';
-import 'package:perla/data/repositories/cached.dart';
-import 'package:perla/data/repositories/drive_repository.dart';
-import 'package:perla/features/drive/drive_providers.dart';
-import 'package:perla/features/drive/drive_screen.dart';
-import 'package:perla/ui/theme/sao_theme.dart';
-import 'package:perla/ui/widgets/sao_window.dart';
-import 'package:perla/ui/widgets/selection_bar.dart';
+import 'package:asuna/core/api/api_client.dart';
+import 'package:asuna/core/clock.dart';
+import 'package:asuna/core/connectivity/connectivity_controller.dart';
+import 'package:asuna/data/db/app_database.dart';
+import 'package:asuna/data/models/drive.dart';
+import 'package:asuna/data/repositories/cached.dart';
+import 'package:asuna/data/repositories/drive_repository.dart';
+import 'package:asuna/features/drive/drive_providers.dart';
+import 'package:asuna/features/drive/drive_screen.dart';
+import 'package:asuna/ui/theme/sao_theme.dart';
+import 'package:asuna/ui/widgets/sao_window.dart';
+import 'package:asuna/ui/widgets/selection_bar.dart';
 
 /// A pinned "now" so cache ages render deterministically.
 class _FixedClock implements Clock {

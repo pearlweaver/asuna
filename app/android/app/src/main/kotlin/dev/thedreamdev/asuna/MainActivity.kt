@@ -1,4 +1,4 @@
-package dev.thedreamdev.perla
+package dev.thedreamdev.asuna
 
 import io.flutter.embedding.android.FlutterActivity
 

@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:perla/core/auth/auth_controller.dart';
-import 'package:perla/core/settings/settings_repository.dart';
+import 'package:asuna/core/auth/auth_controller.dart';
+import 'package:asuna/core/settings/settings_repository.dart';
 
 import 'gate_screen.dart';
 

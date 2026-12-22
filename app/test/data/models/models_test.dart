@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perla/data/models/actions.dart';
-import 'package:perla/data/models/drive.dart';
-import 'package:perla/data/models/history.dart';
-import 'package:perla/data/models/reminders.dart';
+import 'package:asuna/data/models/actions.dart';
+import 'package:asuna/data/models/drive.dart';
+import 'package:asuna/data/models/history.dart';
+import 'package:asuna/data/models/reminders.dart';
 
 void main() {
   test('history entry with file reference', () {

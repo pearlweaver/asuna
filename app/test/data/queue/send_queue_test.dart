@@ -4,11 +4,11 @@ import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http_mock_adapter/http_mock_adapter.dart';
-import 'package:perla/core/api/api_client.dart';
-import 'package:perla/core/clock.dart';
-import 'package:perla/data/db/app_database.dart';
-import 'package:perla/data/queue/send_item.dart';
-import 'package:perla/data/queue/send_queue.dart';
+import 'package:asuna/core/api/api_client.dart';
+import 'package:asuna/core/clock.dart';
+import 'package:asuna/data/db/app_database.dart';
+import 'package:asuna/data/queue/send_item.dart';
+import 'package:asuna/data/queue/send_queue.dart';
 
 class _Clock implements Clock {
   @override

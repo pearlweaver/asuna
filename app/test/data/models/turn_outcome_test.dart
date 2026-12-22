@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perla/data/models/turn_outcome.dart';
+import 'package:asuna/data/models/turn_outcome.dart';
 
 void main() {
   test('plain text reply', () {

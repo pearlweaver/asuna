@@ -1,9 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:perla/core/clock.dart';
-import 'package:perla/data/models/history.dart';
-import 'package:perla/data/repositories/cached.dart';
-import 'package:perla/data/repositories/history_repository.dart';
+import 'package:asuna/core/clock.dart';
+import 'package:asuna/data/models/history.dart';
+import 'package:asuna/data/repositories/cached.dart';
+import 'package:asuna/data/repositories/history_repository.dart';
 
 /// The app's source of "now" for the history browser.
 ///

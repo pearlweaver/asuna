@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import 'package:perla/core/audio/sfx.dart';
-import 'package:perla/ui/theme/sao_theme.dart';
+import 'package:asuna/core/audio/sfx.dart';
+import 'package:asuna/ui/theme/sao_theme.dart';
 
 /// A hairline ring with a painted X - the dismiss action for panels and
 /// overlays.

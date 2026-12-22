@@ -1,11 +1,11 @@
-import 'package:perla/core/api/api_client.dart';
-import 'package:perla/core/api/api_exception.dart';
-import 'package:perla/core/api/endpoints.dart';
-import 'package:perla/core/clock.dart';
-import 'package:perla/core/connectivity/connectivity_controller.dart';
-import 'package:perla/data/db/app_database.dart';
-import 'package:perla/data/models/actions.dart';
-import 'package:perla/data/models/reminders.dart';
+import 'package:asuna/core/api/api_client.dart';
+import 'package:asuna/core/api/api_exception.dart';
+import 'package:asuna/core/api/endpoints.dart';
+import 'package:asuna/core/clock.dart';
+import 'package:asuna/core/connectivity/connectivity_controller.dart';
+import 'package:asuna/data/db/app_database.dart';
+import 'package:asuna/data/models/actions.dart';
+import 'package:asuna/data/models/reminders.dart';
 
 import 'cached.dart';
 

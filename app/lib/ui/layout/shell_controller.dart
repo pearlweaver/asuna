@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:perla/core/connectivity/connectivity_controller.dart';
+import 'package:asuna/core/connectivity/connectivity_controller.dart';
 
 import 'destinations.dart';
 

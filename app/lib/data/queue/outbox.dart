@@ -1,6 +1,6 @@
-import 'package:perla/core/clock.dart';
-import 'package:perla/data/db/app_database.dart';
-import 'package:perla/data/db/daos/outbox_dao.dart';
+import 'package:asuna/core/clock.dart';
+import 'package:asuna/data/db/app_database.dart';
+import 'package:asuna/data/db/daos/outbox_dao.dart';
 
 import 'send_item.dart';
 

@@ -6,35 +6,35 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http_mock_adapter/http_mock_adapter.dart';
 
-import 'package:perla/app.dart';
-import 'package:perla/core/api/api_client.dart';
-import 'package:perla/core/audio/tts_player.dart';
-import 'package:perla/core/auth/auth_controller.dart';
-import 'package:perla/core/auth/local_token_source.dart';
-import 'package:perla/core/auth/token_store.dart';
-import 'package:perla/core/clock.dart';
-import 'package:perla/core/connectivity/connectivity_controller.dart';
-import 'package:perla/core/notifications/notification_backend.dart';
-import 'package:perla/core/notifications/notification_service.dart';
-import 'package:perla/core/providers.dart';
-import 'package:perla/core/settings/settings_repository.dart';
-import 'package:perla/core/voice/voice_recorder.dart';
-import 'package:perla/data/db/app_database.dart';
-import 'package:perla/data/queue/send_item.dart';
-import 'package:perla/data/queue/send_queue.dart';
-import 'package:perla/data/repositories/actions_repository.dart';
-import 'package:perla/data/repositories/drive_repository.dart';
-import 'package:perla/data/repositories/history_repository.dart';
-import 'package:perla/data/repositories/reminders_repository.dart';
-import 'package:perla/features/actions/actions_providers.dart';
-import 'package:perla/features/chat/chat_controller.dart';
-import 'package:perla/features/chat/chat_screen.dart';
-import 'package:perla/features/drive/drive_providers.dart';
-import 'package:perla/features/gate/gate_screen.dart';
-import 'package:perla/features/history/history_providers.dart';
-import 'package:perla/features/reminders/reminders_providers.dart';
-import 'package:perla/ui/layout/shell.dart';
-import 'package:perla/ui/layout/shell_controller.dart';
+import 'package:asuna/app.dart';
+import 'package:asuna/core/api/api_client.dart';
+import 'package:asuna/core/audio/tts_player.dart';
+import 'package:asuna/core/auth/auth_controller.dart';
+import 'package:asuna/core/auth/local_token_source.dart';
+import 'package:asuna/core/auth/token_store.dart';
+import 'package:asuna/core/clock.dart';
+import 'package:asuna/core/connectivity/connectivity_controller.dart';
+import 'package:asuna/core/notifications/notification_backend.dart';
+import 'package:asuna/core/notifications/notification_service.dart';
+import 'package:asuna/core/providers.dart';
+import 'package:asuna/core/settings/settings_repository.dart';
+import 'package:asuna/core/voice/voice_recorder.dart';
+import 'package:asuna/data/db/app_database.dart';
+import 'package:asuna/data/queue/send_item.dart';
+import 'package:asuna/data/queue/send_queue.dart';
+import 'package:asuna/data/repositories/actions_repository.dart';
+import 'package:asuna/data/repositories/drive_repository.dart';
+import 'package:asuna/data/repositories/history_repository.dart';
+import 'package:asuna/data/repositories/reminders_repository.dart';
+import 'package:asuna/features/actions/actions_providers.dart';
+import 'package:asuna/features/chat/chat_controller.dart';
+import 'package:asuna/features/chat/chat_screen.dart';
+import 'package:asuna/features/drive/drive_providers.dart';
+import 'package:asuna/features/gate/gate_screen.dart';
+import 'package:asuna/features/history/history_providers.dart';
+import 'package:asuna/features/reminders/reminders_providers.dart';
+import 'package:asuna/ui/layout/shell.dart';
+import 'package:asuna/ui/layout/shell_controller.dart';
 
 /// No device-local token: the gate is the only way in, as on Android.
 const _noLocalToken = NoLocalTokenSource();
@@ -208,7 +208,7 @@ void main() {
           ),
           ttsPlayerProvider.overrideWithValue(_NoopTtsPlayer()),
         ],
-        child: const PerlaApp(),
+        child: const AsunaApp(),
       ),
     );
   }

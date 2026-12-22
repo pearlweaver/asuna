@@ -18,7 +18,7 @@ class SecureTokenStore implements TokenStore {
     : _storage = storage ?? const FlutterSecureStorage();
 
   /// Key the session token is stored under.
-  static const String key = 'perla.sessionToken';
+  static const String key = 'asuna.sessionToken';
 
   final FlutterSecureStorage _storage;
 

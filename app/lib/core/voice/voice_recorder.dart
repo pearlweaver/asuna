@@ -1,4 +1,4 @@
-import 'package:perla/core/voice/record_voice_recorder.dart';
+import 'package:asuna/core/voice/record_voice_recorder.dart';
 
 /// Captures the user's voice into a local audio file.
 ///

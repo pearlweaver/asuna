@@ -1,9 +1,9 @@
 // test/ui/widgets/panel_test.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perla/ui/theme/sao_theme.dart';
-import 'package:perla/ui/widgets/panel.dart';
-import 'package:perla/ui/widgets/section_label.dart';
+import 'package:asuna/ui/theme/sao_theme.dart';
+import 'package:asuna/ui/widgets/panel.dart';
+import 'package:asuna/ui/widgets/section_label.dart';
 
 void main() {
   testWidgets('SaoPanel is a hairline border plus glow, never elevation', (

@@ -1,12 +1,12 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:perla/core/clock.dart';
-import 'package:perla/core/notifications/notification_service.dart';
-import 'package:perla/data/models/reminders.dart';
-import 'package:perla/data/repositories/cached.dart';
-import 'package:perla/data/repositories/reminders_repository.dart';
-import 'package:perla/features/settings/settings_providers.dart';
+import 'package:asuna/core/clock.dart';
+import 'package:asuna/core/notifications/notification_service.dart';
+import 'package:asuna/data/models/reminders.dart';
+import 'package:asuna/data/repositories/cached.dart';
+import 'package:asuna/data/repositories/reminders_repository.dart';
+import 'package:asuna/features/settings/settings_providers.dart';
 
 /// Whether the app runs on the desktop (Linux) rather than the phone.
 ///

@@ -1,7 +1,7 @@
 // test/ui/theme/sao_theme_test.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perla/ui/theme/sao_theme.dart';
+import 'package:asuna/ui/theme/sao_theme.dart';
 
 void main() {
   test('light tokens match the reference pack', () {

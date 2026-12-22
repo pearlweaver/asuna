@@ -1,5 +1,5 @@
 import 'package:http_mock_adapter/http_mock_adapter.dart';
-import 'package:perla/core/api/api_client.dart';
+import 'package:asuna/core/api/api_client.dart';
 
 /// Builds an [ApiClient] backed by a mocked [DioAdapter].
 ///

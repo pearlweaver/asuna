@@ -1,12 +1,12 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http_mock_adapter/http_mock_adapter.dart';
-import 'package:perla/core/api/api_client.dart';
-import 'package:perla/core/api/api_exception.dart';
-import 'package:perla/core/auth/auth_controller.dart';
-import 'package:perla/core/auth/local_token_source.dart';
-import 'package:perla/core/auth/token_holder.dart';
-import 'package:perla/core/auth/token_store.dart';
+import 'package:asuna/core/api/api_client.dart';
+import 'package:asuna/core/api/api_exception.dart';
+import 'package:asuna/core/auth/auth_controller.dart';
+import 'package:asuna/core/auth/local_token_source.dart';
+import 'package:asuna/core/auth/token_holder.dart';
+import 'package:asuna/core/auth/token_store.dart';
 
 class _NoLocalToken implements LocalTokenSource {
   @override

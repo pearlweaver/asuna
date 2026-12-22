@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 
-import 'package:perla/core/api/api_exception.dart';
-import 'package:perla/core/audio/sfx.dart';
-import 'package:perla/core/auth/auth_controller.dart';
-import 'package:perla/core/settings/settings_repository.dart';
-import 'package:perla/ui/theme/sao_theme.dart';
-import 'package:perla/ui/widgets/ring_icon.dart';
-import 'package:perla/ui/widgets/sao_window.dart';
-import 'package:perla/ui/widgets/tech_circle.dart';
+import 'package:asuna/core/api/api_exception.dart';
+import 'package:asuna/core/audio/sfx.dart';
+import 'package:asuna/core/auth/auth_controller.dart';
+import 'package:asuna/core/settings/settings_repository.dart';
+import 'package:asuna/ui/theme/sao_theme.dart';
+import 'package:asuna/ui/widgets/ring_icon.dart';
+import 'package:asuna/ui/widgets/sao_window.dart';
+import 'package:asuna/ui/widgets/tech_circle.dart';
 
 /// The Link Start gate: the password window shown when the daemon needs a
 /// session token and no device-local one exists.

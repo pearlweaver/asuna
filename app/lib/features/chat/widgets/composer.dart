@@ -4,9 +4,9 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
-import 'package:perla/core/audio/sfx.dart';
-import 'package:perla/data/queue/send_item.dart';
-import 'package:perla/ui/theme/sao_theme.dart';
+import 'package:asuna/core/audio/sfx.dart';
+import 'package:asuna/data/queue/send_item.dart';
+import 'package:asuna/ui/theme/sao_theme.dart';
 
 /// Everything one composer submission carries: the typed text plus the
 /// encoded attachments.
@@ -299,7 +299,7 @@ class _ComposerState extends State<Composer> {
                       color: sao.text,
                     ),
                     decoration: const InputDecoration(
-                      hintText: 'Message Perla',
+                      hintText: 'Message Asuna',
                     ),
                   ),
                 ),

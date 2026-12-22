@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.thedreamdev.perla"
+    namespace = "dev.thedreamdev.asuna"
     // flutter_local_notifications 23 compiles against SDK 37, and AGP 9
     // requires every plugin to be built against the same (highest) platform.
     compileSdk = 37
@@ -21,7 +21,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "dev.thedreamdev.perla"
+        applicationId = "dev.thedreamdev.asuna"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

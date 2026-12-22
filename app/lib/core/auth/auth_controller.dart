@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:perla/core/api/api_client.dart';
-import 'package:perla/core/api/api_exception.dart';
-import 'package:perla/core/api/endpoints.dart';
+import 'package:asuna/core/api/api_client.dart';
+import 'package:asuna/core/api/api_exception.dart';
+import 'package:asuna/core/api/endpoints.dart';
 
 import 'local_token_source.dart';
 import 'token_holder.dart';

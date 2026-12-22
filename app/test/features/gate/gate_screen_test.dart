@@ -4,15 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http_mock_adapter/http_mock_adapter.dart';
-import 'package:perla/core/api/api_client.dart';
-import 'package:perla/core/auth/auth_controller.dart';
-import 'package:perla/core/auth/local_token_source.dart';
-import 'package:perla/core/auth/token_store.dart';
-import 'package:perla/core/settings/settings_repository.dart';
-import 'package:perla/data/db/app_database.dart';
-import 'package:perla/features/gate/gate_providers.dart';
-import 'package:perla/features/gate/gate_screen.dart';
-import 'package:perla/ui/theme/sao_theme.dart';
+import 'package:asuna/core/api/api_client.dart';
+import 'package:asuna/core/auth/auth_controller.dart';
+import 'package:asuna/core/auth/local_token_source.dart';
+import 'package:asuna/core/auth/token_store.dart';
+import 'package:asuna/core/settings/settings_repository.dart';
+import 'package:asuna/data/db/app_database.dart';
+import 'package:asuna/features/gate/gate_providers.dart';
+import 'package:asuna/features/gate/gate_screen.dart';
+import 'package:asuna/ui/theme/sao_theme.dart';
 
 /// No device-local token: the gate is the only way in, as on Android.
 class _NoLocalToken implements LocalTokenSource {

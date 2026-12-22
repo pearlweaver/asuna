@@ -1,9 +1,9 @@
 // test/ui/widgets/ring_icon_test.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perla/core/audio/sfx.dart';
-import 'package:perla/ui/theme/sao_theme.dart';
-import 'package:perla/ui/widgets/ring_icon.dart';
+import 'package:asuna/core/audio/sfx.dart';
+import 'package:asuna/ui/theme/sao_theme.dart';
+import 'package:asuna/ui/widgets/ring_icon.dart';
 
 class _RecordingSfx implements SfxPlayer {
   int clicks = 0;

@@ -1,7 +1,7 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perla/core/settings/settings_repository.dart';
-import 'package:perla/data/db/app_database.dart';
+import 'package:asuna/core/settings/settings_repository.dart';
+import 'package:asuna/data/db/app_database.dart';
 
 void main() {
   test('defaults, then round-trip', () async {

@@ -1,5 +1,5 @@
-import 'package:perla/core/api/api_exception.dart';
-import 'package:perla/core/connectivity/connectivity_controller.dart';
+import 'package:asuna/core/api/api_exception.dart';
+import 'package:asuna/core/connectivity/connectivity_controller.dart';
 
 /// A repository snapshot together with its freshness.
 ///

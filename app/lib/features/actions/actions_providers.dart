@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:perla/data/models/actions.dart';
-import 'package:perla/data/repositories/actions_repository.dart';
+import 'package:asuna/data/models/actions.dart';
+import 'package:asuna/data/repositories/actions_repository.dart';
 
 /// The daemon's quick actions and scoped commands behind the screen.
 ///

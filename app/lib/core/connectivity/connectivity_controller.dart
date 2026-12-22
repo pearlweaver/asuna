@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import 'package:perla/core/api/api_client.dart';
-import 'package:perla/core/api/endpoints.dart';
-import 'package:perla/core/clock.dart';
+import 'package:asuna/core/api/api_client.dart';
+import 'package:asuna/core/api/endpoints.dart';
+import 'package:asuna/core/clock.dart';
 
 /// Daemon reachability as last observed by [ConnectivityController].
 enum DaemonStatus {

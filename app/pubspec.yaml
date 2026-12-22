@@ -1,5 +1,5 @@
-name: perla
-description: "Perla - Flutter companion app for the local AI companion daemon."
+name: asuna
+description: "Asuna - Flutter companion app for the local AI companion daemon."
 publish_to: 'none'
 
 version: 1.0.0+1
@@ -60,10 +60,10 @@ flutter:
         - asset: assets/fonts/SAOUIWelcome-Bold.otf
           weight: 700
 
-# The launcher icon is Perla's avatar on the SAO navy. Regenerate with:
+# The launcher icon is Asuna's avatar on the SAO navy. Regenerate with:
 #   flutter pub run flutter_launcher_icons
 flutter_launcher_icons:
   android: true
-  image_path: assets/icons/perla_avatar.png
+  image_path: assets/icons/asuna_avatar.png
   adaptive_icon_background: "#0E1626"
-  adaptive_icon_foreground: assets/icons/perla_icon_foreground.png
+  adaptive_icon_foreground: assets/icons/asuna_icon_foreground.png

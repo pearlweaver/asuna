@@ -1,9 +1,9 @@
 // test/ui/widgets/life_gauge_test.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perla/ui/theme/sao_theme.dart';
-import 'package:perla/ui/widgets/life_gauge.dart';
-import 'package:perla/ui/widgets/tech_circle.dart';
+import 'package:asuna/ui/theme/sao_theme.dart';
+import 'package:asuna/ui/widgets/life_gauge.dart';
+import 'package:asuna/ui/widgets/tech_circle.dart';
 
 void main() {
   test('gauge is yellow while healthy and magenta when low', () {

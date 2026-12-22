@@ -1,9 +1,9 @@
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perla/core/clock.dart';
-import 'package:perla/core/notifications/notification_backend.dart';
-import 'package:perla/core/notifications/notification_service.dart';
-import 'package:perla/data/models/reminders.dart';
+import 'package:asuna/core/clock.dart';
+import 'package:asuna/core/notifications/notification_backend.dart';
+import 'package:asuna/core/notifications/notification_service.dart';
+import 'package:asuna/data/models/reminders.dart';
 
 /// Fixed clock, pinned to the same instant the brief's snippet uses.
 class _Clock implements Clock {
@@ -157,14 +157,14 @@ void main() {
   });
 
   test(
-    'reply notifications are titled Perla and capped at 120 chars',
+    'reply notifications are titled Asuna and capped at 120 chars',
     () async {
       final backend = _Backend();
       final s = NotificationService(backend: backend, clock: _Clock());
       final ReplyNotifier notifier = s;
 
       await notifier.notifyReply('x' * 200);
-      expect(backend.shownTitles.single, 'Perla');
+      expect(backend.shownTitles.single, 'Asuna');
       expect(backend.shown.single, hasLength(120));
 
       await notifier.notifyReply('short');

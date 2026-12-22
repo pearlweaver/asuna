@@ -2,12 +2,12 @@ import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http_mock_adapter/http_mock_adapter.dart';
-import 'package:perla/core/api/api_client.dart';
-import 'package:perla/core/api/api_exception.dart';
-import 'package:perla/core/clock.dart';
-import 'package:perla/core/connectivity/connectivity_controller.dart';
-import 'package:perla/data/db/app_database.dart';
-import 'package:perla/data/repositories/reminders_repository.dart';
+import 'package:asuna/core/api/api_client.dart';
+import 'package:asuna/core/api/api_exception.dart';
+import 'package:asuna/core/clock.dart';
+import 'package:asuna/core/connectivity/connectivity_controller.dart';
+import 'package:asuna/data/db/app_database.dart';
+import 'package:asuna/data/repositories/reminders_repository.dart';
 
 class _Online implements OnlineStatus {
   _Online(this.online);

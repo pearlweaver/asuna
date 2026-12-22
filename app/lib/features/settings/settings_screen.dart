@@ -1,18 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:perla/core/api/api_exception.dart';
-import 'package:perla/core/auth/auth_controller.dart';
-import 'package:perla/core/notifications/notification_service.dart';
-import 'package:perla/core/settings/settings_repository.dart';
-import 'package:perla/data/db/app_database.dart';
-import 'package:perla/data/models/reminders.dart';
-import 'package:perla/ui/theme/sao_theme.dart';
-import 'package:perla/ui/widgets/panel.dart';
-import 'package:perla/ui/widgets/ring_icon.dart';
-import 'package:perla/ui/widgets/sao_window.dart';
-import 'package:perla/ui/widgets/section_label.dart';
-import 'package:perla/ui/widgets/selection_bar.dart';
+import 'package:asuna/core/api/api_exception.dart';
+import 'package:asuna/core/auth/auth_controller.dart';
+import 'package:asuna/core/notifications/notification_service.dart';
+import 'package:asuna/core/settings/settings_repository.dart';
+import 'package:asuna/data/db/app_database.dart';
+import 'package:asuna/data/models/reminders.dart';
+import 'package:asuna/ui/theme/sao_theme.dart';
+import 'package:asuna/ui/widgets/panel.dart';
+import 'package:asuna/ui/widgets/ring_icon.dart';
+import 'package:asuna/ui/widgets/sao_window.dart';
+import 'package:asuna/ui/widgets/section_label.dart';
+import 'package:asuna/ui/widgets/selection_bar.dart';
 
 import 'settings_providers.dart';
 

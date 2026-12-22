@@ -1,10 +1,10 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http_mock_adapter/http_mock_adapter.dart';
-import 'package:perla/core/api/endpoints.dart';
-import 'package:perla/core/audio/daemon_tts_player.dart';
-import 'package:perla/core/audio/just_audio_tts_player.dart';
-import 'package:perla/core/audio/tts_player.dart';
+import 'package:asuna/core/api/endpoints.dart';
+import 'package:asuna/core/audio/daemon_tts_player.dart';
+import 'package:asuna/core/audio/just_audio_tts_player.dart';
+import 'package:asuna/core/audio/tts_player.dart';
 
 import '../../helpers/fake_api.dart';
 

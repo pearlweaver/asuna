@@ -1,8 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http_mock_adapter/http_mock_adapter.dart';
-import 'package:perla/core/api/api_client.dart';
-import 'package:perla/data/repositories/actions_repository.dart';
+import 'package:asuna/core/api/api_client.dart';
+import 'package:asuna/data/repositories/actions_repository.dart';
 
 void main() {
   late Dio dio;
@@ -65,12 +65,12 @@ void main() {
   test('scoped command posts name and target and parses the output', () async {
     adapter.onPost(
       '/api/scoped-command',
-      data: {'name': 'status_service', 'target': 'perla-companion'},
+      data: {'name': 'status_service', 'target': 'asuna-companion'},
       (s) => s.reply(200, {'ok': true, 'output': 'active', 'error': null}),
     );
     final result = await repo().scopedCommand(
       'status_service',
-      target: 'perla-companion',
+      target: 'asuna-companion',
     );
     expect(result.ok, isTrue);
     expect(result.output, 'active');

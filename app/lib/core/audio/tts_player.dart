@@ -1,6 +1,6 @@
-import 'package:perla/core/api/api_client.dart';
-import 'package:perla/core/audio/daemon_tts_player.dart';
-import 'package:perla/core/audio/just_audio_tts_player.dart';
+import 'package:asuna/core/api/api_client.dart';
+import 'package:asuna/core/audio/daemon_tts_player.dart';
+import 'package:asuna/core/audio/just_audio_tts_player.dart';
 
 /// Speaks assistant replies, either on this device or through the daemon.
 abstract class TtsPlayer {

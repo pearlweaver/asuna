@@ -1,4 +1,4 @@
-/// A file Perla sent during a turn, as recorded in the history log.
+/// A file Asuna sent during a turn, as recorded in the history log.
 class FileRef {
   const FileRef({required this.filename, required this.id});
 

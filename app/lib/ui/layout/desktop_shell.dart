@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:perla/core/auth/auth_controller.dart';
-import 'package:perla/core/connectivity/connectivity_controller.dart';
-import 'package:perla/features/settings/settings_providers.dart';
-import 'package:perla/ui/theme/sao_theme.dart';
-import 'package:perla/ui/widgets/life_gauge.dart';
-import 'package:perla/ui/widgets/ring_icon.dart';
-import 'package:perla/ui/widgets/selection_bar.dart';
+import 'package:asuna/core/auth/auth_controller.dart';
+import 'package:asuna/core/connectivity/connectivity_controller.dart';
+import 'package:asuna/features/settings/settings_providers.dart';
+import 'package:asuna/ui/theme/sao_theme.dart';
+import 'package:asuna/ui/widgets/life_gauge.dart';
+import 'package:asuna/ui/widgets/ring_icon.dart';
+import 'package:asuna/ui/widgets/selection_bar.dart';
 
 import 'destinations.dart';
 import 'shell_controller.dart';
@@ -52,7 +52,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 child: ClipOval(
                   child: Image.asset(
-                    'assets/icons/perla_avatar.png',
+                    'assets/icons/asuna_avatar.png',
                     width: 28,
                     height: 28,
                     fit: BoxFit.cover,

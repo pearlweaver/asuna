@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:perla/data/db/app_database.dart';
-import 'package:perla/data/db/daos/kv_dao.dart';
+import 'package:asuna/data/db/app_database.dart';
+import 'package:asuna/data/db/daos/kv_dao.dart';
 
 /// Which theme the app should use.
 ///

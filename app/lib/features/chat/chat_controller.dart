@@ -1,13 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:perla/core/api/api_exception.dart';
-import 'package:perla/core/clock.dart';
-import 'package:perla/core/notifications/notification_service.dart';
-import 'package:perla/data/models/turn_outcome.dart';
-import 'package:perla/data/queue/send_item.dart';
-import 'package:perla/data/queue/send_queue.dart';
-import 'package:perla/data/repositories/history_repository.dart';
+import 'package:asuna/core/api/api_exception.dart';
+import 'package:asuna/core/clock.dart';
+import 'package:asuna/core/notifications/notification_service.dart';
+import 'package:asuna/data/models/turn_outcome.dart';
+import 'package:asuna/data/queue/send_item.dart';
+import 'package:asuna/data/queue/send_queue.dart';
+import 'package:asuna/data/repositories/history_repository.dart';
 import 'package:uuid/uuid.dart';
 
 import 'chat_message.dart';

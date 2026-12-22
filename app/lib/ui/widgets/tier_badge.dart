@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'package:perla/ui/theme/sao_theme.dart';
+import 'package:asuna/ui/theme/sao_theme.dart';
 
 /// The `T1` / `T2` tier marker shown in the shell chrome.
 class TierBadge extends StatelessWidget {
