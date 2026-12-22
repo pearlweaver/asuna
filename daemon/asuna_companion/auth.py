@@ -38,7 +38,7 @@ def load_tokens():
     """Read (or re-read) secret tokens from disk. Called at startup and on SIGHUP."""
     global LOCAL_TOKEN, ELEVATE_TOKEN
     ELEVATE_TOKEN = read_secret("elevate-token")
-    # Fixed local token so perla.sh (running as the same user, on 127.0.0.1)
+    # Fixed local token so asuna.sh (running as the same user, on 127.0.0.1)
     # doesn't have to go through the gate-password flow meant for remote/phone
     # access. This never leaves the machine and is not the same secret as
     # ELEVATE_TOKEN or the phone gate password.
@@ -49,7 +49,7 @@ def load_tokens():
 # ---------------------------------------------------------------------------
 # Session token store (server-issued short-lived tokens, for REMOTE callers)
 # ---------------------------------------------------------------------------
-SESSION_TTL = int(os.environ.get("PERLA_SESSION_TTL", "86400"))  # 24 hours
+SESSION_TTL = int(os.environ.get("ASUNA_SESSION_TTL", "86400"))  # 24 hours
 
 
 class SessionTokenStore:

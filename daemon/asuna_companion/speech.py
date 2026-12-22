@@ -2,7 +2,7 @@
 
 speech_text() turns a markdown reply into prose fit for TTS (code is described,
 not read). generate_tts() synthesises that prose to an mp3 through the warm
-perla-tts service and speak_locally() plays it on the local speakers;
+asuna-tts service and speak_locally() plays it on the local speakers;
 transcribe_audio() is the one whisper-cli STT path shared by local and phone
 voice.
 """
@@ -16,17 +16,17 @@ import urllib.request
 import uuid
 
 from .config import (
-    PERLA_AUDIO_DIR,
-    PERLA_TTS_LENGTH_SCALE,
-    PERLA_TTS_TIMEOUT,
-    PERLA_TTS_URL,
-    PERLA_VOICE,
-    PERLA_WHISPER_LANG,
-    PERLA_WHISPER_MODEL,
+    ASUNA_AUDIO_DIR,
+    ASUNA_TTS_LENGTH_SCALE,
+    ASUNA_TTS_TIMEOUT,
+    ASUNA_TTS_URL,
+    ASUNA_VOICE,
+    ASUNA_WHISPER_LANG,
+    ASUNA_WHISPER_MODEL,
 )
 
 
-# Cold-start retry budget. perla-tts is Type=simple, so systemd calls it active
+# Cold-start retry budget. asuna-tts is Type=simple, so systemd calls it active
 # the instant the process execs — roughly 2.8 s before piper has finished
 # loading the 78 MB model and bound its socket. Retrying only on a refused
 # connect keeps the first turn after a login or a crash-restart from silently
@@ -56,12 +56,12 @@ def _describe_code_block(body, lang):
 def _speak_code_span(text):
     """Say an inline code span as words.
 
-    Piper mangles the raw form badly: PERLA_TURN_TIMEOUT comes out as
+    Piper mangles the raw form badly: ASUNA_TURN_TIMEOUT comes out as
     "P E R L A underscore T U R N...", and slash-heavy paths trip odd
     pronunciations. So separators become words — / is "slash", the extension
     dot is "dot", and _/- between word characters are plain spaces.
     """
-    # Trailing extension: perla-companion.html -> perla-companion dot html
+    # Trailing extension: asuna-companion.html -> asuna-companion dot html
     s = text.strip()
     if not s:
         return ""
@@ -286,29 +286,29 @@ def _tts_connect_refused(exc):
 
 
 def _tts_wav(text):
-    """POST text to the perla-tts service, return WAV bytes or None.
+    """POST text to the asuna-tts service, return WAV bytes or None.
 
     urllib rather than the curl subprocess the rest of the daemon uses: this
     is the hot path being optimised, and a process spawn per turn is exactly
     the overhead being removed. urllib.request is stdlib.
 
     A refused connect is retried across the cold-start budget (see
-    _TTS_COLD_SLEEPS) because perla-tts is Type=simple and is therefore
+    _TTS_COLD_SLEEPS) because asuna-tts is Type=simple and is therefore
     reported active before it can serve. Every other failure — a 500, a
     timeout, a malformed reply — is not retried: none of those fix
     themselves, and retrying them would hold the turn open for no reason.
 
     Returns None on ANY failure — an unreachable or dead unit degrades to the
-    same audio-less reply Perla already produces when speech_text() is empty,
+    same audio-less reply Asuna already produces when speech_text() is empty,
     rather than raising into the request handler.
     """
     if not text.strip():
         return None
     payload = json.dumps(
-        {"text": text, "length_scale": PERLA_TTS_LENGTH_SCALE}
+        {"text": text, "length_scale": ASUNA_TTS_LENGTH_SCALE}
     ).encode("utf-8")
     req = urllib.request.Request(
-        PERLA_TTS_URL, data=payload,
+        ASUNA_TTS_URL, data=payload,
         headers={"Content-Type": "application/json"},
         method="POST",
     )
@@ -317,7 +317,7 @@ def _tts_wav(text):
         if i:
             time.sleep(_TTS_COLD_SLEEPS[i - 1])
         try:
-            with urllib.request.urlopen(req, timeout=PERLA_TTS_TIMEOUT) as resp:
+            with urllib.request.urlopen(req, timeout=ASUNA_TTS_TIMEOUT) as resp:
                 return resp.read()
         except Exception as e:
             last_exc = e
@@ -333,7 +333,7 @@ def _tts_wav(text):
 def _warn_tts_unreachable(exc):
     """Log the first unreachable-service failure, then stay quiet for a minute.
 
-    Without this, a stopped perla-tts unit produces one warning per turn,
+    Without this, a stopped asuna-tts unit produces one warning per turn,
     which trains the reader to ignore the journal.
     """
     global _TTS_WARN_LAST
@@ -341,20 +341,20 @@ def _warn_tts_unreachable(exc):
     if now - _TTS_WARN_LAST < 60:
         return
     _TTS_WARN_LAST = now
-    print(f"WARNING: TTS service unreachable at {PERLA_TTS_URL}: {exc}", flush=True)
+    print(f"WARNING: TTS service unreachable at {ASUNA_TTS_URL}: {exc}", flush=True)
 
 
 def generate_tts(text):
     """Generate TTS audio file, return path or None.
 
-    Synthesis runs in the perla-tts service, which holds the voice model
+    Synthesis runs in the asuna-tts service, which holds the voice model
     resident instead of re-loading it per turn. The mp3-on-disk contract is
     unchanged: callers still get a path to a finished file, or None.
     """
     spoken = speech_text(text)
     if not spoken:
         return None
-    voice_file = os.path.join(_VOICE_DIR, f"{PERLA_VOICE}.onnx")
+    voice_file = os.path.join(_VOICE_DIR, f"{ASUNA_VOICE}.onnx")
     if not os.path.exists(voice_file):
         print(f"WARNING: voice file not found at {voice_file}", flush=True)
         return None
@@ -363,9 +363,9 @@ def generate_tts(text):
     if not wav:
         return None
 
-    os.makedirs(PERLA_AUDIO_DIR, exist_ok=True)
+    os.makedirs(ASUNA_AUDIO_DIR, exist_ok=True)
     audio_id = str(uuid.uuid4())
-    audio_path = os.path.join(PERLA_AUDIO_DIR, f"{audio_id}.mp3")
+    audio_path = os.path.join(ASUNA_AUDIO_DIR, f"{audio_id}.mp3")
 
     try:
         # ffmpeg writes to .tmp and os.replace() publishes it atomically. The
@@ -392,7 +392,7 @@ def generate_tts(text):
         print(f"ERROR: TTS mux failed: {e}", flush=True)
     finally:
         # Every exit path, including an ffmpeg timeout — otherwise each failed
-        # turn leaks a wav into PERLA_AUDIO_DIR for the sweeper to find.
+        # turn leaks a wav into ASUNA_AUDIO_DIR for the sweeper to find.
         for tmp in (audio_path + ".tmp.wav", audio_path + ".tmp"):
             try:
                 os.unlink(tmp)
@@ -405,7 +405,7 @@ def speak_locally(text):
     """Play TTS directly through local speakers — used for local hotkey/
     voice callers so audio doesn't need to round-trip as a file URL.
 
-    Synthesis goes through the perla-tts service (see _tts_wav), so the hotkey
+    Synthesis goes through the asuna-tts service (see _tts_wav), so the hotkey
     no longer pays the ~2.3 s model reload that generate_tts used to. This is
     the most latency-sensitive path in the app: you just spoke, and you are
     waiting for the answer.
@@ -413,7 +413,7 @@ def speak_locally(text):
     spoken = speech_text(text)
     if not spoken:
         return False
-    voice_file = os.path.join(_VOICE_DIR, f"{PERLA_VOICE}.onnx")
+    voice_file = os.path.join(_VOICE_DIR, f"{ASUNA_VOICE}.onnx")
     if not os.path.exists(voice_file):
         print(f"WARNING: voice file not found at {voice_file}", flush=True)
         return False
@@ -422,9 +422,9 @@ def speak_locally(text):
         return False
     # The service returns a WAV container, so pw-play needs a path rather than
     # the raw s16le it used to read off a pipe. Removed on every exit path, or
-    # each hotkey turn leaks a file into PERLA_AUDIO_DIR.
-    os.makedirs(PERLA_AUDIO_DIR, exist_ok=True)
-    wav_path = os.path.join(PERLA_AUDIO_DIR, f"speak-{uuid.uuid4()}.wav")
+    # each hotkey turn leaks a file into ASUNA_AUDIO_DIR.
+    os.makedirs(ASUNA_AUDIO_DIR, exist_ok=True)
+    wav_path = os.path.join(ASUNA_AUDIO_DIR, f"speak-{uuid.uuid4()}.wav")
     try:
         with open(wav_path, "wb") as f:
             f.write(wav)
@@ -445,17 +445,17 @@ def speak_locally(text):
 
 def transcribe_audio(audio_path):
     """Transcribe audio file using whisper-cli. Used for BOTH local voice
-    (perla.sh posts captured audio here) and phone voice — STT now lives
-    in exactly one place instead of being duplicated in perla.sh."""
+    (asuna.sh posts captured audio here) and phone voice — STT now lives
+    in exactly one place instead of being duplicated in asuna.sh."""
     model_dir = os.path.expanduser("~/.local/share/whisper-cpp/models")
-    model_file = os.path.join(model_dir, f"ggml-{PERLA_WHISPER_MODEL}.bin")
+    model_file = os.path.join(model_dir, f"ggml-{ASUNA_WHISPER_MODEL}.bin")
     os.makedirs(model_dir, exist_ok=True)
 
     if not os.path.exists(model_file):
-        print(f"Downloading whisper model {PERLA_WHISPER_MODEL}...", flush=True)
+        print(f"Downloading whisper model {ASUNA_WHISPER_MODEL}...", flush=True)
         subprocess.run(
             ["curl", "-L",
-             f"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{PERLA_WHISPER_MODEL}.bin",
+             f"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{ASUNA_WHISPER_MODEL}.bin",
              "-o", model_file],
             timeout=120
         )
@@ -463,7 +463,7 @@ def transcribe_audio(audio_path):
     try:
         result = subprocess.run(
             ["whisper-cli", "--model", model_file, "--file", audio_path,
-             "--language", PERLA_WHISPER_LANG],
+             "--language", ASUNA_WHISPER_LANG],
             capture_output=True, text=True, timeout=60
         )
         return result.stdout.strip() or ""

@@ -1,9 +1,9 @@
-# perla_companion
+# asuna_companion
 
-The Perla daemon, split by domain. `daemon/perla-companion.py` is the thin
-launcher: it puts `~/.local/lib/perla` on `sys.path`, points
-`PERLA_TEXTIFY_PATH` at its sibling `perla-textify.py`, and calls
-`perla_companion.main.main()`. `__init__.py` stays empty on purpose — the
+The Asuna daemon, split by domain. `daemon/asuna-companion.py` is the thin
+launcher: it puts `~/.local/lib/asuna` on `sys.path`, points
+`ASUNA_TEXTIFY_PATH` at its sibling `asuna-textify.py`, and calls
+`asuna_companion.main.main()`. `__init__.py` stays empty on purpose — the
 package has no aggregate API of its own.
 
 ## Module ownership

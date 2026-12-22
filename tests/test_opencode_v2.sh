@@ -31,7 +31,7 @@ import re, sys
 src = open(sys.argv[1]).read()
 bare = re.findall(r'127\.0\.0\.1:\{[^}]+\}/(?!api/)(session|question|permission|global|event)[^"\']*', src)
 print("bare:" + ("|".join(bare) if bare else "none"))
-print("env:%s" % ("yes" if 'os.environ.get("PERLA_OPENCODE_PASSWORD"' in src else "no"))
+print("env:%s" % ("yes" if 'os.environ.get("ASUNA_OPENCODE_PASSWORD"' in src else "no"))
 # Per-callsite: every curl argv list that points at an OpenCode server
 # (127.0.0.1:{port...} — NOT the daemon itself, which is a literal port)
 # must thread the OPENCODE_AUTH args in, or that one call would 401.
@@ -61,8 +61,8 @@ else
   bad "every OpenCode curl call carries basic auth" \
       "$noauth call(s) missing OPENCODE_AUTH (a v2 server 401s them): $noauth_detail"
 fi
-[ "$envset" = "yes" ] && ok "password comes from PERLA_OPENCODE_PASSWORD" \
-  || bad "password comes from PERLA_OPENCODE_PASSWORD" "no os.environ read for PERLA_OPENCODE_PASSWORD"
+[ "$envset" = "yes" ] && ok "password comes from ASUNA_OPENCODE_PASSWORD" \
+  || bad "password comes from ASUNA_OPENCODE_PASSWORD" "no os.environ read for ASUNA_OPENCODE_PASSWORD"
 
 echo
 echo "=== 2. nix wires ONE password to both server wrappers and the daemon ==="

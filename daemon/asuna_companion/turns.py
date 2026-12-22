@@ -29,7 +29,7 @@ from .uploads import build_opencode_body
 # confirmation question via their built-in `question` tool. That tool BLOCKS
 # the session's message loop until someone answers, and a session answered
 # against an unanswered question stays "busy" forever — every later message
-# queued behind it, so perla turned those into a 5-minute hang then
+# queued behind it, so asuna turned those into a 5-minute hang then
 # "OpenCode server error". This machinery makes the question flow over HTTP
 # so the phone can answer it:
 #
@@ -54,10 +54,10 @@ IDLE_WAIT_SECONDS = 2.0
 IDLE_WAIT_TIMEOUT = 120
 # How long a single message turn may run before the daemon gives up on it
 # (guarding against a genuinely stuck turn tying up the whole tier — a busy
-# session silently queues everything on that tier). Perla tasks legitimately
+# session silently queues everything on that tier). Asuna tasks legitimately
 # run longer than the old flat 5 minutes, so this is configurable via
-# PERLA_TURN_TIMEOUT (seconds) — default 15 minutes.
-TURN_TIMEOUT_SECONDS = int(os.environ.get("PERLA_TURN_TIMEOUT", "900"))
+# ASUNA_TURN_TIMEOUT (seconds) — default 15 minutes.
+TURN_TIMEOUT_SECONDS = int(os.environ.get("ASUNA_TURN_TIMEOUT", "900"))
 # Unanswered questions are auto-rejected after this long so the session
 # un-sticks. Kept strictly BELOW TURN_TIMEOUT_SECONDS with a safety margin:
 # an unanswered question should end its turn via the graceful auto-dismiss,
@@ -71,7 +71,7 @@ AUTO_DISMISS_SECONDS = min(600, max(60, TURN_TIMEOUT_SECONDS - 120))
 # the model is parked, and in headless serve mode there may be no UI to prompt
 # in at all. Left alone, the turn then sits until TURN_TIMEOUT_SECONDS and the
 # user gets a timeout instead of an answer. That is exactly the failure the
-# old top-level `bash = "deny"` was introduced to avoid (see perla.nix).
+# old top-level `bash = "deny"` was introduced to avoid (see asuna.nix).
 #
 # `ask` cannot simply replace `deny`, because the Zen free tier rejects any
 # request whose tool list omits `bash` or `read` -- denying a tool removes it
@@ -84,7 +84,7 @@ AUTO_DISMISS_SECONDS = min(600, max(60, TURN_TIMEOUT_SECONDS - 120))
 # Short enough that a refused tool call surfaces to the model in seconds,
 # the same "report the boundary fast" property `deny` gave us; long enough
 # that someone watching the web companion can still click Approve.
-PERMISSION_TIMEOUT_SECONDS = int(os.environ.get("PERLA_PERMISSION_TIMEOUT", "90"))
+PERMISSION_TIMEOUT_SECONDS = int(os.environ.get("ASUNA_PERMISSION_TIMEOUT", "90"))
 
 _turns = {}
 _turns_lock = threading.Lock()
@@ -161,7 +161,7 @@ def _worker_run_turn(turn):
     except Exception as e:
         print(f"ERROR: message turn failed: {e}", flush=True)
         if turn.result is None:
-            turn.result = ("Failed to reach Perla's brain.", False, False, False, None)
+            turn.result = ("Failed to reach Asuna's brain.", False, False, False, None)
     _finalize_turn(turn)
     with turn.cond:
         turn.finished = True
@@ -798,7 +798,7 @@ def _parse_message_response(data, tier):
         # and never reaches the user. When the model used it, signal the
         # caller (process_message) so it captures a matching screenshot and
         # ships it to the UI, so the user actually SEES the picture — not
-        # just perla's text description of it. OpenCode names MCP tools as
+        # just asuna's text description of it. OpenCode names MCP tools as
         # "<server>_<tool>", so the view-screen server's tool shows up as
         # "view-screen_view_screen" — match on the ending to cover that and
         # any bare "view_screen". Matched case-insensitively.

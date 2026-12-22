@@ -1,7 +1,7 @@
 """Reminders: the Reminders.md parser, the shared file lock and mutations.
 
 Reads Reminders.md for the companion UI, and creates/cancels reminder rows for
-the reminders MCP tool. The row format is shared with perla-reminder-check.py
+the reminders MCP tool. The row format is shared with asuna-reminder-check.py
 (which validates the same lines with its own regex and holds the same flock),
 so the web view and the delivery job keep working with MCP-created reminders.
 Imports config only.
@@ -13,12 +13,12 @@ import re
 from contextlib import contextmanager
 from datetime import datetime
 
-from .config import PERLA_VAULT
+from .config import ASUNA_VAULT
 
 
 # ---------------------------------------------------------------------------
 # Reminders — view-only read of Reminders.md for the companion UI.
-# Same file/schema perla-reminder-check.py already owns; this is read-only.
+# Same file/schema asuna-reminder-check.py already owns; this is read-only.
 # ---------------------------------------------------------------------------
 REMINDER_PENDING_RE = re.compile(
     r"^-\s\[\s\]\s([0-9T:-]+)\s\|\sid:([a-f0-9]+)"
@@ -35,7 +35,7 @@ def get_reminders():
     """Parse Reminders.md into three buckets: pending (not yet due, or due
     but not yet processed by the checker), missed (delivered late), and
     delivered (delivered on time). Sorted by due time within each bucket."""
-    reminders_file = os.path.join(PERLA_VAULT, "Reminders.md")
+    reminders_file = os.path.join(ASUNA_VAULT, "Reminders.md")
     pending, missed, delivered = [], [], []
 
     try:
@@ -86,20 +86,20 @@ def get_reminders():
 # ---------------------------------------------------------------------------
 # Reminders — mutations (create/cancel) backing the reminders MCP tool.
 # The row format is identical to what the checker writes/reads
-# (perla-reminder-check.py validates the same lines with its own regex), and
+# (asuna-reminder-check.py validates the same lines with its own regex), and
 # get_reminders() above parses exactly the rows these functions produce, so
 # the web view and the delivery job keep working with MCP-created reminders.
 # A shared flock serializes these mutations against the checker's periodic
 # rewrite of the same file.
 # ---------------------------------------------------------------------------
 
-# Advisory lock shared with perla-reminder-check.py. Anchored under
-# ~/.local/share/perla (matching perla-audio / perla-screenshots) rather than
+# Advisory lock shared with asuna-reminder-check.py. Anchored under
+# ~/.local/share/asuna (matching asuna-audio / asuna-screenshots) rather than
 # XDG_RUNTIME_DIR because the checker runs from a systemd timer whose
 # environment may not carry XDG_RUNTIME_DIR — both processes resolve the
 # same canonical path for the same user.
 REMINDER_FILE_LOCK = os.path.join(
-    os.path.expanduser("~/.local/share/perla"), "reminders-file.lock"
+    os.path.expanduser("~/.local/share/asuna"), "reminders-file.lock"
 )
 REPEAT_TOKEN_RE = re.compile(r"^every:(\d+)([hdw])$")
 _REPEAT_TOKENS = {"hourly", "daily", "weekly", "monthly", "yearly"}
@@ -136,7 +136,7 @@ def _valid_repeat(token):
 
 
 def _read_reminders_raw():
-    path = os.path.join(PERLA_VAULT, "Reminders.md")
+    path = os.path.join(ASUNA_VAULT, "Reminders.md")
     try:
         with open(path, "r") as f:
             return f.read()
@@ -191,7 +191,7 @@ def _append_reminder(text, due, repeat=None):
             raw = "# Reminders\n"
         elif not raw.endswith("\n"):
             raw += "\n"
-        path = os.path.join(PERLA_VAULT, "Reminders.md")
+        path = os.path.join(ASUNA_VAULT, "Reminders.md")
         with open(path, "w") as f:
             f.write(raw + row + "\n")
     return True, rid
@@ -219,7 +219,7 @@ def _cancel_reminder(rid):
             content += "\n"
         if not content:
             content = "# Reminders\n"
-        path = os.path.join(PERLA_VAULT, "Reminders.md")
+        path = os.path.join(ASUNA_VAULT, "Reminders.md")
         with open(path, "w") as f:
             f.write(content)
     return True, f"Cancelled reminder {rid}."

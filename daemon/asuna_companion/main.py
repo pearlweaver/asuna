@@ -17,11 +17,11 @@ from . import auth
 from .config import (
     GATE_PASSWORD,
     HOST,
-    PERLA_AUDIO_DIR,
-    PERLA_FILES_DIR,
-    PERLA_SCREENSHOT_DIR,
-    PERLA_SENT_FILES_DIR,
-    PERLA_VOICE_DIR,
+    ASUNA_AUDIO_DIR,
+    ASUNA_FILES_DIR,
+    ASUNA_SCREENSHOT_DIR,
+    ASUNA_SENT_FILES_DIR,
+    ASUNA_VOICE_DIR,
     PORT,
     VOICE_FILE_RE,
 )
@@ -45,17 +45,17 @@ def cleanup_old_files(directory, max_age_seconds, check_interval=300):
 
 def daily_voice_purge():
     """Sweep user voice messages once per day, at local midnight — the same
-    beat as the perla-promote memory timer, so chat/history voice bubbles live
+    beat as the asuna-promote memory timer, so chat/history voice bubbles live
     for a day and are never referenced after the audio is gone (history then
     falls back to the stored transcript text). Runs once on startup too, so a
     daemon that was off over midnight still converges on the next boot."""
     while True:
         today_midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
         try:
-            for f in os.listdir(PERLA_VOICE_DIR):
+            for f in os.listdir(ASUNA_VOICE_DIR):
                 if not VOICE_FILE_RE.match(f):
                     continue
-                path = os.path.join(PERLA_VOICE_DIR, f)
+                path = os.path.join(ASUNA_VOICE_DIR, f)
                 try:
                     if datetime.fromtimestamp(os.path.getmtime(path)) < today_midnight:
                         os.unlink(path)
@@ -81,31 +81,31 @@ def main():
     auth.load_tokens()
     signal.signal(signal.SIGHUP, lambda *_: auth.load_tokens())
 
-    os.makedirs(PERLA_AUDIO_DIR, exist_ok=True)
-    os.makedirs(PERLA_SCREENSHOT_DIR, exist_ok=True)
-    os.makedirs(PERLA_FILES_DIR, exist_ok=True)
-    # PERLA_SENT_FILES_DIR is deliberately NOT swept by cleanup_old_files
-    # the way screenshots/audio are — a file Perla sent should stay
+    os.makedirs(ASUNA_AUDIO_DIR, exist_ok=True)
+    os.makedirs(ASUNA_SCREENSHOT_DIR, exist_ok=True)
+    os.makedirs(ASUNA_FILES_DIR, exist_ok=True)
+    # ASUNA_SENT_FILES_DIR is deliberately NOT swept by cleanup_old_files
+    # the way screenshots/audio are — a file Asuna sent should stay
     # downloadable for as long as it appears in History (days/weeks), not
     # vanish after 15 minutes like a screenshot.
-    os.makedirs(PERLA_SENT_FILES_DIR, exist_ok=True)
+    os.makedirs(ASUNA_SENT_FILES_DIR, exist_ok=True)
 
     if not GATE_PASSWORD:
-        print("FATAL: PERLA_GATE_PASSWORD not set. Exiting.", flush=True)
+        print("FATAL: ASUNA_GATE_PASSWORD not set. Exiting.", flush=True)
         return
 
     threading.Thread(
-        target=cleanup_old_files, args=(PERLA_AUDIO_DIR, 3600), daemon=True
+        target=cleanup_old_files, args=(ASUNA_AUDIO_DIR, 3600), daemon=True
     ).start()
     # Screenshots are more sensitive than TTS audio (a live picture of the
     # desktop) — kept for a shorter window, just long enough to view/replay
     # in the chat before being wiped.
     threading.Thread(
-        target=cleanup_old_files, args=(PERLA_SCREENSHOT_DIR, 900), daemon=True
+        target=cleanup_old_files, args=(ASUNA_SCREENSHOT_DIR, 900), daemon=True
     ).start()
     # User voice messages: kept for the day, swept at local midnight (same
-    # beat as perla-promote). Runs on boot too so late restarts converge.
-    os.makedirs(PERLA_VOICE_DIR, exist_ok=True)
+    # beat as asuna-promote). Runs on boot too so late restarts converge.
+    os.makedirs(ASUNA_VOICE_DIR, exist_ok=True)
     threading.Thread(target=daily_voice_purge, daemon=True).start()
 
     # ThreadingHTTPServer, NOT HTTPServer: /api/text blocks its thread in the
@@ -117,7 +117,7 @@ def main():
     # already mutex-guarded, and captures write unique files, so threading is
     # safe here.
     server = ThreadingHTTPServer((HOST, PORT), CompanionHandler)
-    print(f"Perla companion listening on {HOST}:{PORT}", flush=True)
+    print(f"Asuna companion listening on {HOST}:{PORT}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

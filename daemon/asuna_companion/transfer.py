@@ -1,6 +1,6 @@
 """File transfer: resolving, staging and listing files, plus the last-staged tracker.
 
-The send_file / list_files MCP tools (perla-file-mcp.py) proxy into here, same
+The send_file / list_files MCP tools (asuna-file-mcp.py) proxy into here, same
 "daemon does the work, MCP server just proxies" split as view_screen and
 system_action. This module NEVER touches paths outside the allowlisted roots
 below, regardless of what a caller (model or user) provides as input.
@@ -17,24 +17,24 @@ import uuid
 from .config import (
     MAX_FUZZY_CANDIDATES,
     MAX_SEND_FILE_BYTES,
-    PERLA_EXTRA_SEARCH_DIRS,
-    PERLA_FILES_DIR,
-    PERLA_SENT_FILES_DIR,
+    ASUNA_EXTRA_SEARCH_DIRS,
+    ASUNA_FILES_DIR,
+    ASUNA_SENT_FILES_DIR,
 )
 
 
 # ---------------------------------------------------------------------------
 # File transfer — resolving, staging, and listing files for the send_file /
-# list_files MCP tools (perla-file-mcp.py). All real logic lives here, same
+# list_files MCP tools (asuna-file-mcp.py). All real logic lives here, same
 # "daemon does the work, MCP server just proxies" split as view_screen and
 # system_action. NEVER touches paths outside the allowlisted roots below,
 # regardless of what a caller (model or user) provides as input.
 # ---------------------------------------------------------------------------
 def _send_file_search_roots():
     """Allowlisted roots, existing directories only, de-duplicated by real
-    path. PERLA_FILES_DIR is always included (it's the default output dir
+    path. ASUNA_FILES_DIR is always included (it's the default output dir
     as well as a search root) alongside any configured extras."""
-    roots = [PERLA_FILES_DIR] + PERLA_EXTRA_SEARCH_DIRS
+    roots = [ASUNA_FILES_DIR] + ASUNA_EXTRA_SEARCH_DIRS
     seen = set()
     out = []
     for r in roots:
@@ -58,7 +58,7 @@ def _is_within_roots(path, roots):
 
 def resolve_send_file(query):
     """Resolve a filename/path query to exactly one file, a list of
-    candidates, or an error. See module docstring in perla-file-mcp.py
+    candidates, or an error. See module docstring in asuna-file-mcp.py
     for the user-facing contract. Matching order: exact path under a
     root -> exact filename (case-insensitive) anywhere under the roots
     -> fuzzy substring match. Ambiguous results (0 or 2+ hits) are
@@ -136,10 +136,10 @@ def stage_file_for_sending(abs_path):
             f"(max {MAX_SEND_FILE_BYTES // (1024 * 1024)}MB)"
         )
 
-    os.makedirs(PERLA_SENT_FILES_DIR, exist_ok=True)
+    os.makedirs(ASUNA_SENT_FILES_DIR, exist_ok=True)
     file_id = uuid.uuid4().hex
     filename = os.path.basename(abs_path)
-    dest_dir = os.path.join(PERLA_SENT_FILES_DIR, file_id)
+    dest_dir = os.path.join(ASUNA_SENT_FILES_DIR, file_id)
     os.makedirs(dest_dir, exist_ok=True)
     dest_path = os.path.join(dest_dir, filename)
     try:
@@ -192,18 +192,18 @@ def _pop_recently_staged_file(tier):
 def list_files_in(subdir=None):
     """Directory listing for list_files — restricted to the same
     allowlisted roots as resolve_send_file. Omitted `subdir` lists
-    PERLA_FILES_DIR (the default directory) non-recursively. Returns
+    ASUNA_FILES_DIR (the default directory) non-recursively. Returns
     (entries, error); entries is [{"name", "is_dir"}, ...]."""
     roots = _send_file_search_roots()
     if not roots:
         return None, "no search directories are configured or exist"
 
-    target = PERLA_FILES_DIR
+    target = ASUNA_FILES_DIR
     if subdir:
         if ".." in subdir.replace("\\", "/").split("/"):
             return None, "invalid path"
         expanded_sub = os.path.expanduser(subdir)
-        candidate = expanded_sub if os.path.isabs(expanded_sub) else os.path.join(PERLA_FILES_DIR, expanded_sub)
+        candidate = expanded_sub if os.path.isabs(expanded_sub) else os.path.join(ASUNA_FILES_DIR, expanded_sub)
         if not _is_within_roots(candidate, roots):
             return None, f"'{subdir}' is outside the folders I'm allowed to look in"
         target = candidate

@@ -1,6 +1,6 @@
 """HTTP surface: the request handler every surface talks to.
 
-perla.sh (local hotkey/voice) and the phone (remote, over Tailscale) both
+asuna.sh (local hotkey/voice) and the phone (remote, over Tailscale) both
 speak to CompanionHandler over HTTP. The handler parses each request and
 shapes the response; the behavior behind each route lives in the domain
 module that owns it (conversation, turns, drive, system, ...).
@@ -54,11 +54,11 @@ from .auth import SESSION_TTL, SessionTokenStore
 from .config import (
     ELEVATION_DURATION,
     GATE_PASSWORD,
-    PERLA_AUDIO_DIR,
-    PERLA_AVATAR,
-    PERLA_SCREENSHOT_DIR,
-    PERLA_SENT_FILES_DIR,
-    PERLA_VOICE_DIR,
+    ASUNA_AUDIO_DIR,
+    ASUNA_AVATAR,
+    ASUNA_SCREENSHOT_DIR,
+    ASUNA_SENT_FILES_DIR,
+    ASUNA_VOICE_DIR,
     VOICE_FILE_RE,
 )
 from .conversation import is_memory_worthy, process_message
@@ -157,7 +157,7 @@ class CompanionHandler(BaseHTTPRequestHandler):
         return False
 
     def get_source(self):
-        """Local (perla.sh, using LOCAL_TOKEN) vs remote (phone, gated
+        """Local (asuna.sh, using LOCAL_TOKEN) vs remote (phone, gated
         session token) — used only for logging/labelling, not permissions."""
         auth_header = self.headers.get("Authorization", "")
         if auth_header.startswith("Bearer ") and auth_header[7:] == auth.LOCAL_TOKEN:
@@ -165,7 +165,7 @@ class CompanionHandler(BaseHTTPRequestHandler):
         return "remote"
 
     def get_effective_tier(self, requested_tier=None):
-        """Local callers (perla.sh) may explicitly request a tier — trusted
+        """Local callers (asuna.sh) may explicitly request a tier — trusted
         outright since they're on 127.0.0.1 with the local token.
 
         Remote callers (phone/browser) may also request a tier explicitly
@@ -220,14 +220,14 @@ class CompanionHandler(BaseHTTPRequestHandler):
             # and the pre-gate lock screen both need to load this before
             # any auth token exists, and a profile picture isn't sensitive
             # vault/conversation data — same trust tier as /api/health.
-            if os.path.exists(PERLA_AVATAR):
-                ext = os.path.splitext(PERLA_AVATAR)[1].lower()
+            if os.path.exists(ASUNA_AVATAR):
+                ext = os.path.splitext(ASUNA_AVATAR)[1].lower()
                 content_type = {
                     ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                     ".png": "image/png", ".webp": "image/webp",
                     ".gif": "image/gif",
                 }.get(ext, "application/octet-stream")
-                self.send_file(PERLA_AVATAR, content_type)
+                self.send_file(ASUNA_AVATAR, content_type)
             else:
                 self.send_error(404)
             return
@@ -239,7 +239,7 @@ class CompanionHandler(BaseHTTPRequestHandler):
             if not VOICE_FILE_RE.match(filename):
                 self.send_error(400)
                 return
-            self.send_file(os.path.join(PERLA_VOICE_DIR, filename), "audio/webm")
+            self.send_file(os.path.join(ASUNA_VOICE_DIR, filename), "audio/webm")
             return
 
         if path == "/manifest.webmanifest":
@@ -248,15 +248,15 @@ class CompanionHandler(BaseHTTPRequestHandler):
             # avatar icon; no session data. Reuses profile.jpg as the icon so
             # no extra assets need to ship.
             ext = ""
-            if os.path.exists(PERLA_AVATAR):
-                ext = os.path.splitext(PERLA_AVATAR)[1].lower()
+            if os.path.exists(ASUNA_AVATAR):
+                ext = os.path.splitext(ASUNA_AVATAR)[1].lower()
             icon_type = {
                 ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                 ".webp": "image/webp", ".gif": "image/gif",
             }.get(ext, "image/png")
             manifest = {
-                "name": "Perla",
-                "short_name": "Perla",
+                "name": "Asuna",
+                "short_name": "Asuna",
                 "start_url": "/",
                 "display": "standalone",
                 "background_color": "#17131a",
@@ -283,7 +283,7 @@ class CompanionHandler(BaseHTTPRequestHandler):
             if not re.match(r'^[0-9a-f-]+\.mp3$', filename):
                 self.send_error(400)
                 return
-            audio_path = os.path.join(PERLA_AUDIO_DIR, filename)
+            audio_path = os.path.join(ASUNA_AUDIO_DIR, filename)
             self.send_file(audio_path, "audio/mpeg")
             return
 
@@ -294,7 +294,7 @@ class CompanionHandler(BaseHTTPRequestHandler):
             if not re.match(r'^[0-9a-f-]+\.png$', filename):
                 self.send_error(400)
                 return
-            screenshot_path = os.path.join(PERLA_SCREENSHOT_DIR, filename)
+            screenshot_path = os.path.join(ASUNA_SCREENSHOT_DIR, filename)
             self.send_file(screenshot_path, "image/png")
             return
 
@@ -306,7 +306,7 @@ class CompanionHandler(BaseHTTPRequestHandler):
                 self.send_error(400)
                 return
             file_id, filename = parts
-            file_path = os.path.join(PERLA_SENT_FILES_DIR, file_id, os.path.basename(filename))
+            file_path = os.path.join(ASUNA_SENT_FILES_DIR, file_id, os.path.basename(filename))
             if not os.path.isfile(file_path):
                 self.send_error(404)
                 return
@@ -430,8 +430,8 @@ class CompanionHandler(BaseHTTPRequestHandler):
 
         if path == "/":
             html_path = os.path.join(
-                os.path.expanduser("~/.config/perla"),
-                "perla-companion.html"
+                os.path.expanduser("~/.config/asuna"),
+                "asuna-companion.html"
             )
             self.send_file(html_path, "text/html")
             return
@@ -888,9 +888,9 @@ class CompanionHandler(BaseHTTPRequestHandler):
                 base_name = os.path.splitext(doc_filename)[0]
                 base_name = re.sub(r"[^A-Za-z0-9_-]+", "-", base_name)[:60] or "document"
                 for page_num, png_bytes in enumerate(pages, start=1):
-                    os.makedirs(PERLA_SCREENSHOT_DIR, exist_ok=True)
+                    os.makedirs(ASUNA_SCREENSHOT_DIR, exist_ok=True)
                     page_path = os.path.join(
-                        PERLA_SCREENSHOT_DIR,
+                        ASUNA_SCREENSHOT_DIR,
                         f"upload-{base_name}-p{page_num}-{uuid.uuid4().hex[:8]}.png",
                     )
                     try:
@@ -909,7 +909,7 @@ class CompanionHandler(BaseHTTPRequestHandler):
             message = "Analyze this image." if n == 1 else f"Analyze these {n} images."
 
         confirm = body.get("confirm", False)
-        requested_tier = body.get("tier")  # local callers (perla.sh) may pass this
+        requested_tier = body.get("tier")  # local callers (asuna.sh) may pass this
         source = self.get_source()
         tier, tier_error = self.get_effective_tier(requested_tier)
         if tier_error:
@@ -996,17 +996,17 @@ class CompanionHandler(BaseHTTPRequestHandler):
         tmp.close()
 
         # Preserve the user's voice message so it can be replayed in chat for
-        # up to a day. Lives in PERLA_VOICE_DIR (swept at midnight, not the
+        # up to a day. Lives in ASUNA_VOICE_DIR (swept at midnight, not the
         # 1-hour TTS dir) so the bubble survives until then. If we can't
         # store it, the turn still proceeds — the UI just renders text.
         voice_filename = None
         try:
-            os.makedirs(PERLA_VOICE_DIR, exist_ok=True)
+            os.makedirs(ASUNA_VOICE_DIR, exist_ok=True)
             ext = os.path.splitext(tmp.name)[1].lower() or ".webm"
             if ext not in (".webm", ".m4a", ".mp3", ".wav", ".oga", ".ogg"):
                 ext = ".webm"
             voice_name = f"{uuid.uuid4()}{ext}"
-            voice_path = os.path.join(PERLA_VOICE_DIR, voice_name)
+            voice_path = os.path.join(ASUNA_VOICE_DIR, voice_name)
             with open(voice_path, "wb") as vf:
                 vf.write(audio_data)
             voice_filename = voice_name
@@ -1021,7 +1021,7 @@ class CompanionHandler(BaseHTTPRequestHandler):
         if not transcript:
             if voice_filename:
                 try:
-                    os.unlink(os.path.join(PERLA_VOICE_DIR, voice_filename))
+                    os.unlink(os.path.join(ASUNA_VOICE_DIR, voice_filename))
                 except OSError:
                     pass
             self.send_json(200, {
@@ -1072,7 +1072,7 @@ class CompanionHandler(BaseHTTPRequestHandler):
     def handle_transcribe(self):
         """Local-only: transcribe an audio file and return just the text.
 
-        perla.sh needs this to turn a spoken ANSWER to a question or
+        asuna.sh needs this to turn a spoken ANSWER to a question or
         permission prompt into text without spending a whole model turn on
         it — /api/voice would transcribe and then run the model, which is
         exactly what we're trying to avoid mid-prompt.
@@ -1142,7 +1142,7 @@ class CompanionHandler(BaseHTTPRequestHandler):
 
     def handle_speak_local(self):
         """Local-only: speak text directly through this machine's speakers.
-        Used by perla.sh instead of round-tripping an audio file."""
+        Used by asuna.sh instead of round-tripping an audio file."""
         if self.get_source() != "local":
             self.send_json(403, {"error": "local only"})
             return
@@ -1159,7 +1159,7 @@ class CompanionHandler(BaseHTTPRequestHandler):
         self.send_json(200, {"spoken": ok})
 
     def handle_internal_restart(self):
-        """Restart the perla-companion daemon itself. Deliberately gated on
+        """Restart the asuna-companion daemon itself. Deliberately gated on
         normal check_auth() (any valid session, local or remote) rather than
         the stricter local-only check used by system_action/screenshot —
         this is a service-level admin action reachable from the hamburger
@@ -1177,7 +1177,7 @@ class CompanionHandler(BaseHTTPRequestHandler):
 
     def handle_internal_screenshot(self):
         """Local-only: capture a screenshot and return it as base64, for
-        the view_screen MCP tool (perla-view-screen-mcp.py) to call. Reuses
+        the view_screen MCP tool (asuna-view-screen-mcp.py) to call. Reuses
         the exact same lock-safe capture_screenshot() used by the
         vision-phrase path, so the lock/standby check is defined in exactly
         one place regardless of which surface (the vision phrase, or the
@@ -1210,7 +1210,7 @@ class CompanionHandler(BaseHTTPRequestHandler):
         call_opencode can't find a parseable result on OpenCode's own
         tool-call JSON, it can still pick up the file that was
         DEMONSTRABLY staged during this same turn via this side channel.
-        `tier` is supplied by the MCP server from its own PERLA_TIER env
+        `tier` is supplied by the MCP server from its own ASUNA_TIER env
         var (set per-tier in the Nix config), not inferred here.
         """
         if self.get_source() != "local":

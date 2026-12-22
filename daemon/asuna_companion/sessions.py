@@ -17,8 +17,8 @@ import time
 
 from .config import (
     OPENCODE_AUTH,
-    PERLA_NAME,
-    PERLA_PERSONA,
+    ASUNA_NAME,
+    ASUNA_PERSONA,
     SERVER_PORT_T1,
     SERVER_PORT_T2,
 )
@@ -26,10 +26,10 @@ from .config import (
 
 def read_persona():
     try:
-        with open(PERLA_PERSONA, "r") as f:
+        with open(ASUNA_PERSONA, "r") as f:
             return f.read()
     except FileNotFoundError:
-        return f"IMPORTANT — Your name is {PERLA_NAME}. You are NOT opencode."
+        return f"IMPORTANT — Your name is {ASUNA_NAME}. You are NOT opencode."
 
 
 def _persona_marker():
@@ -37,7 +37,7 @@ def _persona_marker():
     pasted into so the session itself records which version it received.
     Editing persona.md changes the hash, which is how a long-lived session
     learns about the edit on its next turn."""
-    return "[perla-persona sha256:%s]" % hashlib.sha256(
+    return "[asuna-persona sha256:%s]" % hashlib.sha256(
         read_persona().encode("utf-8", "replace")
     ).hexdigest()[:12]
 
@@ -73,16 +73,16 @@ class SessionManager:
         print(f"Starting OpenCode server (Tier {tier}, port {port})...", flush=True)
         if tier == 1:
             subprocess.Popen(
-                [os.path.expanduser("~/.local/bin/perla-t1-server")],
+                [os.path.expanduser("~/.local/bin/asuna-t1-server")],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 start_new_session=True
             )
         else:
             # Tier 2 = full mode, from its own isolated config dir
-            # (perla-t2-server provisions it with opencode-t2.json), exactly
+            # (asuna-t2-server provisions it with opencode-t2.json), exactly
             # like Tier 1 — never the user's interactive opencode config.
             subprocess.Popen(
-                [os.path.expanduser("~/.local/bin/perla-t2-server"), str(port)],
+                [os.path.expanduser("~/.local/bin/asuna-t2-server"), str(port)],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 start_new_session=True
             )
@@ -129,9 +129,9 @@ class SessionManager:
         merge their conversations, leaking Tier 1's restricted context into
         Full Mode (and vice versa). Distinct per-tier titles keep them apart.
         """
-        return "perla" if tier == 1 else "perla-full"
+        return "asuna" if tier == 1 else "asuna-full"
 
-    def _newest_perla_session(self, tier):
+    def _newest_asuna_session(self, tier):
         """The most recently created live session belonging to THIS tier, or
         None. Scoped by title because the store is shared across tiers."""
         port = self._server_port(tier)
@@ -255,10 +255,10 @@ class SessionManager:
 
         OpenCode persists every session to disk, so the whole conversation is
         still there after a daemon restart — the daemon was just throwing away
-        the id, which silently stranded it and made Perla forget everything
+        the id, which silently stranded it and made Asuna forget everything
         said minutes earlier. The id is durable state, so it should be
         recovered, not discarded."""
-        sid = self._newest_perla_session(tier)
+        sid = self._newest_asuna_session(tier)
         if not sid:
             return None
         if not self._session_alive(tier, sid):

@@ -362,14 +362,14 @@ if g:
     # which its own ffmpeg mux step satisfies — so it could never go green.)
     print(f"NO_PIPER_SUBPROCESS={'piper' not in body and '--model' not in body and 'output-raw' not in body}")
     # generate_tts must route synthesis through the warm service. It reaches
-    # PERLA_TTS_URL via the _tts_wav transport helper rather than by naming the
+    # ASUNA_TTS_URL via the _tts_wav transport helper rather than by naming the
     # env var itself, so either counts — what must not happen is going back to
     # inlining a synthesis call.
-    print(f"USES_URL={'PERLA_TTS_URL' in body or '_tts_wav' in body}")
+    print(f"USES_URL={'ASUNA_TTS_URL' in body or '_tts_wav' in body}")
     # Writes must land via os.replace so a crash mid-mux cannot leave a
     # truncated mp3 that send_file would happily serve.
     print(f"ATOMIC={'os.replace' in body}")
-print(f"CONFIG_URL={'PERLA_TTS_URL' in src}")
+print(f"CONFIG_URL={'ASUNA_TTS_URL' in src}")
 
 s = take("speak_locally")
 print("SPEECH_FOUND" if s else "SPEECH_MISSING")
@@ -392,14 +392,14 @@ PYX
     && ok "generate_tts no longer spawns piper" \
     || bad "generate_tts no longer spawns piper" "still shells out — the 2.3 s model load is back"
   grep -q 'USES_URL=True' "$WORK/py.txt" \
-    && ok "generate_tts uses PERLA_TTS_URL" \
-    || bad "generate_tts uses PERLA_TTS_URL" "no reference to the env var or the transport helper"
+    && ok "generate_tts uses ASUNA_TTS_URL" \
+    || bad "generate_tts uses ASUNA_TTS_URL" "no reference to the env var or the transport helper"
   grep -q 'ATOMIC=True' "$WORK/py.txt" \
     && ok "generate_tts writes via os.replace" \
     || bad "generate_tts writes via os.replace" "non-atomic write can serve a truncated mp3"
   grep -q 'CONFIG_URL=True' "$WORK/py.txt" \
-    && ok "daemon reads PERLA_TTS_URL at module scope" \
-    || bad "daemon reads PERLA_TTS_URL at module scope" "config line missing"
+    && ok "daemon reads ASUNA_TTS_URL at module scope" \
+    || bad "daemon reads ASUNA_TTS_URL at module scope" "config line missing"
   grep -q 'SPEECH_FOUND' "$WORK/py.txt" \
     && ok "speak_locally is present in the daemon" \
     || bad "speak_locally is present in the daemon" "function not found"

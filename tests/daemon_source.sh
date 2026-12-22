@@ -2,7 +2,7 @@
 # Prints the daemon package as ONE Python source stream, in dependency order.
 #
 # The daemon used to be a single file and is now split into
-# daemon/perla_companion/*.py. Tests that read "the daemon source" should not
+# daemon/asuna_companion/*.py. Tests that read "the daemon source" should not
 # have to track the split, so this is the only place that knows it: modules
 # come out in dependency order (each one after everything it may import).
 # Missing files are skipped, so the stream stays usable if a module is ever
@@ -15,7 +15,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-PKG="$HERE/../daemon/perla_companion"
+PKG="$HERE/../daemon/asuna_companion"
 
 for module in config auth sessions uploads speech transfer drive system \
               history reminders turns conversation web main; do

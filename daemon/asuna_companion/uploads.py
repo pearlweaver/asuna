@@ -2,7 +2,7 @@
 
 Turns the data: URLs the clients send into temp image files or inline text,
 enforces the per-message size and count limits, and builds the JSON body for
-an OpenCode turn. `perla_textify`, the deployed document converter, is loaded
+an OpenCode turn. `asuna_textify`, the deployed document converter, is loaded
 here by path (see the loader below).
 
 `read_persona` / `_persona_marker` live in sessions.py (R7): the session
@@ -16,41 +16,41 @@ import os
 import re
 import uuid
 
-from .config import PASTE_PERSONA, PERLA_FILES_DIR, PERLA_SCREENSHOT_DIR
+from .config import PASTE_PERSONA, ASUNA_FILES_DIR, ASUNA_SCREENSHOT_DIR
 from . import sessions
 from .sessions import _persona_marker, read_persona
 
 
 # ---------------------------------------------------------------------------
-# perla-textify — the standalone document-conversion module (PDF/PPTX page
+# asuna-textify — the standalone document-conversion module (PDF/PPTX page
 # rasterization, DOCX/XLSX/etc text extraction). Deployed as a SIBLING file
-# next to the launcher (~/.local/bin/perla-textify.py), not as a normal
+# next to the launcher (~/.local/bin/asuna-textify.py), not as a normal
 # installed package: it is a hyphenated sibling that is not on sys.path, so
-# `import perla_textify` wouldn't find it, and the on-disk filename has a
+# `import asuna_textify` wouldn't find it, and the on-disk filename has a
 # hyphen anyway (not a legal Python identifier to import directly).
 #
-# The launcher (perla-companion.py) exports PERLA_TEXTIFY_PATH pointing at
-# its own directory's perla-textify.py, so that env var is the primary
+# The launcher (asuna-companion.py) exports ASUNA_TEXTIFY_PATH pointing at
+# its own directory's asuna-textify.py, so that env var is the primary
 # source; the ~/.local/bin default below covers running the daemon
 # directly. Loading the module explicitly by path is what makes this work
 # regardless of the current working directory the systemd service happens
 # to start from.
 #
-# This import is treated as OPTIONAL: if perla-textify.py isn't deployed
+# This import is treated as OPTIONAL: if asuna-textify.py isn't deployed
 # yet (e.g. mid-rollout of a home-manager generation) or fails to import
 # for any reason, document-format uploads (.pdf/.docx/.pptx/.xlsx/etc)
 # just report "not available" instead of the whole daemon failing to
 # start — every other feature (images, plain-text uploads, reminders,
 # system actions) has nothing to do with this module.
-_TEXTIFY_PATH = os.environ.get("PERLA_TEXTIFY_PATH", os.path.expanduser("~/.local/bin/perla-textify.py"))
-perla_textify = None
+_TEXTIFY_PATH = os.environ.get("ASUNA_TEXTIFY_PATH", os.path.expanduser("~/.local/bin/asuna-textify.py"))
+asuna_textify = None
 try:
-    _textify_spec = importlib.util.spec_from_file_location("perla_textify", _TEXTIFY_PATH)
+    _textify_spec = importlib.util.spec_from_file_location("asuna_textify", _TEXTIFY_PATH)
     if _textify_spec and _textify_spec.loader:
-        perla_textify = importlib.util.module_from_spec(_textify_spec)
-        _textify_spec.loader.exec_module(perla_textify)
+        asuna_textify = importlib.util.module_from_spec(_textify_spec)
+        _textify_spec.loader.exec_module(asuna_textify)
 except Exception as e:
-    print(f"WARNING: perla-textify.py failed to load ({e}) — document format uploads (PDF/DOCX/PPTX/XLSX/etc) will be unavailable.", flush=True)
+    print(f"WARNING: asuna-textify.py failed to load ({e}) — document format uploads (PDF/DOCX/PPTX/XLSX/etc) will be unavailable.", flush=True)
 
 
 MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024
@@ -64,7 +64,7 @@ _UPLOAD_MIME_EXT = {"image/png": ".png", "image/jpeg": ".jpg"}
 
 def decode_upload_image(data_url, filename=None):
     """Decode a client-supplied image data URL into a temp file in
-    PERLA_SCREENSHOT_DIR. Returns (path, error); path is None on error.
+    ASUNA_SCREENSHOT_DIR. Returns (path, error); path is None on error.
     The caller feeds path to call_opencode and then deletes it — an upload
     only ever lives on disk long enough to be sent. The 15-minute screenshot
     sweep is a safety net if a path ever leaks.
@@ -83,9 +83,9 @@ def decode_upload_image(data_url, filename=None):
         return None, "image data is not valid base64"
     if len(raw) > MAX_IMAGE_UPLOAD_BYTES:
         return None, "image too large (max 10MB)"
-    os.makedirs(PERLA_SCREENSHOT_DIR, exist_ok=True)
+    os.makedirs(ASUNA_SCREENSHOT_DIR, exist_ok=True)
     path = os.path.join(
-        PERLA_SCREENSHOT_DIR,
+        ASUNA_SCREENSHOT_DIR,
         f"upload-{uuid.uuid4().hex}{_UPLOAD_MIME_EXT[mime]}",
     )
     with open(path, "wb") as f:
@@ -182,8 +182,8 @@ def _text_upload_extension_ok(filename):
 
 # ---------------------------------------------------------------------------
 # Document format uploads (PDF, DOCX, PPTX, XLSX, etc.) — routed through
-# perla_textify.convert() rather than decoded as plain text. Two possible
-# outcomes per file, same "images vs text" split perla_textify itself
+# asuna_textify.convert() rather than decoded as plain text. Two possible
+# outcomes per file, same "images vs text" split asuna_textify itself
 # uses: PDF/PPTX come back as page-image PNGs and are merged into the
 # same attach_paths list as any other user-uploaded image (deepseek-v4.1 sees
 # them exactly like a photo the user attached); DOCX/XLSX/etc come back
@@ -201,10 +201,10 @@ DOCUMENT_UPLOAD_MAX_BYTES = 25 * 1024 * 1024  # generous for a real-world
 # since these formats are legitimately much larger for the same amount
 # of actual content (embedded fonts, images, XML overhead).
 
-# Static, independent of whether perla_textify actually loaded — this is
+# Static, independent of whether asuna_textify actually loaded — this is
 # what decode_upload_text_files uses to decide WHICH PIPELINE a file
 # enters. Keeping it static (rather than deriving from
-# perla_textify.SUPPORTED_EXTENSIONS, which is empty if the module failed
+# asuna_textify.SUPPORTED_EXTENSIONS, which is empty if the module failed
 # to import) means a .pdf/.docx/etc upload still routes to
 # decode_upload_document_file even when the converter is unavailable, so
 # the user gets the accurate "document converter isn't available on this
@@ -214,17 +214,17 @@ _DOCUMENT_UPLOAD_KNOWN_EXTENSIONS = frozenset({
     ".pdf", ".pptx", ".docx", ".xlsx", ".ipynb", ".odt",
 })
 # DOCUMENT_UPLOAD_EXTENSIONS is what's ACTUALLY usable right now (empty if
-# perla_textify failed to load) — used for surfacing accurate capability
+# asuna_textify failed to load) — used for surfacing accurate capability
 # elsewhere (e.g. an /api/capabilities-style endpoint, if one is added
 # later) and for _document_upload_extension_ok's file-type gate inside
 # decode_upload_document_file itself.
 DOCUMENT_UPLOAD_EXTENSIONS = frozenset(
-    getattr(perla_textify, "SUPPORTED_EXTENSIONS", ())
+    getattr(asuna_textify, "SUPPORTED_EXTENSIONS", ())
 )
 
 
 def _document_upload_extension_ok(filename):
-    if not filename or perla_textify is None:
+    if not filename or asuna_textify is None:
         return False
     ext = os.path.splitext(filename)[1].lower()
     return ext in DOCUMENT_UPLOAD_EXTENSIONS
@@ -244,7 +244,7 @@ def decode_upload_document_file(data_url, filename):
     filename = (filename or "upload").strip() or "upload"
     filename = os.path.basename(filename)
 
-    if perla_textify is None:
+    if asuna_textify is None:
         return None, None, filename, (
             f"'{filename}' can't be processed — the document converter "
             "isn't available on this machine"
@@ -273,9 +273,9 @@ def decode_upload_document_file(data_url, filename):
         )
 
     try:
-        kind, payload, error = perla_textify.convert(raw, filename)
+        kind, payload, error = asuna_textify.convert(raw, filename)
     except Exception as e:
-        # Last-resort guard — perla_textify's own convert() already
+        # Last-resort guard — asuna_textify's own convert() already
         # catches per-format exceptions internally, this only covers
         # something genuinely unanticipated so one bad upload can never
         # take down the request handler.
@@ -518,7 +518,7 @@ def build_opencode_body(text, tier, image_path=None):
     """Build the JSON request body for an OpenCode message turn. If
     image_path is given, attaches it as one or more file parts alongside the
     text part — deepseek-v4.1-flash-free (the deployed model per
-    perla-config.nix) accepts multi-image input natively; the model tokenizes
+    asuna-config.nix) accepts multi-image input natively; the model tokenizes
     each image into its context window like any other input, so there's no
     fixed per-message image count to enforce here beyond
     MAX_IMAGES_PER_MESSAGE (checked earlier, at upload time). image_path may
@@ -531,7 +531,7 @@ def build_opencode_body(text, tier, image_path=None):
     # The persona now lives in each tier's opencode `instructions` (a system
     # prompt re-sent on every request), which is the only placement that
     # survives a long conversation. This paste path is retained purely as a
-    # rollback lever: set PERLA_PASTE_PERSONA=1 to restore the old behaviour
+    # rollback lever: set ASUNA_PASTE_PERSONA=1 to restore the old behaviour
     # without a code change. Left off, the model is never handed a duplicate
     # 17KB persona mid-conversation.
     if PASTE_PERSONA and sessions.session_mgr.should_inject_persona(tier):
@@ -548,7 +548,7 @@ def build_opencode_body(text, tier, image_path=None):
                 "\n\n---\n"
                 "## File handling (Full Mode)\n"
                 f"When asked to create a file (a document, script, export, "
-                f"whatever), save it under {PERLA_FILES_DIR} by default "
+                f"whatever), save it under {ASUNA_FILES_DIR} by default "
                 f"unless the user names a different location. After "
                 f"creating a file the user should receive, call the "
                 f"`send_file` tool with its filename so it actually reaches "
@@ -567,7 +567,7 @@ def build_opencode_body(text, tier, image_path=None):
                 f"describe, or guess at a file's contents from its name "
                 f"alone; you have not seen them. `send_file` also searches "
                 f"Downloads, Documents, and Pictures in addition to "
-                f"{PERLA_FILES_DIR}; if it comes back with multiple or no "
+                f"{ASUNA_FILES_DIR}; if it comes back with multiple or no "
                 f"candidates, ask the user which one they meant rather "
                 f"than guessing, and if a specific path you tried comes "
                 f"back with no matches, say plainly that the path doesn't "
@@ -600,7 +600,7 @@ def build_opencode_body(text, tier, image_path=None):
             except Exception as e:
                 print(f"ERROR: failed to read image for OpenCode: {e}", flush=True)
                 # Skip this one image rather than failing the whole
-                # request — Perla will just not have that particular
+                # request — Asuna will just not have that particular
                 # image to look at, but still sees the rest plus the text.
 
     # v2 prompt bodies carry plain text plus file attachments (data: URIs;

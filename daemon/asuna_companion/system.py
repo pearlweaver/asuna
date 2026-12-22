@@ -16,12 +16,12 @@ import threading
 import time
 import uuid
 
-from .config import PERLA_SCREENSHOT_DIR
+from .config import ASUNA_SCREENSHOT_DIR
 
 
 # ---------------------------------------------------------------------------
 # Tier 0 — direct dispatch, bypasses the LLM entirely.
-# Moved here (from perla.sh) so BOTH local and remote callers get the
+# Moved here (from asuna.sh) so BOTH local and remote callers get the
 # shortcut, and so it can run before any OpenCode call regardless of
 # which surface the request came from.
 # ---------------------------------------------------------------------------
@@ -36,7 +36,7 @@ def get_screen_lock_state():
     mean silently exposing a screenshot of a locked or suspended machine).
 
     Runs `loginctl list-sessions` first rather than relying on
-    $XDG_SESSION_ID, since perla-companion runs as a systemd --user
+    $XDG_SESSION_ID, since asuna-companion runs as a systemd --user
     service and isn't guaranteed to inherit that variable the way an
     interactive login shell would.
     """
@@ -140,9 +140,9 @@ def capture_screenshot():
             else "Can't confirm the screen isn't locked, so I'm not grabbing a screenshot."
         )
 
-    os.makedirs(PERLA_SCREENSHOT_DIR, exist_ok=True)
+    os.makedirs(ASUNA_SCREENSHOT_DIR, exist_ok=True)
     shot_id = str(uuid.uuid4())
-    path = os.path.join(PERLA_SCREENSHOT_DIR, f"{shot_id}.png")
+    path = os.path.join(ASUNA_SCREENSHOT_DIR, f"{shot_id}.png")
 
     try:
         result = subprocess.run(
@@ -182,13 +182,13 @@ SYSTEM_ACTIONS = ("lock", "shutdown", "restart", "suspend", "mute", "unmute",
 # path; open_app ALSO resolves any installed app from its .desktop file
 # (see resolve_app_target below), so the model is never limited to these.
 APP_LAUNCH = {
-    "firefox": (["firefox"], "perla-firefox"),
-    "browser": (["firefox"], "perla-firefox"),
-    "terminal": (["kitty"], "perla-terminal"),
-    "kitty": (["kitty"], "perla-terminal"),
-    "code": (["codium"], "perla-code"),
-    "codium": (["codium"], "perla-code"),
-    "editor": (["codium"], "perla-code"),
+    "firefox": (["firefox"], "asuna-firefox"),
+    "browser": (["firefox"], "asuna-firefox"),
+    "terminal": (["kitty"], "asuna-terminal"),
+    "kitty": (["kitty"], "asuna-terminal"),
+    "code": (["codium"], "asuna-code"),
+    "codium": (["codium"], "asuna-code"),
+    "editor": (["codium"], "asuna-code"),
 }
 APP_LABELS = "firefox (browser), terminal, code (editor) — or any installed app by name"
 
@@ -200,11 +200,11 @@ def run_detached(cmd_list, unit):
     )
 
 
-PERLA_COMPANION_UNIT = os.environ.get("PERLA_COMPANION_UNIT", "perla-companion.service")
+ASUNA_COMPANION_UNIT = os.environ.get("ASUNA_COMPANION_UNIT", "asuna-companion.service")
 
 
 def restart_self_delayed(delay_seconds=1.0):
-    """Restart the perla-companion systemd --user service from a background
+    """Restart the asuna-companion systemd --user service from a background
     thread, after a short delay. The delay matters: this is called from
     inside an HTTP request handler answering /api/internal/restart, and the
     HTTP response for that request must actually reach the client before
@@ -218,7 +218,7 @@ def restart_self_delayed(delay_seconds=1.0):
         time.sleep(delay_seconds)
         try:
             subprocess.Popen(
-                ["systemctl", "--user", "restart", PERLA_COMPANION_UNIT],
+                ["systemctl", "--user", "restart", ASUNA_COMPANION_UNIT],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 start_new_session=True,
             )
@@ -268,7 +268,7 @@ _FIELD_CODE_RE = re.compile(r"%[A-Za-z]")
 
 
 def desktop_dir_override():
-    env = os.environ.get("PERLA_DESKTOP_DIRS", "").strip()
+    env = os.environ.get("ASUNA_DESKTOP_DIRS", "").strip()
     return tuple(d for d in env.split(":") if d) if env else None
 
 
@@ -283,7 +283,7 @@ def field_strip(exec_line):
 def desktop_unit(label):
     """Stable systemd-run unit name derived from an arbitrary app label."""
     slug = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
-    return "perla-app-" + (slug[:50] or "app")
+    return "asuna-app-" + (slug[:50] or "app")
 
 
 def parse_desktop_file(path):
@@ -326,7 +326,7 @@ def scan_desktop_apps():
     """Map lowercased app Name -> (display Name, raw Exec) for every
     installed .desktop launcher: Type=Application (absent defaults to
     Application per the spec), not Hidden, not NoDisplay, with an Exec.
-    PERLA_DESKTOP_DIRS (colon-separated; replaces the standard dirs
+    ASUNA_DESKTOP_DIRS (colon-separated; replaces the standard dirs
     entirely) exists only for tests."""
     dirs = desktop_dir_override() or DESKTOP_SCAN_DIRS
     apps = {}
@@ -421,17 +421,17 @@ SCOPED_COMMANDS = {
     },
     "tail_companion_log": {
         "label": "Companion log (last 100 lines)",
-        "argv": ["journalctl", "--user", "-u", "perla-companion.service", "-n", "100", "--no-pager"],
+        "argv": ["journalctl", "--user", "-u", "asuna-companion.service", "-n", "100", "--no-pager"],
         "timeout": 15,
     },
     "tail_t1_log": {
         "label": "Tier 1 server log (last 100 lines)",
-        "argv": ["journalctl", "--user", "-u", "perla-t1.service", "-n", "100", "--no-pager"],
+        "argv": ["journalctl", "--user", "-u", "asuna-t1.service", "-n", "100", "--no-pager"],
         "timeout": 15,
     },
     "rebuild_nixos": {
         "label": "Rebuild NixOS (nixos-rebuild switch)",
-        # NOTE: this requires the user running perla-companion to have
+        # NOTE: this requires the user running asuna-companion to have
         # passwordless sudo for exactly this command (e.g. via a
         # /etc/sudoers.d/ rule scoped to the nixos-rebuild binary and these
         # args) — nothing here can supply an interactive sudo password.
@@ -662,7 +662,7 @@ def execute_system_action(action, target=None):
             path = os.path.expanduser(os.path.expandvars(path))
             if not os.path.isdir(path):
                 return False, f"'{path}' doesn't exist or isn't a folder."
-            unit = "perla-folder-" + re.sub(r"[^a-z0-9]+", "-", path.lower()).strip("-")[:50]
+            unit = "asuna-folder-" + re.sub(r"[^a-z0-9]+", "-", path.lower()).strip("-")[:50]
             run_detached(["nautilus", path], unit)
             return True, f"Opening {path}."
     except Exception as e:

@@ -17,10 +17,10 @@ from .uploads import DOCUMENT_UPLOAD_EXTENSIONS, TEXT_UPLOAD_EXTENSIONS
 # ---------------------------------------------------------------------------
 # Drive — a full filesystem browser rooted at $HOME (view/download/upload/
 # create folders/delete + hand a file to the chat), NOT scoped to
-# PERLA_FILES_DIR. It enforces a denylist of sensitive subpaths (keys,
+# ASUNA_FILES_DIR. It enforces a denylist of sensitive subpaths (keys,
 # secrets, credential stores, browser profiles) that the rest of this
 # config already treats as off-limits elsewhere (see fs_read_exclude_paths
-# in perla-config.nix). The denylist comes from PERLA_FS_READ_EXCLUDE
+# in asuna-config.nix). The denylist comes from ASUNA_FS_READ_EXCLUDE
 # (colon-separated, relative to $HOME) so it stays in sync with that one
 # Nix-side list instead of two copies drifting apart; a hardcoded fallback
 # covers the case where the env var isn't set, so this is never silently
@@ -43,7 +43,7 @@ _DRIVE_EXCLUDE_DEFAULT = (
     ".ssh:.gnupg:.config/sops:.config/opencode:.password-store:"
     ".local/share/keyrings:.mozilla:.env:.envrc:"
     ".local/share/Trash:"
-    "Documents/Obsidian/PerlaNew/Memory/Long-Term"
+    "Documents/Obsidian/Asuna/Memory/Long-Term"
 )
 
 
@@ -59,7 +59,7 @@ def _drive_exclude_roots():
     must never list, read, upload into, or delete — computed fresh (not
     cached at import time) so a change to the env var takes effect on
     the next call without a daemon restart."""
-    raw = os.environ.get("PERLA_FS_READ_EXCLUDE", _DRIVE_EXCLUDE_DEFAULT)
+    raw = os.environ.get("ASUNA_FS_READ_EXCLUDE", _DRIVE_EXCLUDE_DEFAULT)
     home = os.path.realpath(os.path.expanduser("~"))
     out = []
     for rel in raw.split(":"):
@@ -203,7 +203,7 @@ def _drive_trash_candidates():
 
 def drive_delete(rel_path):
     """Move a file or folder into the system trash (~/.local/share/Trash,
-    freedesktop spec) instead of permanently deleting it, so BOTH Perla's
+    freedesktop spec) instead of permanently deleting it, so BOTH Asuna's
     Undo and the OS file manager's Trash can bring it back. Returns
     (ok, detail): on success detail is a {"trash_name", "name", "path"}
     dict the undo popup needs to restore it; on failure it's an error
@@ -231,7 +231,7 @@ def drive_delete(rel_path):
         return False, f"couldn't move to trash: {e}"
 
     # The .trashinfo file is what makes a trashed item restorable (by
-    # Perla's undo AND by the file manager). Path must be the URL-encoded
+    # Asuna's undo AND by the file manager). Path must be the URL-encoded
     # absolute original location per the spec.
     try:
         with open(os.path.join(info_dir, trash_name + ".trashinfo"), "w", encoding="utf-8") as f:
@@ -241,7 +241,7 @@ def drive_delete(rel_path):
     except OSError as e:
         # The item is already safely in the trash — the delete succeeded;
         # surface only that the metadata write failed (restore-from-OS-trash
-        # needs it, Perla's undo does not since it re-resolves anyway).
+        # needs it, Asuna's undo does not since it re-resolves anyway).
         return True, {
             "trash_name": trash_name,
             "name": os.path.basename(original_real),

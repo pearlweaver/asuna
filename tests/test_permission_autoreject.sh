@@ -239,7 +239,7 @@ print(("yes" if scheduled else "no ")
 checks = [
     ("answering a permission cancels the timer", "turn.permission_timer.cancel()"),
     ("the timeout is configurable via the environment",
-     'PERMISSION_TIMEOUT_SECONDS = int(os.environ.get("PERLA_PERMISSION_TIMEOUT"'),
+     'PERMISSION_TIMEOUT_SECONDS = int(os.environ.get("ASUNA_PERMISSION_TIMEOUT"'),
     ("the auto-reject posts a reject to the OpenCode server",
      '/permission/{request_id}/reply'),
     ("the turn records a permission timer slot", "self.permission_timer = None"),

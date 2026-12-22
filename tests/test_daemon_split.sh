@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Architecture test for the daemon split.
 #
-# The daemon is being moved out of one file into daemon/perla_companion/. This
+# The daemon is being moved out of one file into daemon/asuna_companion/. This
 # test is what keeps a series of "extract module X" commits honest:
 #
 #   1. EXPECTED pins a few sentinel definitions to the module that owns them,
@@ -16,13 +16,15 @@
 #      outside auth.py they may only be read as auth.LOCAL_TOKEN /
 #      auth.ELEVATE_TOKEN -- never bare, never imported by value, and
 #      `from .auth import *` is banned outright.
-#   5. The package entrypoint (`from perla_companion.main import main`) must
+#   5. The package entrypoint (`from asuna_companion.main import main`) must
 #      import with PYTHONPATH=daemon, which is the launcher's half of the
 #      contract and catches a module that only imports when the cwd happens to
 #      contain the package -- or a broken submodule/name that importing the
 #      empty package would never touch.
 #   6. The split is finished: daemon.py is gone and no `# transitional` star
 #      import is left behind anywhere.
+#   7. The rebrand is complete here: no PERLA_ env prefix, no perla_companion
+#      package name and no Perla display name survives anywhere under daemon/.
 #
 # EXPECTED and ALLOWED_IMPORTS pin the final layout. An empty
 # ALLOWED_IMPORTS entry means "this module has no relative imports at all".
@@ -39,10 +41,10 @@ import sys
 from pathlib import Path
 
 repo = Path(sys.argv[1])
-pkg = repo / "daemon" / "perla_companion"
+pkg = repo / "daemon" / "asuna_companion"
 
 EXPECTED = {
-    "config": ["PORT", "OPENCODE_AUTH", "PERLA_FILES_DIR"],
+    "config": ["PORT", "OPENCODE_AUTH", "ASUNA_FILES_DIR"],
     "auth": ["SessionTokenStore", "LOCAL_TOKEN"],
     "sessions": ["SessionManager", "session_mgr"],
     "uploads": ["build_opencode_body", "attachment_manifest_line", "decode_upload_images"],
@@ -186,13 +188,13 @@ check(not token_violations,
 
 # 5. The package entrypoint imports with PYTHONPATH=daemon (bytecode off so the
 # check does not leave __pycache__ in the working tree). Importing
-# perla_companion.main pulls in web and every domain module, so a broken
+# asuna_companion.main pulls in web and every domain module, so a broken
 # submodule import -- or a missing name in a `from .x import y` -- fails here;
 # importing the empty package alone would not.
 env = dict(os.environ, PYTHONPATH="daemon", PYTHONDONTWRITEBYTECODE="1")
-proc = subprocess.run([sys.executable, "-c", "from perla_companion.main import main"],
+proc = subprocess.run([sys.executable, "-c", "from asuna_companion.main import main"],
                       cwd=repo, env=env, capture_output=True, text=True)
-check(proc.returncode == 0, "from perla_companion.main import main succeeds with PYTHONPATH=daemon",
+check(proc.returncode == 0, "from asuna_companion.main import main succeeds with PYTHONPATH=daemon",
       proc.stderr.strip())
 
 # 6. The transitional bridge is gone. daemon.py was the catch-all that
@@ -207,6 +209,24 @@ for path in sorted(pkg.glob("*.py")):
         if stripped.startswith("from ") and " import *" in stripped and "transitional" in stripped:
             transitional.append(f"{path.name}:{lineno}")
 check(not transitional, "no transitional star imports remain", "; ".join(transitional))
+
+# 7. The rebrand is complete in daemon/: the old product name survives nowhere
+# -- not in an env prefix, an import, a path, a comment or a display string.
+# Bytecode caches are skipped: they are build artifacts, not source, and a
+# stale .pyc from before the rename would fail this on its embedded strings.
+legacy = []
+for path in sorted((repo / "daemon").rglob("*")):
+    if not path.is_file() or "__pycache__" in path.parts:
+        continue
+    try:
+        text = path.read_text()
+    except UnicodeDecodeError:
+        continue
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        for needle in ("PERLA_", "perla_companion", "Perla"):
+            if needle in line:
+                legacy.append(f"{path.relative_to(repo)}:{lineno} contains {needle}")
+check(not legacy, "no legacy Perla names remain under daemon/", "; ".join(legacy[:10]))
 
 print(f"\n{len(modules)} module(s) checked")
 sys.exit(1 if failures else 0)

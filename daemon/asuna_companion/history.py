@@ -8,23 +8,23 @@ import os
 import re
 from datetime import datetime
 
-from .config import PERLA_VAULT, PERLA_VOICE_DIR
+from .config import ASUNA_VAULT, ASUNA_VOICE_DIR
 
 
 def log_request(input_text, response, tier, tool_used, source="remote", sent_file=None,
                 voice_filename=None):
     """Log to Obsidian vault. `source` distinguishes local vs remote in the
     log so you can tell which surface a conversation came from.
-    `sent_file` (optional {"id", "filename"}) records a file Perla sent
+    `sent_file` (optional {"id", "filename"}) records a file Asuna sent
     this turn, so History can surface a download entry alongside the
     text exchange. `voice_filename` (optional) records the stored user
     voice message so History can replay it for up to a day before the
     midnight sweep deletes the audio and the entry falls back to text."""
     tier_label = f"Tier {tier} ({source})"
     if tool_used:
-        log_dir = os.path.join(PERLA_VAULT, "Command Log")
+        log_dir = os.path.join(ASUNA_VAULT, "Command Log")
     else:
-        log_dir = os.path.join(PERLA_VAULT, "Conversations")
+        log_dir = os.path.join(ASUNA_VAULT, "Conversations")
 
     os.makedirs(log_dir, exist_ok=True)
     log_file = os.path.join(log_dir, f"{datetime.now().strftime('%Y-%m-%d')}.md")
@@ -58,7 +58,7 @@ def list_history_days():
     date_re = re.compile(r"^(\d{4}-\d{2}-\d{2})\.md$")
     days = set()
     for folder in ("Conversations", "Command Log"):
-        dir_path = os.path.join(PERLA_VAULT, folder)
+        dir_path = os.path.join(ASUNA_VAULT, folder)
         try:
             for fname in os.listdir(dir_path):
                 m = date_re.match(fname)
@@ -167,13 +167,13 @@ def get_history_for_day(date_str):
     player — history must never break just because the audio was cleaned."""
     entries = []
     for folder in ("Conversations", "Command Log"):
-        path = os.path.join(PERLA_VAULT, folder, f"{date_str}.md")
+        path = os.path.join(ASUNA_VAULT, folder, f"{date_str}.md")
         entries.extend(_parse_log_file(path))
 
     for e in entries:
         if e.get("voice"):
             name = os.path.basename(e["voice"])
-            if not os.path.exists(os.path.join(PERLA_VOICE_DIR, name)):
+            if not os.path.exists(os.path.join(ASUNA_VOICE_DIR, name)):
                 e["voice"] = None
 
     entries.sort(key=lambda e: e["time"])
@@ -181,7 +181,7 @@ def get_history_for_day(date_str):
 
 
 def log_memory_mismatch(input_text, response, tier, source="remote"):
-    log_dir = os.path.join(PERLA_VAULT, "Review")
+    log_dir = os.path.join(ASUNA_VAULT, "Review")
     os.makedirs(log_dir, exist_ok=True)
     log_file = os.path.join(log_dir, "memory-mismatches.md")
     try:
