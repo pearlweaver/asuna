@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 import 'package:perla/ui/theme/sao_theme.dart';
 import 'package:perla/ui/widgets/ring_icon.dart';
@@ -43,7 +42,14 @@ class MobileShell extends ConsumerWidget {
               ),
               child: Row(
                 children: [
-                  SvgPicture.asset('assets/icons/perla_mark.svg', width: 22),
+                  ClipOval(
+                    child: Image.asset(
+                      'assets/icons/perla_avatar.png',
+                      width: 22,
+                      height: 22,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
                   const SizedBox(width: 8),
                   const SaoSectionLabel('Perla'),
                   const Spacer(),

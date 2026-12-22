@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 import 'package:perla/core/auth/auth_controller.dart';
 import 'package:perla/core/connectivity/connectivity_controller.dart';
@@ -51,9 +50,13 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
             children: [
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 14),
-                child: SvgPicture.asset(
-                  'assets/icons/perla_mark.svg',
-                  width: 28,
+                child: ClipOval(
+                  child: Image.asset(
+                    'assets/icons/perla_avatar.png',
+                    width: 28,
+                    height: 28,
+                    fit: BoxFit.cover,
+                  ),
                 ),
               ),
               Expanded(
