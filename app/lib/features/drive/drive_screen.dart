@@ -768,11 +768,8 @@ class _GlyphRing extends StatelessWidget {
           color: selected ? sao.selection : Colors.transparent,
           border: Border.all(color: selected ? sao.selection : sao.hairline),
         ),
-        child: Transform.scale(
-          scale: 1.6,
-          child: CustomPaint(
-            painter: _GlyphPainter(glyph: glyph, color: color),
-          ),
+        child: CustomPaint(
+          painter: _GlyphPainter(glyph: glyph, color: color),
         ),
       ),
     );
@@ -799,7 +796,7 @@ class _GlyphPainter extends CustomPainter {
 
     switch (glyph) {
       case _Glyph.refresh:
-        final radius = size.shortestSide * 0.2;
+        final radius = size.shortestSide * 0.28;
         final rect = Rect.fromCircle(center: center, radius: radius);
         const start = -math.pi / 2;
         const sweep = math.pi * 1.5;
@@ -815,7 +812,7 @@ class _GlyphPainter extends CustomPainter {
           Paint()..color = color,
         );
       case _Glyph.upload:
-        final r = size.shortestSide * 0.18;
+        final r = size.shortestSide * 0.26;
         final tip = center - Offset(0, r);
         canvas.drawLine(center + Offset(0, r), tip, stroke);
         canvas.drawLine(tip, tip + Offset(-r * 0.55, r * 0.55), stroke);
@@ -839,13 +836,13 @@ class _GlyphPainter extends CustomPainter {
             ..close(),
           stroke,
         );
-        final plus = size.shortestSide * 0.12;
+        final plus = size.shortestSide * 0.16;
         final at = Offset(w * .5, h * .6);
         canvas.drawLine(at - Offset(plus, 0), at + Offset(plus, 0), stroke);
         canvas.drawLine(at - Offset(0, plus), at + Offset(0, plus), stroke);
       case _Glyph.eye:
-        final w = size.shortestSide * 0.32;
-        final h = size.shortestSide * 0.18;
+        final w = size.shortestSide * 0.36;
+        final h = size.shortestSide * 0.22;
         canvas.drawPath(
           Path()
             ..moveTo(center.dx - w, center.dy)
