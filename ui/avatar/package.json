@@ -1,0 +1,17 @@
+{
+  "name": "asuna-avatar",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The Asuna VRM avatar page: blink, lip sync, head sway and eye tracking, hosted by the web call view and the Android WebView.",
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --minify --outfile=dist/avatar.js"
+  },
+  "dependencies": {
+    "@pixiv/three-vrm": "3.7.0",
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

@@ -1,0 +1,66 @@
+/* The avatar page fills its host: transparent so the call view behind the
+   iframe shows through, no scrollbars, no chrome of its own. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  color: #fff;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+#avatarStage {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#avatarCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#avatarFallback {
+  max-width: 92%;
+  max-height: 92%;
+  object-fit: contain;
+  border-radius: 12px;
+}
+
+#avatarState {
+  position: absolute;
+  left: 14px;
+  bottom: 10px;
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+/* Hook for captions injected by the host, if it ever wants them inside the
+   avatar frame instead of the call view. Empty and invisible by default. */
+.avatar-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 32px;
+  padding: 0 16px;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.avatar-caption:empty {
+  display: none;
+}
+
+[hidden] {
+  display: none !important;
+}
