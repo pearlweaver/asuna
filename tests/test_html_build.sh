@@ -12,7 +12,7 @@
 # stylesheet edit and get disabled.
 #
 # The byte-exactness of the parts is load-bearing too. The splice in
-# The splice in nix/perla.nix is a plain substring replace, so anything an editor or
+# The splice in nix/asuna.nix is a plain substring replace, so anything an editor or
 # formatter normalises — a trailing newline, leading indentation, a
 # strip() — lands in the deployed page verbatim and breaks byte-identity
 # with the pre-split original. That class of breakage is invisible to a
@@ -24,10 +24,10 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$HERE/.."
-HTML="$SRC/ui/perla-companion.html"
-CSS="$SRC/ui/perla-companion.css"
-JS="$SRC/ui/perla-companion.js"
-DEPLOYED="$HOME/.config/perla/perla-companion.html"
+HTML="$SRC/ui/asuna-companion.html"
+CSS="$SRC/ui/asuna-companion.css"
+JS="$SRC/ui/asuna-companion.js"
+DEPLOYED="$HOME/.config/asuna/asuna-companion.html"
 
 pass=0
 fail=0
@@ -76,13 +76,13 @@ fi
 
 echo
 echo "=== 1. marker integrity ==="
-n=$(count_of "$HTML" '@@PERLA_CSS@@')
+n=$(count_of "$HTML" '@@ASUNA_CSS@@')
 [ "$n" = 1 ] && ok "exactly one CSS marker" || bad "exactly one CSS marker" "found $n (want 1)"
-n=$(count_of "$HTML" '@@PERLA_JS@@')
+n=$(count_of "$HTML" '@@ASUNA_JS@@')
 [ "$n" = 1 ] && ok "exactly one JS marker" || bad "exactly one JS marker" "found $n (want 1)"
-n=$(count_of "$CSS" '@@PERLA_')
+n=$(count_of "$CSS" '@@ASUNA_')
 [ "$n" = 0 ] && ok "no markers leaked into the CSS" || bad "no markers leaked into the CSS" "found $n (want 0)"
-n=$(count_of "$JS" '@@PERLA_')
+n=$(count_of "$JS" '@@ASUNA_')
 [ "$n" = 0 ] && ok "no markers leaked into the JS" || bad "no markers leaked into the JS" "found $n (want 0)"
 
 echo
@@ -120,7 +120,7 @@ fi
 
 # Scratch is per-run: a fixed path is shared by concurrent runs, and a file
 # left behind by an earlier run must never be what node parses below.
-SCRATCH="$(mktemp -t perla-spliced-XXXXXX.js)" || exit 1
+SCRATCH="$(mktemp -t asuna-spliced-XXXXXX.js)" || exit 1
 trap 'rm -f "$SCRATCH"' EXIT
 
 results=$(python3 - "$DEPLOYED" "$HTML" "$CSS" "$JS" "$SCRATCH" <<'PYEOF'
@@ -131,11 +131,11 @@ deployed, html_path, css_path, js_path, scratch = sys.argv[1:6]
 read = lambda p: open(p, "rb").read()
 d, h, css, js = read(deployed), read(html_path), read(css_path), read(js_path)
 
-# The same splice nix/perla.nix performs: a plain substring replace of the two
+# The same splice nix/asuna.nix performs: a plain substring replace of the two
 # marker literals, no trimming, no newline appended. Comparing the deployed
 # bytes against this is a source-relative correctness check — it needs no
 # golden file and no magic line count, and it pins the markup wrapper too.
-expected = h.replace(b"/* @@PERLA_CSS@@ */", css).replace(b"// @@PERLA_JS@@", js)
+expected = h.replace(b"/* @@ASUNA_CSS@@ */", css).replace(b"// @@ASUNA_JS@@", js)
 
 
 def block(b, open_tag, close_tag):
@@ -162,17 +162,17 @@ out.append((
 ))
 
 out.append((css in d, "deployed page contains the full CSS body",
-            "perla-companion.css does not appear verbatim in the deployed page"))
+            "asuna-companion.css does not appear verbatim in the deployed page"))
 out.append((js in d, "deployed page contains the full JS body",
-            "perla-companion.js does not appear verbatim in the deployed page"))
-out.append((b"@@PERLA" not in d, "no unreplaced markers remain",
-            "the deployed page still contains @@PERLA — the splice did not run, "
+            "asuna-companion.js does not appear verbatim in the deployed page"))
+out.append((b"@@ASUNA" not in d, "no unreplaced markers remain",
+            "the deployed page still contains @@ASUNA — the splice did not run, "
             "or ran on a source whose markers had moved"))
 
 # Length equality against the source, not a magic threshold. `> 0` was the
 # bug it replaces: an emptied CSS yields a 0-byte block, which is non-empty
 # by no measure yet scores as "0 lines, looks fine".
-for part, name, size in ((css, "CSS", "perla-companion.css"), (js, "JS", "perla-companion.js")):
+for part, name, size in ((css, "CSS", "asuna-companion.css"), (js, "JS", "asuna-companion.js")):
     tag = b"<style>" if name == "CSS" else b"<script>"
     end = b"</style>" if name == "CSS" else b"</script>"
     got, why = block(d, tag, end)

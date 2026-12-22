@@ -4,7 +4,7 @@
 # reads from must be present.
 #
 # Paths are resolved relative to EACH NIX FILE's own directory on purpose:
-# perla.nix lives in nix/ and refers to its siblings as ../ui/..., so a
+# asuna.nix lives in nix/ and refers to its siblings as ../ui/..., so a
 # repo-root-relative check would silently pass for the wrong reason.
 set -uo pipefail
 
@@ -29,7 +29,7 @@ def check(good, name, detail=""):
         print(f"FAIL {name}" + (f" {detail}" if detail else ""))
 
 
-# Root-level Nix files plus everything under nix/ (perla.nix lives there).
+# Root-level Nix files plus everything under nix/ (asuna.nix lives there).
 nix_files = sorted(repo.glob("*.nix"))
 nix_dir = repo / "nix"
 if nix_dir.is_dir():
@@ -55,18 +55,18 @@ check(audited > 0, "found at least one `source = ...;` to audit",
 # Deployment targets are a contract with the rest of the machine: systemd
 # units, the client script, the MCP wrappers and the UI all reference these
 # exact paths, so renaming or dropping one breaks something outside this
-# repo. Check them by name in perla.nix, independently of the source audit.
-perla_nix = repo / "nix" / "perla.nix"
-declared = perla_nix.read_text() if perla_nix.is_file() else ""
+# repo. Check them by name in asuna.nix, independently of the source audit.
+asuna_nix = repo / "nix" / "asuna.nix"
+declared = asuna_nix.read_text() if asuna_nix.is_file() else ""
 for target in (
-    ".local/bin/perla-companion",
-    ".local/bin/perla-textify.py",
-    ".config/perla/perla-companion.html",
-    ".config/perla/persona.md",
-    ".config/perla/AGENTS.md",
-    ".config/perla/tier2-instructions.md",
-    ".config/perla/profile.jpg",
-    ".local/lib/perla/perla_companion",
+    ".local/bin/asuna-companion",
+    ".local/bin/asuna-textify.py",
+    ".config/asuna/asuna-companion.html",
+    ".config/asuna/persona.md",
+    ".config/asuna/AGENTS.md",
+    ".config/asuna/tier2-instructions.md",
+    ".config/asuna/asuna.jpg",
+    ".local/lib/asuna/asuna_companion",
 ):
     check(f'home.file."{target}"' in declared,
           f"deployment target {target} is still declared")

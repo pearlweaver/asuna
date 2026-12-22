@@ -15,7 +15,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-JS="$HERE/../ui/perla-companion.js"
+JS="$HERE/../ui/asuna-companion.js"
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 PY="$WORK/daemon.py"
 "$HERE/daemon_source.sh" > "$PY"
@@ -107,7 +107,7 @@ const t = (name, actual, expected) => {
   results.push({ name, ok, got: JSON.stringify(actual), want: JSON.stringify(expected) });
 };
 const IND = '<div class="thinking" id="thinkingIndicator"><span class="think-dot"></span></div>';
-const ENTRY = '<div class="entry entry-perla"><div class="entry-bubble">hi</div></div>';
+const ENTRY = '<div class="entry entry-asuna"><div class="entry-bubble">hi</div></div>';
 
 // The reported failure: an indicator captured mid-reply must not come back.
 t("a saved indicator is removed", stripThinking(ENTRY + IND), ENTRY);

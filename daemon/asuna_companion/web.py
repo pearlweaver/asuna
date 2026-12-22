@@ -245,7 +245,7 @@ class CompanionHandler(BaseHTTPRequestHandler):
         if path == "/manifest.webmanifest":
             # PWA metadata for install-to-home-screen. Unauthenticated (same
             # trust tier as /api/avatar) — it just names the palette and the
-            # avatar icon; no session data. Reuses profile.jpg as the icon so
+            # avatar icon; no session data. Reuses asuna.jpg as the icon so
             # no extra assets need to ship.
             ext = ""
             if os.path.exists(ASUNA_AVATAR):

@@ -35,7 +35,7 @@ ASUNA_PERSONA = os.environ.get("ASUNA_PERSONA", os.path.expanduser("~/.config/as
 PASTE_PERSONA = os.environ.get("ASUNA_PASTE_PERSONA", "0").strip().lower() in (
     "1", "true", "yes", "on",
 )
-ASUNA_AVATAR = os.environ.get("ASUNA_AVATAR", os.path.expanduser("~/.config/asuna/profile.jpg"))
+ASUNA_AVATAR = os.environ.get("ASUNA_AVATAR", os.path.expanduser("~/.config/asuna/asuna.jpg"))
 ASUNA_WHISPER_MODEL = os.environ.get("ASUNA_WHISPER_MODEL", "tiny")
 ASUNA_WHISPER_LANG = os.environ.get("ASUNA_WHISPER_LANG", "en")
 ASUNA_AUDIO_DIR = os.environ.get("ASUNA_AUDIO_DIR", os.path.expanduser("~/.local/share/asuna-audio"))

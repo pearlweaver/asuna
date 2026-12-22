@@ -38,9 +38,9 @@ const path = require("path");
 const HERE = __dirname;
 const SRC = path.join(HERE, "..");
 
-const htmlPath = path.join(SRC, "ui", "perla-companion.html");
-const cssPath = path.join(SRC, "ui", "perla-companion.html").replace(/\.html$/, ".css");
-const jsPath = path.join(SRC, "ui", "perla-companion.js");
+const htmlPath = path.join(SRC, "ui", "asuna-companion.html");
+const cssPath = path.join(SRC, "ui", "asuna-companion.html").replace(/\.html$/, ".css");
+const jsPath = path.join(SRC, "ui", "asuna-companion.js");
 
 let pass = 0;
 let fail = 0;
@@ -217,7 +217,7 @@ const focusSinks = { activeElement: null };
 // truncating every attribute after it. Verified directly against the parser
 // rather than assumed: parsing `<button title="a > b" id="x" aria-label="...">`
 // yields all three attributes intact. No attribute value in
-// perla-companion.html contains a `>` today, so this is defence against a future
+// asuna-companion.html contains a `>` today, so this is defence against a future
 // value doing so - not a fix for one that did.
 function tagEnd(src, start) {
   let quote = null;
@@ -411,9 +411,9 @@ if (process.argv[2]) {
     same = false;
   }
   if (same) {
-    ok("argv[2] is the same perla-companion.js this harness read");
+    ok("argv[2] is the same asuna-companion.js this harness read");
   } else {
-    bad("argv[2] is the same perla-companion.js this harness read",
+    bad("argv[2] is the same asuna-companion.js this harness read",
       "wrapper passed " + process.argv[2] + ", harness read " + jsPath);
   }
 }
@@ -1269,7 +1269,7 @@ function mediaRange(src, query) {
 // EXHAUSTIVE for this stylesheet and a KNOWN FOUR-NAME list, not a pattern for
 // "any at-rule": a fifth kind (`@container`, `@layer`, `@document`) would be left
 // in by this function and then read at the root by ruleBodies, i.e. silently
-// mistaken for a top-level declaration. perla-companion.css has no nested or
+// mistaken for a top-level declaration. asuna-companion.css has no nested or
 // fifth-kind at-rules today - `grep -c '^ *@'` returns only @media and @keyframes
 // - so nothing is misread today. If one is added, ADD ITS NAME HERE in the same
 // commit; the alternative is a cascade assertion quietly scoring a nested rule as
@@ -1541,7 +1541,7 @@ if (!/background\s*:/.test(cardBody) && !/border-radius\s*:/.test(cardBody) &&
 } else {
   bad(".app-card adds no background, border or radius of its own",
     "got: " + (cardBody || "<no rule>") +
-    " - .entry-perla .entry-bubble is var(--card) and the question cards are var(--background); painting the card either colour erases messages");
+    " - .entry-asuna .entry-bubble is var(--card) and the question cards are var(--background); painting the card either colour erases messages");
 }
 
 // position: relative IS the containment. Both children below say `position:
@@ -3195,7 +3195,7 @@ const RESTORE = [
   [".sidebar-menu-button span", "display: inline;", "the row labels"],
   [".sidebar-menu-button span.badge", "display: inline-flex;", "the tier badges - .badge is inline-flex"],
   [".brand-mark", "display: flex;", "the avatar"],
-  [".brand-name", "display: inline;", "the word Perla"],
+  [".brand-name", "display: inline;", "the word Asuna"],
 ];
 let restoreBad = [];
 for (const [desc, want, note] of RESTORE) {
@@ -4162,7 +4162,7 @@ if (panelAnimatesCreator && panelOwnsACreator.length === 0 && qaPanelCarriesTheC
     "reduced-motion block does not list .app, .sidebar * and .rail-tip with transition: none");
   assert("the collapsed state is remembered in localStorage and read once at load - a deliberate choice outlives the tab",
     /localStorage\.getItem\(SIDEBAR_KEY\)/.test(jsSrc) && /localStorage\.setItem\(SIDEBAR_KEY/.test(jsSrc) &&
-    !/sessionStorage\.(?:get|set)Item\(\s*"perla_sidebar/.test(jsSrc),
+    !/sessionStorage\.(?:get|set)Item\(\s*"asuna_sidebar/.test(jsSrc),
     "the key is not persisted with localStorage, or sessionStorage still names it");
   assert("with no stored choice, a window narrower than 900px starts as a rail",
     /matchMedia\("\(max-width: 900px\)"\)/.test(jsSrc) && /sidebarChosen/.test(jsSrc),

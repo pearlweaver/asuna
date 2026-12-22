@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-perla-view-screen-mcp — a small local MCP server exposing exactly one
+asuna-view-screen-mcp — a small local MCP server exposing exactly one
 tool, view_screen, that lets the model decide for itself when it needs
 to look at the user's screen to answer a question.
 
@@ -10,14 +10,14 @@ return strings — they cannot return image content to the model. MCP
 tools can. See https://github.com/anomalyco/opencode/issues/9539.
 
 This server does NOT reimplement screenshot capture or lock-detection.
-It calls perla-companion's existing local-only endpoint
+It calls asuna-companion's existing local-only endpoint
 (POST /api/internal/screenshot), which reuses the exact same
 capture_screenshot() function already used by the fixed-phrase vision
 path. This keeps the lock/standby safety check defined in exactly one
 place, regardless of which surface triggers a capture.
 
 Registered in opencode-t1.json (and Tier 2's config) as a local MCP
-server, same shape as perla-obsidian-mcp, so the model can call it from
+server, same shape as asuna-obsidian-mcp, so the model can call it from
 either tier.
 """
 
@@ -30,17 +30,17 @@ import urllib.error
 
 from mcp.server.fastmcp import FastMCP, Image
 
-PERLA_COMPANION_PORT = os.environ.get("PERLA_COMPANION_PORT", "8443")
-DAEMON = f"http://127.0.0.1:{PERLA_COMPANION_PORT}"
+ASUNA_COMPANION_PORT = os.environ.get("ASUNA_COMPANION_PORT", "8443")
+DAEMON = f"http://127.0.0.1:{ASUNA_COMPANION_PORT}"
 
-LOCAL_TOKEN_FILE = os.path.expanduser("~/.config/perla/secrets/local-token")
+LOCAL_TOKEN_FILE = os.path.expanduser("~/.config/asuna/secrets/local-token")
 if os.path.exists(LOCAL_TOKEN_FILE):
     with open(LOCAL_TOKEN_FILE) as f:
         LOCAL_TOKEN = f.read().strip()
 else:
     LOCAL_TOKEN = "local-only-no-remote-exposure"
 
-mcp = FastMCP("perla-view-screen")
+mcp = FastMCP("asuna-view-screen")
 
 
 @mcp.tool()

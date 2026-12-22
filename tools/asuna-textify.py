@@ -1,25 +1,25 @@
 #!/usr/bin/env python3
 """
-perla-textify — converts "compatible but not plain-text" document formats
-into something Perla's model can actually look at.
+asuna-textify — converts "compatible but not plain-text" document formats
+into something Asuna's model can actually look at.
 
 Two different strategies, chosen per format:
 
   - TEXT extraction (DOCX, XLSX, CSV/TSV, Jupyter notebooks, ODT): these
     are fundamentally text/data documents where layout doesn't carry much
     meaning, so their content is pulled out as plain text and inlined
-    into the prompt the same way perla-companion.py already inlines
+    into the prompt the same way asuna-companion.py already inlines
     .py/.md/.nix uploads.
 
   - PAGE-IMAGE rasterization (PDF, PPTX): these are fundamentally VISUAL
     documents — diagrams, charts, slide layout, embedded images, table
     formatting — all of which a text-only extraction throws away. These
     are instead rendered page-by-page/slide-by-slide into PNGs and
-    handed back as a list of image bytes, which perla-companion.py sends
+    handed back as a list of image bytes, which asuna-companion.py sends
      through the SAME path as any other user-attached image (deepseek-v4.1's
     vision input), not through the text-inlining path at all.
 
-Why a separate module rather than folding this into perla-companion.py:
+Why a separate module rather than folding this into asuna-companion.py:
   - The daemon's core job (session management, HTTP, MCP proxying) has
     nothing to do with document parsing, and each format needs its own
     (optional) third-party library/binary. Keeping conversion in one
@@ -37,14 +37,14 @@ Public entrypoints:
     rasterize_pages(raw_bytes, filename) -> (list_of_png_bytes, error)
     convert(raw_bytes, filename)        -> ("text"|"images", payload, error)
 
-`convert` is what perla-companion.py should actually call — it looks up
+`convert` is what asuna-companion.py should actually call — it looks up
 which strategy a given extension uses and returns a tagged result, so the
 caller doesn't need its own per-format routing table duplicating the one
 here.
 
-This module does NOT touch the network, or any Perla-specific state —
+This module does NOT touch the network, or any Asuna-specific state —
 it's a pure bytes-in/converted-out module, testable on its own with
-`python3 perla-textify.py <file>` (text formats print to stdout; PDF/PPTX
+`python3 asuna-textify.py <file>` (text formats print to stdout; PDF/PPTX
 write numbered PNGs next to the input file instead).
 """
 
@@ -60,7 +60,7 @@ import zipfile
 
 
 # ---------------------------------------------------------------------------
-# Per-format size ceilings. Independent from perla-companion.py's
+# Per-format size ceilings. Independent from asuna-companion.py's
 # MAX_TEXT_UPLOAD_BYTES (which gates the raw upload size before it ever
 # reaches this module) — these instead cap the size of the EXTRACTED
 # text, since a 500KB PDF can expand into much more raw text than a
@@ -154,7 +154,7 @@ def _rasterize_pptx(raw):
             "(the 'soffice' or 'libreoffice' command isn't on PATH)"
         )
 
-    with tempfile.TemporaryDirectory(prefix="perla-pptx-") as tmpdir:
+    with tempfile.TemporaryDirectory(prefix="asuna-pptx-") as tmpdir:
         src_path = os.path.join(tmpdir, "input.pptx")
         with open(src_path, "wb") as f:
             f.write(raw)
@@ -308,7 +308,7 @@ def _extract_odt(raw):
     # + a regex strip of tags rather than pulling in odfpy, since the
     # content.xml text-node structure is simple enough that a full ODF
     # library is more dependency weight than this format is likely worth
-    # for Perla's use case. Good enough for prose; doesn't preserve
+    # for Asuna's use case. Good enough for prose; doesn't preserve
     # tables/formatting.
     try:
         with zipfile.ZipFile(io.BytesIO(raw)) as z:
@@ -349,7 +349,7 @@ _IMAGE_EXTRACTORS = {
 }
 
 # Formats this module CAN target eventually but doesn't yet — kept here so
-# perla-companion.py's allowlist and this module's capability list can be
+# asuna-companion.py's allowlist and this module's capability list can be
 # cross-checked instead of drifting apart silently.
 PLANNED_UNSUPPORTED = {".epub", ".doc", ".xls", ".ppt", ".rtf"}
 
@@ -414,7 +414,7 @@ def rasterize_pages(raw, filename):
 
 
 def convert(raw, filename):
-    """Single entrypoint perla-companion.py should call: figures out
+    """Single entrypoint asuna-companion.py should call: figures out
     which strategy `filename`'s extension uses and dispatches to it.
 
     Returns (kind, payload, error):
@@ -422,7 +422,7 @@ def convert(raw, filename):
       - kind == "images": payload is a list of PNG bytes  (or None on error)
       - kind == None:     unsupported format; payload is None, error is set
 
-    This is the only function perla-companion.py needs to know about —
+    This is the only function asuna-companion.py needs to know about —
     it doesn't need its own copy of which extension uses which strategy.
     """
     ext = os.path.splitext(filename or "")[1].lower()
@@ -440,7 +440,7 @@ def convert(raw, filename):
 if __name__ == "__main__":
     import sys
     if len(sys.argv) != 2:
-        print("usage: perla-textify.py <file>", file=sys.stderr)
+        print("usage: asuna-textify.py <file>", file=sys.stderr)
         sys.exit(1)
     path = sys.argv[1]
     with open(path, "rb") as f:

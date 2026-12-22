@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Guards the PRIMITIVE layer in perla-companion.css - the one-name-per-widget
+# Guards the PRIMITIVE layer in asuna-companion.css - the one-name-per-widget
 # section that replaced the hand-rolled variants.
 #
 # test_design_tokens.sh locks the palette and the flatness of four surfaces.
@@ -20,9 +20,9 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-CSS="$HERE/../ui/perla-companion.css"
-JS="$HERE/../ui/perla-companion.js"
-HTML="$HERE/../ui/perla-companion.html"
+CSS="$HERE/../ui/asuna-companion.css"
+JS="$HERE/../ui/asuna-companion.js"
+HTML="$HERE/../ui/asuna-companion.html"
 
 pass=0; fail=0
 ok()  { echo "  PASS  $1"; pass=$((pass + 1)); }
@@ -333,7 +333,7 @@ if grep -q 'input.className = multiple ? "checkbox" : "radio";' "$JS"; then
   ok "the question option input picks .radio or .checkbox from its type"
 else
   bad "the question option input picks .radio or .checkbox from its type" \
-      "expected the ternary on input.className in perla-companion.js"
+      "expected the ternary on input.className in asuna-companion.js"
 fi
 # ...and the re-sync that reads the control back must not go through a class
 # name again, or the next rename breaks the selected state silently.
@@ -1292,14 +1292,14 @@ fi
 
 echo
 echo "=== 5. one spin keyframe, not three ==="
-# attach-spin, qa-spin and perla-spin all rotated 360deg. Two of them are gone.
+# attach-spin, qa-spin and asuna-spin all rotated 360deg. Two of them are gone.
 # Mutation: add `@keyframes qa-spin { to { transform: rotate(360deg); } }` -> red.
 spins=$(grep -oE '@keyframes [a-z0-9-]*spin' "$CSS" | sort -u)
 n=$(printf '%s\n' "$spins" | grep -c '@keyframes' || true)
-if [ "$n" -eq 1 ] && printf '%s' "$spins" | grep -q '@keyframes perla-spin'; then
-  ok "exactly one spin keyframe, and it is perla-spin"
+if [ "$n" -eq 1 ] && printf '%s' "$spins" | grep -q '@keyframes asuna-spin'; then
+  ok "exactly one spin keyframe, and it is asuna-spin"
 else
-  bad "exactly one spin keyframe, and it is perla-spin" "found: $(printf '%s' "$spins" | tr '\n' ' ')"
+  bad "exactly one spin keyframe, and it is asuna-spin" "found: $(printf '%s' "$spins" | tr '\n' ' ')"
 fi
 users=$(grep -oE 'animation: [a-z0-9-]*spin' "$CSS" | sort -u | wc -l)
 if [ "$users" -ge 1 ] && ! printf '%s' "$users" | grep -qE 'attach-spin|qa-spin'; then
@@ -1857,7 +1857,7 @@ fi
 # And no non-failed variant may declare one, or the 2px would be paid by every
 # bubble to make one state visible.
 _b=0
-for _sel in ".entry-perla .entry-bubble" ".entry-user .entry-bubble"; do
+for _sel in ".entry-asuna .entry-bubble" ".entry-user .entry-bubble"; do
   case "$(rule_body "$_sel")" in *border:*) _b=$((_b + 1)) ;; esac
 done
 if [ "$_b" -eq 0 ]; then
@@ -1868,8 +1868,8 @@ fi
 
 # --- dead selectors, verified by reachability not by memory ---
 # .entry-system and .entry-image-grid had no producer. addEntry is only ever
-# called with "perla"/"user" and addHistoryEntry with "user"/"perla"/
-# "perla entry-tier0" - the class name is BUILT by concatenation
+# called with "asuna"/"user" and addHistoryEntry with "user"/"asuna"/
+# "asuna entry-tier0" - the class name is BUILT by concatenation
 # (`"entry entry-" + kind`), so grepping for the literal would have found
 # nothing while the class was still live. This asserts the CSS side stays
 # clean; the producer audit is re-run from the JS below.
@@ -1918,7 +1918,7 @@ echo "=== 14. no border-COLOUR is left pointing at nothing ==="
 # for the same element - from its own selector, or from another class on the same
 # element in real markup. Resolution has to consider co-occurring classes, or
 # .history-daypicker-btn.open is a false positive (it is a .btn).
-unresolved="$("$HERE"/border_source_audit.py "$CSS" "$HERE/../ui/perla-companion.html" "$JS")"
+unresolved="$("$HERE"/border_source_audit.py "$CSS" "$HERE/../ui/asuna-companion.html" "$JS")"
 if [ -z "$unresolved" ]; then
   ok "every border-colour-only rule has a border to paint (swept the whole file)"
 else

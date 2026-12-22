@@ -28,9 +28,9 @@
 
     const GATE_PASSWORD = "goharumer"; // UX gate only — short, human-typeable
 
-    let authToken = sessionStorage.getItem("perla_session_token") || null;
+    let authToken = sessionStorage.getItem("asuna_session_token") || null;
 
-    // ---------- Custom avatar (profile.jpg) ----------
+    // ---------- Custom avatar (asuna.jpg) ----------
     // Unauthenticated probe — the server serves this without auth since a
     // profile picture isn't sensitive, and the browser's own favicon fetch
     // can't carry an Authorization header anyway. Falls back to the "P"
@@ -44,14 +44,14 @@
           mark.textContent = "";
           const img = document.createElement("img");
           img.src = avatarUrl;
-          img.alt = "Perla";
+          img.alt = "Asuna";
           mark.appendChild(img);
         });
         let favicon = document.querySelector('link[rel="icon"]');
         if (favicon) favicon.href = avatarUrl;
       };
       probe.onerror = () => {
-        // No profile.jpg deployed yet — keep the default "P" mark and SVG
+        // No asuna.jpg deployed yet — keep the default "P" mark and SVG
         // favicon already in the markup, no action needed.
       };
       probe.src = avatarUrl;
@@ -61,7 +61,7 @@
     // Each tier keeps its own chat transcript. Stored in sessionStorage so a
     // reload within the same gate-unlock doesn't lose either conversation,
     // but a fresh gate unlock always starts clean at Tier 1 per spec.
-    let activeTier = parseInt(sessionStorage.getItem("perla_active_tier") || "1", 10);
+    let activeTier = parseInt(sessionStorage.getItem("asuna_active_tier") || "1", 10);
     // The tier the user was LAST using, which is what the Chat nav row returns
     // to. Recorded in switchTier and nowhere else, so there is one writer and no
     // second copy to drift; seeded from activeTier rather than a literal because
@@ -73,9 +73,9 @@
     // switch says otherwise, which is the point: they are the same fact, and this
     // one is the user's CHOICE rather than a derived piece of app state.
     let lastActiveTier = activeTier;
-    let isElevated = sessionStorage.getItem("perla_elevated") === "1";
-    let tier1Unread = sessionStorage.getItem("perla_tier1_unread") === "1";
-    let tier2Unread = sessionStorage.getItem("perla_tier2_unread") === "1";
+    let isElevated = sessionStorage.getItem("asuna_elevated") === "1";
+    let tier1Unread = sessionStorage.getItem("asuna_tier1_unread") === "1";
+    let tier2Unread = sessionStorage.getItem("asuna_tier2_unread") === "1";
 
     // The typing indicator is transient UI and must never outlive the turn it
     // belongs to. It used to be captured into the saved transcript by every
@@ -92,12 +92,12 @@
     }
 
     function getChatLog(tier) {
-      return stripThinking(sessionStorage.getItem("perla_chat_t" + tier) || "");
+      return stripThinking(sessionStorage.getItem("asuna_chat_t" + tier) || "");
     }
 
     function setChatLog(tier, html) {
       try {
-        sessionStorage.setItem("perla_chat_t" + tier, stripThinking(html));
+        sessionStorage.setItem("asuna_chat_t" + tier, stripThinking(html));
       } catch (e) {
         // sessionStorage quota exceeded or unavailable — chat still works
         // in-memory for this page view, just won't survive a reload.
@@ -178,15 +178,15 @@
       if (freshUnlock) {
         // New gate session: always start at Tier 1, drop any elevation and
         // chat transcripts left over from a previous session.
-        sessionStorage.removeItem("perla_chat_t1");
-        sessionStorage.removeItem("perla_chat_t2");
-        sessionStorage.removeItem("perla_draft_t1");
-        sessionStorage.removeItem("perla_draft_t2");
-        sessionStorage.removeItem("perla_elevate_until");
-        sessionStorage.setItem("perla_active_tier", "1");
-        sessionStorage.setItem("perla_elevated", "0");
-        sessionStorage.setItem("perla_tier1_unread", "0");
-        sessionStorage.setItem("perla_tier2_unread", "0");
+        sessionStorage.removeItem("asuna_chat_t1");
+        sessionStorage.removeItem("asuna_chat_t2");
+        sessionStorage.removeItem("asuna_draft_t1");
+        sessionStorage.removeItem("asuna_draft_t2");
+        sessionStorage.removeItem("asuna_elevate_until");
+        sessionStorage.setItem("asuna_active_tier", "1");
+        sessionStorage.setItem("asuna_elevated", "0");
+        sessionStorage.setItem("asuna_tier1_unread", "0");
+        sessionStorage.setItem("asuna_tier2_unread", "0");
         // lastActiveTier rides along: this reset is the app choosing Tier 1, and
         // updateTierButtonHighlight() two lines below reaches setDestination("chat")
         // -> switchTier(lastActiveTier). Leave lastActiveTier holding the value
@@ -263,7 +263,7 @@
         if (!res.ok) throw new Error("gate rejected");
         const data = await res.json();
         authToken = data.token;
-        sessionStorage.setItem("perla_session_token", authToken);
+        sessionStorage.setItem("asuna_session_token", authToken);
         gate.style.display = "none";
         app.hidden = false;
         initAppState(true);
@@ -297,7 +297,7 @@
     // reachable" signal anywhere in the UI. What is NOT lost is the case that
     // actually matters - an unreachable daemon fails every send, and
     // sendTextTurn's retry path already raises a toast saying exactly that
-    // ("Couldn't reach Perla. Check the connection."), as does the voice path.
+    // ("Couldn't reach Asuna. Check the connection."), as does the voice path.
     // So the failure is loud; only the standing green light is gone.
     //
     // A minimal non-pill surface was considered and rejected: the brief was to
@@ -314,7 +314,7 @@
     const sidebarTrigger = document.getElementById("sidebarTrigger");
     const sidebarSheet = document.getElementById("sidebarSheet");
     const sidebarOverlay = document.getElementById("sidebarOverlay");
-    const SIDEBAR_KEY = "perla_sidebar_collapsed";
+    const SIDEBAR_KEY = "asuna_sidebar_collapsed";
     const narrowSidebarQuery = window.matchMedia ? window.matchMedia("(max-width: 900px)") : null;
     let sidebarStored = null;
     try { sidebarStored = localStorage.getItem(SIDEBAR_KEY); } catch (e) { /* storage blocked */ }
@@ -592,14 +592,14 @@
           notify("success", "Full Mode activated for 5 minutes.");
 
           const until = Date.now() + (data.expires_in || 0) * 1000;
-          sessionStorage.setItem("perla_elevate_until", String(until));
+          sessionStorage.setItem("asuna_elevate_until", String(until));
 
           // This timeout - not the deleted countdown - is what expires Full
           // Mode, and it is why removing the countdown changes nothing about the
           // elevation's lifetime. It re-locks Tier 2 and posts the notice.
           clearTimeout(window._elevateExpiryTimer);
           window._elevateExpiryTimer = setTimeout(() => {
-            sessionStorage.removeItem("perla_elevate_until");
+            sessionStorage.removeItem("asuna_elevate_until");
             setElevated(false);
             if (activeTier === 2) {
               notify("error", "Full Mode expired, Tier 2 is locked again.");
@@ -643,7 +643,7 @@
     });
 
     // ---------- Markdown rendering ----------
-    // Pure-function mini renderer for Perla's bubbles. Everything begins as
+    // Pure-function mini renderer for Asuna's bubbles. Everything begins as
     // HTML-escaped text, so the only tags that can reach the DOM are the ones
     // these transforms emit — safe by construction, no sanitizer needed.
     // Fenced code blocks are hoisted first so inline rules never touch them.
@@ -943,7 +943,7 @@
       // lives inside the stored HTML string, not in a queryable DOM.
       //
       // The "system" exemption is now vestigial: every call site passes
-      // "perla" or "user", and the .entry-system rules were removed with it
+      // "asuna" or "user", and the .entry-system rules were removed with it
       // (app-scope notices moved to the notify() toasts long ago — see the
       // Global notifications section). Left in place because it is a cheap
       // guard, but note there is NO .entry-system styling left, so passing
@@ -954,7 +954,7 @@
       const entry = document.createElement("div");
       entry.className = "entry entry-" + kind;
       const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-      const useMd = kind.startsWith("perla");
+      const useMd = kind.startsWith("asuna");
       entry.innerHTML =
         `<div class="entry-bubble">` + (useMd ? `<div class="prose"></div>` : `<p></p>`) + `</div>` +
         (kind !== "system" ? `<div class="entry-meta"><span class="entry-time">${time}</span></div>` : "");
@@ -965,7 +965,7 @@
       } else {
         entry.querySelector("p").textContent = text;
       }
-      if (kind === "perla") addCopyButton(entry, text);
+      if (kind === "asuna") addCopyButton(entry, text);
       const wentLive = deliverEntry(entry, targetTier);
       if (wentLive) {
         output.scrollIntoView({ block: "end" });
@@ -998,7 +998,7 @@
       output.querySelectorAll(".welcome").forEach((w) => w.remove());
 
       const entry = document.createElement("div");
-      entry.className = "entry entry-perla";
+      entry.className = "entry entry-asuna";
       const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
       const bubble = document.createElement("div");
@@ -1113,12 +1113,12 @@
     function renderReplyResult(data, requestTier) {
       clearStopButton(requestTier);
       if (data.image) {
-        return addImageEntry("Perla", data.image, data.text || "", requestTier);
+        return addImageEntry("Asuna", data.image, data.text || "", requestTier);
       }
       if (data.file) {
         return addSentFileEntry(data.file, data.text || "", requestTier);
       }
-      const entry = addEntry("perla", "Perla", data.text || "(no response)", requestTier);
+      const entry = addEntry("asuna", "Asuna", data.text || "(no response)", requestTier);
       if (data.audio && isViewingTierChat(requestTier)) {
         playAudio(data.audio);
         addReplayButton(entry, data.audio);
@@ -1133,7 +1133,7 @@
     // (@opencode-ai/sdk types.gen.d.ts, QuestionInfo):
     //     multiple?: boolean   "Allow selecting multiple choices"
     //     custom?:   boolean   "Allow typing a custom answer (default: true)"
-    // Perla used to read NEITHER: every question was multi-select and every
+    // Asuna used to read NEITHER: every question was multi-select and every
     // question got a free-text box, so a question the model meant as one-of-three
     // could be answered with three ticks and the UI gave no hint that was wrong.
     //
@@ -1182,7 +1182,7 @@
     // daemon keeps the message turn open across round-trips: if answering
     // produces ANOTHER question, the card is re-rendered in place with the new
     // request_id; if it produces the final reply, that is rendered exactly as
-    // a normal Perla reply. Cards are deduped by request_id (the daemon
+    // a normal Asuna reply. Cards are deduped by request_id (the daemon
     // surfaces the same pending question to every message sent while it's
     // unanswered, and the client must not stack spares).
     function addQuestionEntry(payload, forTier) {
@@ -1203,14 +1203,14 @@
       if (!isViewingTierChat(targetTier)) {
         const firstText = payload.questions && payload.questions[0] &&
           (payload.questions[0].question || payload.questions[0].text);
-        notify("error", "Perla has a question for you", firstText || "check the chat");
+        notify("error", "Asuna has a question for you", firstText || "check the chat");
         markTierUnread(targetTier);
         return null;
       }
       output.querySelectorAll(".welcome").forEach((w) => w.remove());
 
       const entry = document.createElement("div");
-      entry.className = "entry entry-perla entry-question";
+      entry.className = "entry entry-asuna entry-question";
       if (requestId) entry.dataset.qRequest = requestId;
       const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
@@ -1527,14 +1527,14 @@
         if (existing) return existing;
       }
       if (!isViewingTierChat(targetTier)) {
-        notify("error", "Perla needs your approval to continue", "check the chat");
+        notify("error", "Asuna needs your approval to continue", "check the chat");
         markTierUnread(targetTier);
         return null;
       }
       output.querySelectorAll(".welcome").forEach((w) => w.remove());
 
       const entry = document.createElement("div");
-      entry.className = "entry entry-perla entry-permission";
+      entry.className = "entry entry-asuna entry-permission";
       if (requestId) entry.dataset.permRequest = requestId;
       const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
@@ -1728,7 +1728,7 @@
         if (images && images.length) {
           // YOUR images keep their thumbnails. Flattening them into file rows
           // removed the image bar entirely and made a picture you just sent
-          // indistinguishable from a document. Perla's own sent files stay
+          // indistinguishable from a document. Asuna's own sent files stay
           // rows (buildDeliveredFileRow) — that is a different thing: a file she
           // handed back to you, not something you attached.
           const row = document.createElement("div");
@@ -1783,7 +1783,7 @@
     async function addImageEntry(label, imageUrl, captionText, forTier) {
       const targetTier = forTier !== undefined ? forTier : activeTier;
       const entry = document.createElement("div");
-      entry.className = "entry entry-perla";
+      entry.className = "entry entry-asuna";
       const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       entry.innerHTML =
         `<div class="entry-bubble">` +
@@ -1870,7 +1870,7 @@
     function addSentFileEntry(fileInfo, captionText, forTier) {
       const targetTier = forTier !== undefined ? forTier : activeTier;
       const entry = document.createElement("div");
-      entry.className = "entry entry-perla";
+      entry.className = "entry entry-asuna";
       const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
       if (captionText) {
@@ -1911,7 +1911,7 @@
     // control on the right.
     //
     // Clicking used to download straight away, which meant there was no way to
-    // look at what Perla sent before saving it. Now the row fetches the bytes
+    // look at what Asuna sent before saving it. Now the row fetches the bytes
     // once and hands them to the same viewer the composer uses; the download
     // button reuses that fetch rather than pulling the file a second time.
     function buildDeliveredFileRow(fileInfo) {
@@ -2141,7 +2141,7 @@
       if (!src) return;
       const a = document.createElement("a");
       a.href = src;
-      a.download = "perla-image-" + Date.now() + (src.includes("image/png") || src.startsWith("blob:") ? ".png" : ".jpg");
+      a.download = "asuna-image-" + Date.now() + (src.includes("image/png") || src.startsWith("blob:") ? ".png" : ".jpg");
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -2298,14 +2298,14 @@
         // file genuinely isn't there, the img errors out and we fall back.
         const img = document.createElement("img");
         img.src = CONFIG.ENDPOINT + CONFIG.AVATAR_PATH;
-        img.alt = "Perla";
+        img.alt = "Asuna";
         img.onerror = () => {
           if (mark.contains(img)) mark.textContent = "P";
         };
         mark.appendChild(img);
       }
       const title = document.createElement("h2");
-      title.textContent = active === 2 ? "Full Mode" : "Perla";
+      title.textContent = active === 2 ? "Full Mode" : "Asuna";
       const sub = document.createElement("p");
       sub.textContent = active === 2
         ? "Shell, files, and everything else are in play."
@@ -2356,10 +2356,10 @@
     function markTierUnread(tier) {
       if (tier === 1) {
         tier1Unread = true;
-        sessionStorage.setItem("perla_tier1_unread", "1");
+        sessionStorage.setItem("asuna_tier1_unread", "1");
       } else {
         tier2Unread = true;
-        sessionStorage.setItem("perla_tier2_unread", "1");
+        sessionStorage.setItem("asuna_tier2_unread", "1");
       }
       renderTierBadges();
     }
@@ -2367,10 +2367,10 @@
     function clearTierUnread(tier) {
       if (tier === 1) {
         tier1Unread = false;
-        sessionStorage.setItem("perla_tier1_unread", "0");
+        sessionStorage.setItem("asuna_tier1_unread", "0");
       } else {
         tier2Unread = false;
-        sessionStorage.setItem("perla_tier2_unread", "0");
+        sessionStorage.setItem("asuna_tier2_unread", "0");
       }
     }
 
@@ -2397,7 +2397,7 @@
 
     function setElevated(value) {
       isElevated = value;
-      sessionStorage.setItem("perla_elevated", value ? "1" : "0");
+      sessionStorage.setItem("asuna_elevated", value ? "1" : "0");
       renderTierBadges();
       updateComposerMode();
     }
@@ -2425,7 +2425,7 @@
     // WHAT IS LOST, plainly, because it is a capability change and not a deletion
     // of decoration: there is no longer anything counting down. The user is told
     // Full Mode lasts 5 minutes, is told when it ends, and sees nothing in
-    // between. sessionStorage "perla_elevate_until" is still written and still
+    // between. sessionStorage "asuna_elevate_until" is still written and still
     // read at load, because it is what decides whether a RELOAD lands inside or
     // outside the elevation window - see the deferred init at the foot of this
     // file, which still calls setElevated(false) when the stored window has
@@ -2542,7 +2542,7 @@
       // the nested call would miss that early return, and one tap on Tier 2 would
       // commit and repaint twice.
       lastActiveTier = tier;
-      sessionStorage.setItem("perla_active_tier", String(tier));
+      sessionStorage.setItem("asuna_active_tier", String(tier));
       // The "T" + tier pill write that used to sit here is gone with
       // #tierBadge; updateTierButtonHighlight() below is what marks the active
       // tier now, on the tier row itself.
@@ -2762,7 +2762,7 @@
     // ---------- Failed-send state (Retry) ----------
     const RETRY_ICON_SVG = '<svg viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><path d="M17.5 6.5v4h-4"/><path d="M4.5 15.5v-4h4"/><path d="M6.1 9a5.5 5.5 0 0 1 9.2-2.4l2.2 2.2"/><path d="M15.9 13a5.5 5.5 0 0 1-9.2 2.4L4.5 13.2"/></svg>';
 
-    // A message that never made it to Perla: wax-red border, a "Not sent"
+    // A message that never made it to Asuna: wax-red border, a "Not sent"
     // label, and — when re-sending the identical request could plausibly
     // succeed — a Retry button that re-sends the ORIGINAL payload
     // (attachments included) through the same send path.
@@ -2923,7 +2923,7 @@
     const composer = document.querySelector(".composer");
     const elevateComposer = document.getElementById("elevateComposer");
 
-    const MAX_IMAGES_PER_MESSAGE = 6; // keep in sync with perla-companion.py
+    const MAX_IMAGES_PER_MESSAGE = 6; // keep in sync with asuna-companion.py
 
     // Queue of pending attachments: [{ dataUrl, filename }, ...]. Populated
     // from either the file picker (attachInput, multi-select) or the
@@ -2944,7 +2944,7 @@
         textFileQueue: [...textFileQueue],
       };
       try {
-        sessionStorage.setItem("perla_draft_t" + activeTier, JSON.stringify(tierDrafts[activeTier]));
+        sessionStorage.setItem("asuna_draft_t" + activeTier, JSON.stringify(tierDrafts[activeTier]));
       } catch (e) { }
     }
 
@@ -2952,7 +2952,7 @@
       let draft = tierDrafts[tier];
       if (!draft || (!draft.text && draft.attachQueue.length === 0 && draft.textFileQueue.length === 0)) {
         try {
-          const saved = sessionStorage.getItem("perla_draft_t" + tier);
+          const saved = sessionStorage.getItem("asuna_draft_t" + tier);
           if (saved) draft = JSON.parse(saved);
         } catch (e) { }
       }
@@ -2974,7 +2974,7 @@
     function clearCurrentTierDraft() {
       tierDrafts[activeTier] = { text: "", attachQueue: [], textFileQueue: [] };
       try {
-        sessionStorage.removeItem("perla_draft_t" + activeTier);
+        sessionStorage.removeItem("asuna_draft_t" + activeTier);
       } catch (e) { }
     }
 
@@ -3017,11 +3017,11 @@
     // Separate queue from attachQueue (images): these are never sent as
     // file parts to the model, just read server-side and inlined into the
     // prompt text (see decode_upload_text_files / format_text_attachments
-    // in perla-companion.py). Kept as its own list + preview UI since the
+    // in asuna-companion.py). Kept as its own list + preview UI since the
     // two attachment kinds render differently (a thumbnail vs a filename
     // chip) and have separate limits.
     const textFileInput = document.getElementById("textFileInput");
-    const MAX_TEXT_FILES_PER_MESSAGE = 8; // keep in sync with perla-companion.py
+    const MAX_TEXT_FILES_PER_MESSAGE = 8; // keep in sync with asuna-companion.py
     const MAX_TEXT_FILE_BYTES = 512 * 1024; // keep in sync with MAX_TEXT_UPLOAD_BYTES
     const MAX_DOCUMENT_FILE_BYTES = 25 * 1024 * 1024; // keep in sync with DOCUMENT_UPLOAD_MAX_BYTES
 
@@ -3040,7 +3040,7 @@
       ".log", ".diff", ".patch", ".gitignore", ".dockerfile",
     ]);
 
-    // Document formats routed through perla-textify.py server-side (PDF/
+    // Document formats routed through asuna-textify.py server-side (PDF/
     // PPTX become page images; DOCX/XLSX/etc become extracted text) —
     // same UX-convenience-only allowlist as TEXT_FILE_EXTENSIONS above,
     // kept as a separate set purely so the size check below can apply the
@@ -4148,7 +4148,7 @@
           // two more lines painting #statusDot red, and those are gone with the
           // dot - so this branch deliberately keeps its toast and loses nothing
           // else, which is why the block was narrowed rather than deleted.
-          notify("error", "Couldn't reach Perla. Check the connection.");
+          notify("error", "Couldn't reach Asuna. Check the connection.");
         }
       };
 
@@ -4224,7 +4224,7 @@
         return { ok: true };
       } catch (e) {
         // Network error, timeout, or a non-JSON body — the message may or
-        // may not have reached Perla, so it's the ambiguous case where a
+        // may not have reached Asuna, so it's the ambiguous case where a
         // Retry is genuinely useful.
         onRetryableFailure("offline");
         return { ok: false, retryable: true };
@@ -4286,7 +4286,7 @@
       clearCurrentTierDraft();
 
       if (!CONFIG.ENDPOINT) {
-        notify("error", "Not linked to Perla yet, set CONFIG.ENDPOINT.");
+        notify("error", "Not linked to Asuna yet, set CONFIG.ENDPOINT.");
         // Nothing was sent, so the message is as undelivered as a failed
         // one — but Retry can't help until an endpoint exists, so it's
         // marked without a button.
@@ -4690,7 +4690,7 @@
         renderReplyResult(data, requestTier);
       } catch (e) {
         // The toast is the whole of the report, as in sendTextTurn above.
-        notify("error", "Couldn't reach Perla. Check the connection.");
+        notify("error", "Couldn't reach Asuna. Check the connection.");
         // Put the take back as a draft so the recording isn't lost.
         if (voiceDraftBlob) {
           setDraftState("draft");
@@ -5062,7 +5062,7 @@
 
     async function openHistoryPanel() {
       if (!CONFIG.ENDPOINT) {
-        notify("error", "Not linked to Perla yet, set CONFIG.ENDPOINT.");
+        notify("error", "Not linked to Asuna yet, set CONFIG.ENDPOINT.");
         return;
       }
       saveCurrentTierDraft();
@@ -5106,7 +5106,7 @@
     });
 
     function renderHistoryEntry(e) {
-      // Same visual shape as live chat: user bubble, then Perla's reply.
+      // Same visual shape as live chat: user bubble, then Asuna's reply.
       // Tier 0 (direct system dispatch, no LLM) gets a subtler treatment
       // since it's a command echo rather than a conversational reply.
       const isTier0 = e.tier === 0;
@@ -5119,8 +5119,8 @@
         }
       }
       if (e.response) {
-        const kind = isTier0 ? "perla entry-tier0" : "perla";
-        addHistoryEntry(kind, "Perla", e.response, e.time);
+        const kind = isTier0 ? "asuna entry-tier0" : "asuna";
+        addHistoryEntry(kind, "Asuna", e.response, e.time);
       }
       if (e.file) {
         // History's file info only carries {filename, id} (from the log
@@ -5139,7 +5139,7 @@
       const entry = document.createElement("div");
       entry.className = "entry entry-" + kind.split(" ")[0];
       if (kind.includes("entry-tier0")) entry.classList.add("entry-tier0");
-      const useMd = kind.startsWith("perla");
+      const useMd = kind.startsWith("asuna");
       entry.innerHTML =
         `<div class="entry-bubble">` + (useMd ? `<div class="prose"></div>` : `<p></p>`) + `</div>` +
         `<div class="entry-meta"><span class="entry-time">${timeStr || ""}</span></div>`;
@@ -5156,13 +5156,13 @@
 
     function addHistoryFileEntry(fileInfo, timeStr) {
       const entry = document.createElement("div");
-      entry.className = "entry entry-perla";
+      entry.className = "entry entry-asuna";
       entry.innerHTML = `<div class="entry-meta"><span class="entry-time">${timeStr || ""}</span></div>`;
       const attachments = document.createElement("div");
       attachments.className = "entry-attachments";
       const row = document.createElement("div");
       row.className = "attach-file-row";
-      // (4) Perla's attachments go BELOW the message. This used to be
+      // (4) Asuna's attachments go BELOW the message. This used to be
       // insertBefore(..., entry.firstChild), which put them above — the
       // mirror image of the user's own layout, and inconsistent with the
       // live send path, which already appends the bubble first.
@@ -5213,7 +5213,7 @@
 
     async function openRemindersPanel() {
       if (!CONFIG.ENDPOINT) {
-        notify("error", "Not linked to Perla yet, set CONFIG.ENDPOINT.");
+        notify("error", "Not linked to Asuna yet, set CONFIG.ENDPOINT.");
         return;
       }
       saveCurrentTierDraft();
@@ -5348,7 +5348,7 @@
     // and still counts as activeOverlay="drive" so tier switching and the
     // composer-mode logic treat it exactly like any other overlay. The
     // server-side denylist (sensitive dotfiles, key/credential stores —
-    // see _drive_exclude_roots in perla-companion.py) is enforced entirely
+    // see _drive_exclude_roots in asuna-companion.py) is enforced entirely
     // on the backend; the client has no knowledge of what's hidden and
     // doesn't need any — an excluded path just never appears in a listing.
     const driveBtn = sidebar.querySelector('[data-destination="drive"]');
@@ -5393,8 +5393,8 @@
     // since sessionStorage survives that) — a person who switches to grid
     // view or turns on hidden files shouldn't have to redo it every time
     // they reopen System.
-    let driveViewMode = sessionStorage.getItem("perla_drive_view_mode") || "list";
-    let driveShowHidden = sessionStorage.getItem("perla_drive_show_hidden") === "1";
+    let driveViewMode = sessionStorage.getItem("asuna_drive_view_mode") || "list";
+    let driveShowHidden = sessionStorage.getItem("asuna_drive_show_hidden") === "1";
 
     // Extensions the composer can actually do something useful with once
     // added to chat — mirrors the server's DRIVE_ADD_TO_CHAT_EXTENSIONS
@@ -5418,7 +5418,7 @@
 
     function driveSetViewMode(mode) {
       driveViewMode = mode;
-      sessionStorage.setItem("perla_drive_view_mode", mode);
+      sessionStorage.setItem("asuna_drive_view_mode", mode);
       driveGrid.className = mode === "grid" ? "drive-grid grid-mode" : "drive-list";
       driveViewToggleBtn.classList.toggle("active", mode === "grid");
       driveViewToggleBtn.setAttribute("aria-pressed", String(mode === "grid"));
@@ -5428,7 +5428,7 @@
 
     function driveSetShowHidden(show) {
       driveShowHidden = show;
-      sessionStorage.setItem("perla_drive_show_hidden", show ? "1" : "0");
+      sessionStorage.setItem("asuna_drive_show_hidden", show ? "1" : "0");
       driveHiddenToggleBtn.classList.toggle("active", show);
       driveHiddenToggleBtn.setAttribute("aria-pressed", String(show));
       driveHiddenToggleBtn.title = show ? "Hide hidden files" : "Show hidden files";
@@ -5793,7 +5793,7 @@
 
     function openDrivePanel() {
       if (!CONFIG.ENDPOINT) {
-        notify("error", "Not linked to Perla yet, set CONFIG.ENDPOINT.");
+        notify("error", "Not linked to Asuna yet, set CONFIG.ENDPOINT.");
         return;
       }
       // Persist whatever's currently sitting in the composer (typed text,
@@ -6357,7 +6357,7 @@
 
     function openQuickActionsPanel() {
       if (!CONFIG.ENDPOINT) {
-        notify("error", "Not linked to Perla yet, set CONFIG.ENDPOINT.");
+        notify("error", "Not linked to Asuna yet, set CONFIG.ENDPOINT.");
         return;
       }
       saveCurrentTierDraft();
@@ -6405,8 +6405,8 @@
     const QA_INPUT_PLACEHOLDERS = {
       open_app: "App name (e.g. Firefox, VLC)",
       open_folder: "Folder path (e.g. ~/Documents)",
-      restart_service: "Service name (e.g. perla-companion)",
-      status_service: "Service name (e.g. perla-companion)",
+      restart_service: "Service name (e.g. asuna-companion)",
+      status_service: "Service name (e.g. asuna-companion)",
     };
 
     // Actions whose "Go" press must route through the scoped-command
@@ -6588,7 +6588,7 @@
 
     async function runQuickAction(action, target) {
       if (!CONFIG.ENDPOINT) {
-        notify("error", "Not linked to Perla yet, set CONFIG.ENDPOINT.");
+        notify("error", "Not linked to Asuna yet, set CONFIG.ENDPOINT.");
         return;
       }
 
@@ -6596,7 +6596,7 @@
       const actionLabel = btn ? btn.querySelector(".qa-label").textContent.trim() : action;
 
       if (btn) btn.classList.add("is-loading");
-      const qaLoadingCard = notify("loading", `Running ${actionLabel}…`, target ? `Target: ${target}` : "Contacting Perla daemon", false);
+      const qaLoadingCard = notify("loading", `Running ${actionLabel}…`, target ? `Target: ${target}` : "Contacting Asuna daemon", false);
 
       try {
         const body = { action };
@@ -6651,8 +6651,8 @@
           setTimeout(() => btn.classList.remove("is-error"), 1500);
         }
         dismissNotification(qaLoadingCard);
-        notify("error", "Connection error", "Couldn't reach Perla companion daemon");
-        appendQaDrawerEntry({ label: actionLabel, ok: false, kind: "text", output: "Connection error — couldn't reach Perla companion daemon." });
+        notify("error", "Connection error", "Couldn't reach Asuna companion daemon");
+        appendQaDrawerEntry({ label: actionLabel, ok: false, kind: "text", output: "Connection error — couldn't reach Asuna companion daemon." });
       } finally {
         if (btn) btn.classList.remove("is-loading");
       }
@@ -6665,7 +6665,7 @@
     // --user unit (validated server-side), never anything shell-injected.
     async function runScopedCommand(name, target) {
       if (!CONFIG.ENDPOINT) {
-        notify("error", "Not linked to Perla yet, set CONFIG.ENDPOINT.");
+        notify("error", "Not linked to Asuna yet, set CONFIG.ENDPOINT.");
         return;
       }
       const btn = document.querySelector(`.qa-btn[data-scoped="${name}"]`);
@@ -6714,8 +6714,8 @@
           setTimeout(() => btn.classList.remove("is-error"), 1500);
         }
         dismissNotification(loadingCard);
-        notify("error", "Connection error", "Couldn't reach Perla companion daemon");
-        appendQaDrawerEntry({ label, ok: false, kind: "text", output: "Connection error — couldn't reach Perla companion daemon." });
+        notify("error", "Connection error", "Couldn't reach Asuna companion daemon");
+        appendQaDrawerEntry({ label, ok: false, kind: "text", output: "Connection error — couldn't reach Asuna companion daemon." });
         setQaDrawerExpanded(true);
       } finally {
         if (btn) btn.classList.remove("is-loading");
@@ -6979,15 +6979,15 @@
     // ---------- Session expiry / re-lock ----------
     // The daemon's session tokens are in-memory: a restart (or switch) makes
     // the stored token stale, and every authenticated call returns 401. Rather
-    // than surfacing that as a generic "Couldn't reach Perla", toss the token
+    // than surfacing that as a generic "Couldn't reach Asuna", toss the token
     // and bounce back to the gate.
     function relockSession() {
       const hadSession = !!authToken;
-      sessionStorage.removeItem("perla_session_token");
-      sessionStorage.removeItem("perla_elevate_until");
-      sessionStorage.removeItem("perla_elevated");
-      sessionStorage.removeItem("perla_tier1_unread");
-      sessionStorage.removeItem("perla_tier2_unread");
+      sessionStorage.removeItem("asuna_session_token");
+      sessionStorage.removeItem("asuna_elevate_until");
+      sessionStorage.removeItem("asuna_elevated");
+      sessionStorage.removeItem("asuna_tier1_unread");
+      sessionStorage.removeItem("asuna_tier2_unread");
       authToken = null;
       app.hidden = true;
       gate.style.display = "";
@@ -7036,7 +7036,7 @@
 
     checkSessionBtn.addEventListener("click", async () => {
       if (!CONFIG.ENDPOINT) {
-        notify("error", "Not linked to Perla yet, set CONFIG.ENDPOINT.");
+        notify("error", "Not linked to Asuna yet, set CONFIG.ENDPOINT.");
         return;
       }
       if (!authToken) {
@@ -7057,12 +7057,12 @@
         }
         notify("success", "Session is active.");
       } catch (err) {
-        notify("error", "Couldn't reach Perla to check the session.");
+        notify("error", "Couldn't reach Asuna to check the session.");
       }
     });
 
     // ---------- Restart service ----------
-    // Unconditional: this always restarts perla-companion when clicked, with
+    // Unconditional: this always restarts asuna-companion when clicked, with
     // no "is it actually broken?" logic of its own — that's what Check
     // session is for, as a separate step the user takes deliberately before
     // (or instead of) reaching for this. Disruptive by nature (drops the
@@ -7071,15 +7071,15 @@
 
     restartServiceBtn.addEventListener("click", async () => {
       if (!CONFIG.ENDPOINT) {
-        notify("error", "Not linked to Perla yet, set CONFIG.ENDPOINT.");
+        notify("error", "Not linked to Asuna yet, set CONFIG.ENDPOINT.");
         return;
       }
       if (!authToken) {
         notify("error", "No active session, can't restart.");
         return;
       }
-      if (!window.confirm("Restart the Perla service? You'll be briefly disconnected.")) return;
-      const restartingCard = notify("loading", "Restarting the Perla service", "This may take a few seconds.", false);
+      if (!window.confirm("Restart the Asuna service? You'll be briefly disconnected.")) return;
+      const restartingCard = notify("loading", "Restarting the Asuna service", "This may take a few seconds.", false);
       try {
         const res = await fetch(CONFIG.ENDPOINT + "/api/internal/restart", {
           method: "POST",
@@ -7096,7 +7096,7 @@
           return;
         }
         dismissNotification(restartingCard);
-        notify("success", "Restart requested", "The Perla service is coming back up.");
+        notify("success", "Restart requested", "The Asuna service is coming back up.");
       } catch (err) {
         // A network error here is actually the EXPECTED outcome once the
         // daemon has taken the connection down mid-restart, not necessarily
@@ -7118,12 +7118,12 @@
       // gone there is nothing to resume, but the OTHER half of that block is
       // load-bearing and is kept verbatim - a reload that lands after the
       // elevation window closed must drop Tier 2 back to locked, or a stale
-      // "perla_elevated" flag would leave the composer showing the real one and
+      // "asuna_elevated" flag would leave the composer showing the real one and
       // every send failing. The first branch is therefore gone and this one is
       // not, and that asymmetry is the whole of what remains of the pair.
-      const existingUntil = parseInt(sessionStorage.getItem("perla_elevate_until") || "0", 10);
+      const existingUntil = parseInt(sessionStorage.getItem("asuna_elevate_until") || "0", 10);
       if (isElevated && existingUntil <= Date.now()) {
-        sessionStorage.removeItem("perla_elevate_until");
+        sessionStorage.removeItem("asuna_elevate_until");
         setElevated(false);
       }
     }

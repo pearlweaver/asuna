@@ -4,7 +4,7 @@
 # The bug under test: OpenCode's question schema declares two OPTIONAL flags —
 #   multiple?: boolean   "Allow selecting multiple choices"
 #   custom?:   boolean   "Allow typing a custom answer (default: true)"
-# (node_modules/@opencode-ai/sdk/.../types.gen.d.ts). Perla read NEITHER. It
+# (node_modules/@opencode-ai/sdk/.../types.gen.d.ts). Asuna read NEITHER. It
 # always allowed multi-select and always rendered a free-text input, so a
 # question the model meant as one-of-three could be answered with three ticks
 # and nothing in the UI said that was wrong.
@@ -16,7 +16,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-JS="$HERE/../ui/perla-companion.js"
+JS="$HERE/../ui/asuna-companion.js"
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 
 pass=0; fail=0

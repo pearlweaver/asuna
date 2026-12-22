@@ -1,43 +1,43 @@
-# Perla
+# Asuna
 
-Perla is a local AI companion — a voice/text assistant living on this laptop,
+Asuna is a local AI companion — a voice/text assistant living on this laptop,
 reachable from a hotkey, a wake word, a web UI, and a phone over Tailscale.
 
-This repo is Perla's home. The machine that runs it is configured by
+This repo is Asuna's home. The machine that runs it is configured by
 `~/nixos-config`, which consumes this repo as a flake input and imports
-`nix/perla.nix` (see [Deploying](#deploying)).
+`nix/asuna.nix` (see [Deploying](#deploying)).
 
 ## Layout
 
 | Path | What it is |
 |---|---|
-| `nix/` | Deployment. `perla.nix` is the home-manager module (installed files, env vars, the MCP servers, the systemd units, the sops secret declarations); `perla-config.nix` holds the settings, which reach the daemon purely as `PERLA_*` environment variables; `opencode-t2-config.nix` builds Tier 2's OpenCode config. See [`nix/README.md`](nix/README.md) for the deployed-path map. |
-| `daemon/` | The daemon. `perla-companion.py` is the thin launcher; `perla_companion/` is the package it starts (OpenCode sessions, STT, TTS, the Drive, vault logging, reminders). See [`daemon/perla_companion/README.md`](daemon/perla_companion/README.md) for module ownership. |
-| `client/` | `perla.sh`, the local hotkey/voice client. |
-| `mcp/` | The four local MCP servers (`perla-*-mcp.py`: view-screen, file, reminders, system-action). |
-| `tools/` | `perla-textify.py` (document converter loaded by the daemon as a sibling file) and `perla-reminder-check.py` (the reminder delivery job). |
-| `ui/` | The web companion UI sources (`perla-companion.html/css/js`, assembled into one file at build time) and `profile.jpg`, the avatar shown in the companion UI. |
-| `prompts/` | `perla-agent.md`, `persona.md` and `tier1-instructions.md` (see [The prompts are not dev docs](#the-prompts-are-not-dev-docs)). |
+| `nix/` | Deployment. `asuna.nix` is the home-manager module (installed files, env vars, the MCP servers, the systemd units, the sops secret declarations); `asuna-config.nix` holds the settings, which reach the daemon purely as `ASUNA_*` environment variables; `opencode-t2-config.nix` builds Tier 2's OpenCode config. See [`nix/README.md`](nix/README.md) for the deployed-path map. |
+| `daemon/` | The daemon. `asuna-companion.py` is the thin launcher; `asuna_companion/` is the package it starts (OpenCode sessions, STT, TTS, the Drive, vault logging, reminders). See [`daemon/asuna_companion/README.md`](daemon/asuna_companion/README.md) for module ownership. |
+| `client/` | `asuna.sh`, the local hotkey/voice client. |
+| `mcp/` | The four local MCP servers (`asuna-*-mcp.py`: view-screen, file, reminders, system-action). |
+| `tools/` | `asuna-textify.py` (document converter loaded by the daemon as a sibling file) and `asuna-reminder-check.py` (the reminder delivery job). |
+| `ui/` | The web companion UI sources (`asuna-companion.html/css/js`, assembled into one file at build time) and `asuna.jpg`, the avatar shown in the companion UI. |
+| `prompts/` | `asuna-agent.md`, `persona.md` and `tier1-instructions.md` (see [The prompts are not dev docs](#the-prompts-are-not-dev-docs)). |
 | `tests/` | The test suite (see [Tests](#tests)). |
 | `docs/` | Design and plan notes under `docs/superpowers/`; gitignored scratch, not part of the deployed tree. |
 | `flake.nix` | Exposes `homeManagerModules.default` so the module can be consumed as an input. |
 
 **The daemon reads no Nix config at runtime** — it reads `os.environ`. A new
-setting is a Nix change in `nix/perla-config.nix`, not a code change.
+setting is a Nix change in `nix/asuna-config.nix`, not a code change.
 
 ## Deploying
 
 The sops-encrypted secrets stay in the machine config (`~/nixos-config/secrets`),
-so `nix/perla.nix` is a *curried* module: the outer call supplies the secrets
+so `nix/asuna.nix` is a *curried* module: the outer call supplies the secrets
 directory, the inner one is the actual home-manager module. `~/nixos-config`
 imports it from `home/home.nix` (and the chillpill / sekaipop profiles) as:
 
 ```nix
-(import "${inputs.perla}/nix/perla.nix" { perlaSecretsDir = ../secrets; })
+(import "${inputs.asuna}/nix/asuna.nix" { asunaSecretsDir = ../secrets; })
 ```
 
 with the input declared in its `flake.nix` as
-`perla.url = "path:/home/thedreamdev/perla-app";`.
+`asuna.url = "path:/home/thedreamdev/perla-app";`.
 
 **After changing anything here — or committing in this repo — refresh the lock
 before rebuilding.** A flake input is pinned by content hash (which includes
@@ -46,18 +46,18 @@ copy:
 
 ```sh
 cd ~/nixos-config
-nix flake update perla
+nix flake update asuna
 rebuild-home          # or rebuild-home-sekaipop / rebuild-chillpill / rebuild-noctalia
 ```
 
-This is home-manager only: there is no NixOS-side Perla. Runtime paths
-(`~/.local/bin/perla*`, `~/.config/perla/…`, the systemd units) are unchanged by
+This is home-manager only: there is no NixOS-side Asuna. Runtime paths
+(`~/.local/bin/asuna*`, `~/.config/asuna/…`, the systemd units) are unchanged by
 living in a separate repo.
 
 ## The central design idea: one brain, two sessions
 
-The daemon (`daemon/perla_companion/`) is **the only process holding
-conversation state.** This replaced an older split where `perla.sh` talked to
+The daemon (`daemon/asuna_companion/`) is **the only process holding
+conversation state.** This replaced an older split where `asuna.sh` talked to
 OpenCode directly and kept its own session file, while the daemon only served
 the phone — which meant a Tier 1 conversation started on your phone was a
 *different* session from the one your laptop hotkey continued.
@@ -65,7 +65,7 @@ the phone — which meant a Tier 1 conversation started on your phone was a
 Now:
 
 - Every surface — hotkey, wake word, web UI, phone — is a **client** of the one
-  daemon's HTTP API. `perla.sh` is a thin local client: it captures mic audio,
+  daemon's HTTP API. `asuna.sh` is a thin local client: it captures mic audio,
   does hotkey/dmenu integration, and plays back audio locally, and nothing else.
 - **Exactly two OpenCode sessions exist, ever:** Tier 1 and Tier 2. Never one per
   surface. A phone-started conversation and a laptop-started conversation are
@@ -80,7 +80,7 @@ regression you could cause.
 ### Request flow
 
 ```
-surface (perla.sh / web UI / phone)
+surface (asuna.sh / web UI / phone)
   → POST /api/voice | /api/text      (local: LOCAL_TOKEN, trusted on 127.0.0.1)
                                   (remote: gate-password → session token → /api/elevate)
   → process_message(message, tier, source, …)
@@ -103,16 +103,16 @@ the file bodies back out before filing (see [The vault](#the-vault)).
 
 | Tier | Name | Config | Port | What it is |
 |---|---|---|---|---|
-| 1 | voice / quick | inline `xdg.configFile."opencode/opencode-t1.json"` in `nix/perla.nix` | `13101` | Restricted. `default_agent = "perla"`; top-level and agent-level `deny` on `edit`, `webfetch`, `websearch`, `task`, `todowrite`, `lsp`, `skill`, with `bash: "ask"` (see below). Keeps the Obsidian MCP + the local MCPs; no superpowers. |
+| 1 | voice / quick | inline `xdg.configFile."opencode/opencode-t1.json"` in `nix/asuna.nix` | `13101` | Restricted. `default_agent = "asuna"`; top-level and agent-level `deny` on `edit`, `webfetch`, `websearch`, `task`, `todowrite`, `lsp`, `skill`, with `bash: "ask"` (see below). Keeps the Obsidian MCP + the local MCPs; no superpowers. |
 | 2 | "Full Mode" | `nix/opencode-t2-config.nix` → `opencode-t2.json` | `13102` | Unrestricted. Superpowers + the same local MCPs + edit/bash. |
 
 Two details that are easy to break:
 
-- **Tier 1's denies are set at both levels.** `default_agent = "perla"` selects
-  the Perla agent, and the same permissions are repeated at the top level as
+- **Tier 1's denies are set at both levels.** `default_agent = "asuna"` selects
+  the Asuna agent, and the same permissions are repeated at the top level as
   the baseline for any agent without its own block. Historically Tier-1
   `opencode serve` sessions ran as `agent=build` (no agent was selected), so a
-  deny nested under `agent.perla` was never consulted on a single real turn —
+  deny nested under `agent.asuna` was never consulted on a single real turn —
   Tier 1 was restricted by *instruction alone*. Both failure modes were
   observed live:
   1. it would write files inside the workspace, straight through the boundary
@@ -138,7 +138,7 @@ Two details that are easy to break:
   The hang that made `ask` unusable is handled daemon-side instead: an
   unanswered permission is auto-rejected after
   `permission_timeout_seconds` (default 90), so a refused tool still surfaces
-  in seconds. **The earlier claim in `nix/perla.nix` that this 403 "no longer
+  in seconds. **The earlier claim in `nix/asuna.nix` that this 403 "no longer
   applies" was a false negative** — it was re-tested while the gateway
   happened not to be enforcing. The gate is applied *intermittently and
   per-request*, so it presents as a flaky 403, not a clean failure: the same
@@ -147,7 +147,7 @@ Two details that are easy to break:
 
   Other top-level denies are unaffected — `edit`/`glob`/`grep`/`webfetch`/
   `task` may be denied freely; only `bash` and `read` are gate-relevant.
-- **Tier 2 is served through an isolated config dir** (`perla-t2-server` copies
+- **Tier 2 is served through an isolated config dir** (`asuna-t2-server` copies
   the t2 config into a scratch `XDG_CONFIG_HOME`). This is deliberate: your
   interactive `~/.config/opencode/opencode.json` must never be touched. Note the
   two server units use a **persistent** config dir, not `mktemp -d`, because
@@ -159,7 +159,7 @@ commands; Tier 1's own prompt explicitly refuses those and points at it.
 ### The persona is a prompt, not a message
 
 `prompts/persona.md` (18 KB) and `prompts/tier1-instructions.md` (12 KB,
-deployed as `~/.config/perla/AGENTS.md`) are listed by **path** in Tier 1's
+deployed as `~/.config/asuna/AGENTS.md`) are listed by **path** in Tier 1's
 `instructions` array. OpenCode resolves each entry as a file path, glob, or
 URL and silently skips ones that match nothing, so inline text never loads.
 Tier 2 lists `prompts/persona.md` and `tier2-instructions.md` the same way. It
@@ -170,20 +170,20 @@ self-corrects.
 
 ## The prompts are not dev docs
 
-`prompts/tier1-instructions.md` is **Perla's own runtime system prompt** — the Tier 1
-operational instructions, deployed to `~/.config/perla/AGENTS.md` (the source
+`prompts/tier1-instructions.md` is **Asuna's own runtime system prompt** — the Tier 1
+operational instructions, deployed to `~/.config/asuna/AGENTS.md` (the source
 is renamed here so that a root-level `AGENTS.md` in this repo is not mistaken
 for developer instructions; the deployed path is unchanged). It tells the
-model what Perla may and may not do. Editing it changes what the assistant is
+model what Asuna may and may not do. Editing it changes what the assistant is
 told, not what the code does. The same applies to `prompts/persona.md`
-(identity/voice) and `prompts/perla-agent.md` (the OpenCode agent definition).
+(identity/voice) and `prompts/asuna-agent.md` (the OpenCode agent definition).
 
-If you were sent to fix Perla's behaviour, check whether the bug is in the
+If you were sent to fix Asuna's behaviour, check whether the bug is in the
 prompt or in the code before editing either.
 
 ## The safety model (this is the part to preserve)
 
-Perla runs a model on a machine that holds SSH keys. The design is
+Asuna runs a model on a machine that holds SSH keys. The design is
 **allowlist-shaped, never denylist-shaped**, and the comments say so repeatedly.
 When adding a capability, follow the existing shape:
 
@@ -201,9 +201,9 @@ When adding a capability, follow the existing shape:
   argument *select among real units* — it is regex-validated against existing
   `systemd --user` units and never becomes a shell string.
 - **The Drive denylist has one source of truth.** `fs_read_exclude_paths` in
-  `nix/perla-config.nix` (`.ssh`, `.gnupg`, `.config/sops`, `.password-store`,
+  `nix/asuna-config.nix` (`.ssh`, `.gnupg`, `.config/sops`, `.password-store`,
   browser profiles, and the vault's `Memory/Long-Term`) is colon-joined into
-  `PERLA_FS_READ_EXCLUDE` and enforced by the Drive browser — with a hardcoded
+  `ASUNA_FS_READ_EXCLUDE` and enforced by the Drive browser — with a hardcoded
   fallback in the daemon so it is never silently empty. Edit the Nix list, not
   the daemon copy.
 - **Open apps detached** (`setsid <app> &`). Bare `&` has been observed to crash
@@ -219,12 +219,12 @@ bridge, pinned to `obsidian-mcp-server@3.2.9` — do not revert it to bare
 | Server | Source | Tools |
 |---|---|---|
 | obsidian | external, `npx` | vault read/write (gives the model its memory) |
-| view-screen | `mcp/perla-view-screen-mcp.py` | `view_screen` |
-| file | `mcp/perla-file-mcp.py` | `send_file`, `list_files` |
-| reminders | `mcp/perla-reminders-mcp.py` | `create_reminder`, `list_reminders`, `cancel_reminder` |
-| system-action | `mcp/perla-system-action-mcp.py` | `system_action` |
+| view-screen | `mcp/asuna-view-screen-mcp.py` | `view_screen` |
+| file | `mcp/asuna-file-mcp.py` | `send_file`, `list_files` |
+| reminders | `mcp/asuna-reminders-mcp.py` | `create_reminder`, `list_reminders`, `cancel_reminder` |
+| system-action | `mcp/asuna-system-action-mcp.py` | `system_action` |
 
-They all reach the daemon's `/api/internal/*` routes with `PERLA_COMPANION_PORT`
+They all reach the daemon's `/api/internal/*` routes with `ASUNA_COMPANION_PORT`
 (default `8443`). Only `/api/internal/restart` is exempt from auth — deliberate
 and local-only, so a broken session can be recovered.
 
@@ -233,7 +233,7 @@ Tier 1 prompt is explicit about this so the model never hedges on a PDF.
 
 ## The vault
 
-`~/Documents/Obsidian/PerlaNew`, a real Obsidian vault:
+`~/Documents/Obsidian/Asuna`, a real Obsidian vault:
 
 ```
 Conversations/    one appended block per turn, written ONLY by the daemon
@@ -241,7 +241,7 @@ Memory/Short-Term/ recent facts; the model may write here
 Memory/Long-Term/ curated; read-only to Tier 1, promoted by the daily job
 Memory/Archive/   pruned after memory_prune_days (14)
 Command Log/      Scoped-command results
-Reminders.md      owned by the reminders MCP, fired by perla-reminder-check
+Reminders.md      owned by the reminders MCP, fired by asuna-reminder-check
 ```
 
 **`Conversations/` has exactly one writer — the daemon.** An earlier nightly job
@@ -260,20 +260,20 @@ trigger a spurious memory write.
 
 | Unit | Role |
 |---|---|
-| `perla-companion` | **the daemon.** Owns both OpenCode sessions, STT, TTS, the Drive, and vault logging. Port `8443`. |
-| `perla-t1` | persistent `opencode serve --port 13101` |
-| `perla-tts` | warm piper synthesis on `127.0.0.1:5066` |
-| `perla-wakeword` | `wyoming-openwakeword` on `tcp://127.0.0.1:10400` |
-| `perla-wakeword-listener` | feeds the wake-word server, default phrase `hey_jarvis` |
-| `perla-promote` (timer) | daily Tier 2 job: short-term → long-term memory |
-| `perla-reminder-check` (timer) | every 5 min, fires due reminders via the daemon's speak endpoint |
+| `asuna-companion` | **the daemon.** Owns both OpenCode sessions, STT, TTS, the Drive, and vault logging. Port `8443`. |
+| `asuna-t1` | persistent `opencode serve --port 13101` |
+| `asuna-tts` | warm piper synthesis on `127.0.0.1:5066` |
+| `asuna-wakeword` | `wyoming-openwakeword` on `tcp://127.0.0.1:10400` |
+| `asuna-wakeword-listener` | feeds the wake-word server, default phrase `hey_jarvis` |
+| `asuna-promote` (timer) | daily Tier 2 job: short-term → long-term memory |
+| `asuna-reminder-check` (timer) | every 5 min, fires due reminders via the daemon's speak endpoint |
 
-There is **no `perla-t2` unit** — Tier 2 is spawned on demand by the daemon.
+There is **no `asuna-t2` unit** — Tier 2 is spawned on demand by the daemon.
 
-Perla also reaches an Obsidian MCP server at `https://127.0.0.1:27124`
+Asuna also reaches an Obsidian MCP server at `https://127.0.0.1:27124`
 (self-signed → `OBSIDIAN_VERIFY_SSL=false`).
 
-Check state with `systemctl --user status perla-companion perla-t1`. Both use
+Check state with `systemctl --user status asuna-companion asuna-t1`. Both use
 `Restart=on-failure` with `RestartSec = 5`, and the daemon re-reads its token
 files on `SIGHUP` — which is how a secrets change takes effect **without a
 restart**, so `systemctl --user reload-or-restart` is usually unnecessary.
@@ -297,16 +297,16 @@ parked turns: the model asked something, the client answered, the turn continues
 
 ## The single-file UI build (read this before touching HTML/CSS/JS)
 
-There is no bundler. `nix/perla.nix` assembles `ui/perla-companion.html` +
-`ui/perla-companion.css` + `ui/perla-companion.js` into a **single**
-`~/.config/perla/perla-companion.html` at build time, using
-`builtins.replaceStrings` on the markers `/* @@PERLA_CSS@@ */` and
-`// @@PERLA_JS@@`.
+There is no bundler. `nix/asuna.nix` assembles `ui/asuna-companion.html` +
+`ui/asuna-companion.css` + `ui/asuna-companion.js` into a **single**
+`~/.config/asuna/asuna-companion.html` at build time, using
+`builtins.replaceStrings` on the markers `/* @@ASUNA_CSS@@ */` and
+`// @@ASUNA_JS@@`.
 
 Consequences an agent will trip over:
 
 - **The marker strings must appear exactly once.** `replaceStrings` replaces
-  *every* occurrence — a second `@@PERLA_CSS@@` silently duplicates the whole
+  *every* occurrence — a second `@@ASUNA_CSS@@` silently duplicates the whole
   stylesheet.
 - **Never put the CSS/JS bodies in inline Nix `''...''` strings.** The JS has 95
   `${}` template literals that Nix would try to interpolate. They are read with
@@ -350,17 +350,17 @@ stylesheet names are installed by `~/nixos-config/system/modules/fonts.nix`.
 
 ## Conventions
 
-- The daemon is a package, `daemon/perla_companion/`, one module per domain;
+- The daemon is a package, `daemon/asuna_companion/`, one module per domain;
   module boundaries are the files themselves, with `# ===` banner comments and
   long docstrings inside them, not classes everywhere.
-- `perla-textify.py` rasterizes/converts uploaded documents. It is deployed as a
+- `asuna-textify.py` rasterizes/converts uploaded documents. It is deployed as a
   **sibling** of the launcher and loaded by explicit path
-  (`PERLA_TEXTIFY_PATH`, exported by the launcher) — the launcher is installed
-  as an extensionless `~/.local/bin/perla-companion`, so a normal import can't
+  (`ASUNA_TEXTIFY_PATH`, exported by the launcher) — the launcher is installed
+  as an extensionless `~/.local/bin/asuna-companion`, so a normal import can't
   work.
   The import is optional: if it fails, the daemon still starts and only document
   uploads report "not available".
-- `perla.sh` is the local hotkey/voice client and sources the same env file the
+- `asuna.sh` is the local hotkey/voice client and sources the same env file the
   daemon uses, with a **client-side twin of the turn cap**. If the two disagree
   you get truncated turns — change both.
 - TTS strips code blocks and drops timestamp artefacts before speaking (piper
@@ -368,16 +368,16 @@ stylesheet names are installed by `~/nixos-config/system/modules/fonts.nix`.
 
 ## Gotchas
 
-- **`perla-textify.py` needs its deps declared in the module** if you touch
+- **`asuna-textify.py` needs its deps declared in the module** if you touch
   document conversion; today they are an acknowledged gap, not an oversight you
   introduced. Its runtime deps (`pypdf2image`, `python-docx`, `python-pptx`,
-  `openpyxl`, `poppler-utils`, …) are commented in `nix/perla.nix` as a known gap.
+  `openpyxl`, `poppler-utils`, …) are commented in `nix/asuna.nix` as a known gap.
   If a `.pdf`/`.pptx`/`.docx` upload silently fails to convert, that is why.
-- `nix/perla.nix` hardcodes `/home/thedreamdev/...` in several places (the sops key
+- `nix/asuna.nix` hardcodes `/home/thedreamdev/...` in several places (the sops key
   path, the `audio_input` ALSA device, fastfetch's asset path), so the config is
   **not relocatable**.
 - Deferred known gaps: real microphone testing, `always` permission
   persistence, stale sessions carrying old `Conversations/` instructions,
   daemon route smoke tests. Don't assume these are done.
 - The repo is consumed as a locked flake input: edits here are invisible to
-  `rebuild-home` until `nix flake update perla` runs in `~/nixos-config`.
+  `rebuild-home` until `nix flake update asuna` runs in `~/nixos-config`.

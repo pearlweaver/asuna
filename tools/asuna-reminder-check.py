@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-perla-reminder-check — scans Reminders.md for due reminders and fires them
+asuna-reminder-check — scans Reminders.md for due reminders and fires them
 UNPROMPTED (no active conversation needed): voice via the daemon's local
 speak endpoint + a desktop notification.
 
-Runs on a systemd timer (every 5 min) — standalone from perla.sh and the
+Runs on a systemd timer (every 5 min) — standalone from asuna.sh and the
 daemon's request/response cycle, since nothing "requests" a reminder firing.
 
 Delivery rules:
@@ -26,7 +26,7 @@ Delivery rules:
   for the cadence). When a repeating row is due it fires with normal on-time
   framing and is REWRITTEN in place with the next occurrence instead of
   being marked [x]; it never enters the missed group and is never GC'd.
-  The recurrence arithmetic lives here, not in Perla — the LLM only ever
+  The recurrence arithmetic lives here, not in Asuna — the LLM only ever
   writes the token and a first occurrence.
 """
 
@@ -41,7 +41,7 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 
-CONFIG_FILE = os.path.expanduser("~/.config/perla/perla.env")
+CONFIG_FILE = os.path.expanduser("~/.config/asuna/asuna.env")
 
 
 def load_env():
@@ -60,26 +60,26 @@ def load_env():
 
 
 ENV = load_env()
-PERLA_NAME = ENV.get("PERLA_NAME", "Perla")
-PERLA_VAULT = ENV.get("PERLA_VAULT", os.path.expanduser("~/Documents/Obsidian/PerlaNew"))
-COMPANION_PORT = ENV.get("PERLA_COMPANION_PORT", "8443")
+ASUNA_NAME = ENV.get("ASUNA_NAME", "Asuna")
+ASUNA_VAULT = ENV.get("ASUNA_VAULT", os.path.expanduser("~/Documents/Obsidian/Asuna"))
+COMPANION_PORT = ENV.get("ASUNA_COMPANION_PORT", "8443")
 DAEMON = f"http://127.0.0.1:{COMPANION_PORT}"
 
-LOCAL_TOKEN_FILE = os.path.expanduser("~/.config/perla/secrets/local-token")
+LOCAL_TOKEN_FILE = os.path.expanduser("~/.config/asuna/secrets/local-token")
 if os.path.exists(LOCAL_TOKEN_FILE):
     with open(LOCAL_TOKEN_FILE) as f:
         LOCAL_TOKEN = f.read().strip()
 else:
     LOCAL_TOKEN = "local-only-no-remote-exposure"
 
-REMINDERS_FILE = os.path.join(PERLA_VAULT, "Reminders.md")
-LOCK_FILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "perla", "reminder-check.lock")
-# Advisory flock shared with the companion daemon (perla-companion.py) so a
+REMINDERS_FILE = os.path.join(ASUNA_VAULT, "Reminders.md")
+LOCK_FILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "asuna", "reminder-check.lock")
+# Advisory flock shared with the companion daemon (asuna-companion.py) so a
 # daemon reminder create/cancel and this periodic rewrite never interleave.
-# Same canonical path/logic — anchored under ~/.local/share/perla because the
+# Same canonical path/logic — anchored under ~/.local/share/asuna because the
 # timer environment may not carry XDG_RUNTIME_DIR.
 REMINDER_FILE_LOCK = os.path.join(
-    os.path.expanduser("~/.local/share/perla"), "reminders-file.lock"
+    os.path.expanduser("~/.local/share/asuna"), "reminders-file.lock"
 )
 GC_AFTER_HOURS = 48
 MISSED_THRESHOLD_MIN = 6
@@ -110,12 +110,12 @@ def reminder_lock():
 
 
 def log(msg):
-    print(f"[perla-reminder-check] {msg}", file=sys.stderr, flush=True)
+    print(f"[asuna-reminder-check] {msg}", file=sys.stderr, flush=True)
 
 
 def notify(title, body):
     try:
-        subprocess.run(["notify-send", "-a", PERLA_NAME, title, body], timeout=5)
+        subprocess.run(["notify-send", "-a", ASUNA_NAME, title, body], timeout=5)
     except Exception as e:
         log(f"WARNING: notify-send failed: {e}")
 
@@ -155,11 +155,11 @@ def deliver_group(items, missed):
         for i, (due_ts, rid, text, overdue_min) in enumerate(items):
             if missed:
                 spoken = f"Hey — I missed this earlier while you were away, but you'd asked me to remind you: {text}"
-                title = f"{PERLA_NAME} (missed reminder)"
+                title = f"{ASUNA_NAME} (missed reminder)"
                 body = f"You asked to be reminded of this at {due_ts} — I couldn't reach you then: {text}"
             else:
                 spoken = f"Hey, reminder: {text}"
-                title = PERLA_NAME
+                title = ASUNA_NAME
                 body = text
 
             log(f"Firing reminder {rid} ({'missed' if missed else 'on-time'}): {text}")
@@ -180,14 +180,14 @@ def deliver_group(items, missed):
                 f"Hey — while you were away I missed {count} reminders. "
                 f"{summary_list}, and {remaining} more."
             )
-            title = f"{PERLA_NAME} (missed {count} reminders)"
+            title = f"{ASUNA_NAME} (missed {count} reminders)"
             body = f"{summary_list}, and {remaining} more."
         else:
             spoken = (
                 f"You've got {count} reminders due right now — "
                 f"{summary_list}, and {remaining} more."
             )
-            title = f"{PERLA_NAME} ({count} reminders due)"
+            title = f"{ASUNA_NAME} ({count} reminders due)"
             body = f"{summary_list}, and {remaining} more."
 
         log(f"Firing summary for {count} {'missed' if missed else 'on-time'} reminders.")

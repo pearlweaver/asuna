@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Guards the design-token layer in perla-companion.css.
+# Guards the design-token layer in asuna-companion.css.
 #
 # Phase 1 (token layer) locks down:
 #   1. Tokens are named by ROLE (background/foreground, primary, muted-…), not
@@ -20,9 +20,9 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-JS="$HERE/../ui/perla-companion.js"
-CSS="$HERE/../ui/perla-companion.css"
-JS="$HERE/../ui/perla-companion.js"
+JS="$HERE/../ui/asuna-companion.js"
+CSS="$HERE/../ui/asuna-companion.css"
+JS="$HERE/../ui/asuna-companion.js"
 
 pass=0; fail=0
 ok()  { echo "  PASS  $1"; pass=$((pass + 1)); }
@@ -298,7 +298,7 @@ fi
 # failed-entry border bug (three rules set border-style:none while a fourth set
 # only a border-COLOUR, which cannot render without a style).
 _dup=0
-for _sel in ".entry-perla .entry-bubble" ".entry-user .entry-bubble"; do
+for _sel in ".entry-asuna .entry-bubble" ".entry-user .entry-bubble"; do
   [ -n "$(bubble_radius "$_sel")" ] && _dup=$((_dup + 1))
 done
 if [ "$_dup" -eq 0 ]; then
@@ -306,7 +306,7 @@ if [ "$_dup" -eq 0 ]; then
 else
   bad "no bubble variant re-declares the radius" "$_dup of 2 do again"
 fi
-for spec in ".entry-perla .entry-bubble:Perla's" \
+for spec in ".entry-asuna .entry-bubble:Asuna's" \
             ".entry-user .entry-bubble:the user's" \
             ".entry-question .entry-bubble:the question card" \
             ".entry-failed .entry-bubble:the failed"; do
@@ -414,7 +414,7 @@ fi
 # returned "" and took the empty-string branch below - a pass that asserted
 # nothing at all. Empty IS still fine for these three, because the variants
 # no longer declare `border: none`, they simply do not declare a border.
-for spec in ".entry-perla .entry-bubble:Perla's" \
+for spec in ".entry-asuna .entry-bubble:Asuna's" \
             ".entry-user .entry-bubble:the user's"; do
   sel="${spec%:*}"; who="${spec##*:} bubble"
   b=$(bubble_decl "$sel" "border")
@@ -696,7 +696,7 @@ else
   bad "the destructive option is styled from --destructive" ".btn-destructive-flat is missing or does not use the token"
 fi
 # The primary action must NOT be the inverted near-white of the reference: on
-# Perla that would be a second light-on-dark language and would collide with the
+# Asuna that would be a second light-on-dark language and would collide with the
 # sender bubble, which is the only such element.
 # Same re-baseline: the card's solid accent is now .btn-solid.
 if [ "$(qac_uses btn-solid primary-solid)" = "yes" ]; then
@@ -1050,7 +1050,7 @@ fi
 # name for it. The INTENT is unchanged - a spinner element must exist in the
 # markup, distinct from the icon - so the assertion was re-pointed at the
 # canonical name rather than deleted. Mutation-verified: delete the
-# `spinner.className = "spinner"` line in perla-companion.js and this goes red.
+# `spinner.className = "spinner"` line in asuna-companion.js and this goes red.
 if grep -q 'className = "spinner"' "$JS" 2>/dev/null; then
   ok "(9) a spinner element exists in the markup"
 else
@@ -1071,7 +1071,7 @@ for m in re.finditer(r"([^{}]+)\{([^{}]*)\}", css):
     body = m.group(2)
     if ("border-radius: var(--radius-full)" in body
             and "border-top-color" in body
-            and "animation: perla-spin" in body):
+            and "animation: asuna-spin" in body):
         sys.exit(0)
 sys.exit(1)
 PY9
@@ -1110,7 +1110,7 @@ else
       "buildDeliveredFileRow does not wire both openFileViewer and a download button"
 fi
 
-# (8) YOUR sent images keep their thumbnails; Perla's sent files are rows.
+# (8) YOUR sent images keep their thumbnails; Asuna's sent files are rows.
 # These were briefly conflated — flattening a sent image into a file row removed
 # the image bar and made a picture indistinguishable from a document.
 if [ "$(python3 - "$JS" <<'PY8'
@@ -1120,14 +1120,14 @@ i = js.find("function addUserMessageEntry")
 j = js.find("function addSentFileEntry")
 seg = js[i:j] if j > i else js[i:i + 6000]
 your_image_thumb = "buildImageCard" in seg
-perla_files_are_rows = "buildDeliveredFileRow" in js[js.find("function addSentFileEntry"):]
-print("yes" if your_image_thumb and perla_files_are_rows else "no")
+asuna_files_are_rows = "buildDeliveredFileRow" in js[js.find("function addSentFileEntry"):]
+print("yes" if your_image_thumb and asuna_files_are_rows else "no")
 PY8
 )" = "yes" ]; then
-  ok "(8) your sent images stay thumbnails; Perla's sent files stay rows"
+  ok "(8) your sent images stay thumbnails; Asuna's sent files stay rows"
 else
-  bad "(8) your sent images stay thumbnails; Perla's sent files stay rows" \
-      "a sent image is being flattened into a file row, or a Perla file lost its row"
+  bad "(8) your sent images stay thumbnails; Asuna's sent files stay rows" \
+      "a sent image is being flattened into a file row, or a Asuna file lost its row"
 fi
 
 # (2) Images are inserted ABOVE the other file row in a sent message.
@@ -1145,7 +1145,7 @@ else
   bad "(2) the images row is inserted above the other files" "no insertBefore(...firstChild) on attachments"
 fi
 
-# (4) Perla's attachments go below the bubble; yours stay above.
+# (4) Asuna's attachments go below the bubble; yours stay above.
 if [ "$(python3 - "$JS" <<'PY4'
 import re, sys
 js = open(sys.argv[1]).read()
@@ -1156,8 +1156,8 @@ def order(fn, stop):
     b = seg.find("entry.appendChild(bubble)")
     a = seg.find("entry.appendChild(attachments)")
     return (b != -1 and a != -1 and b < a)
-# Perla's own send: bubble first, then attachments => attachments below.
-perla_below = order("function addSentFileEntry", "function buildDeliveredImageRow")
+# Asuna's own send: bubble first, then attachments => attachments below.
+asuna_below = order("function addSentFileEntry", "function buildDeliveredImageRow")
 # The user's send: attachments first, then bubble => attachments above.
 i = js.find("function addUserMessageEntry"); j = js.find("function addSentFileEntry")
 u = js[i:j]
@@ -1165,12 +1165,12 @@ user_above = u.find("entry.appendChild(attachments)") < u.find("entry.appendChil
 # The history replay must no longer insertBefore firstChild.
 hist = js[js.find("function addHistoryFileEntry"):]
 hist_below = "insertBefore(attachments, entry.firstChild)" not in hist[:1200] and "entry.appendChild(attachments)" in hist[:1200]
-print("yes" if (perla_below and user_above and hist_below) else "no")
+print("yes" if (asuna_below and user_above and hist_below) else "no")
 PY4
 )" = "yes" ]; then
-  ok "(4) Perla's attachments sit below the message, yours above"
+  ok "(4) Asuna's attachments sit below the message, yours above"
 else
-  bad "(4) Perla's attachments sit below the message, yours above" \
+  bad "(4) Asuna's attachments sit below the message, yours above" \
       "an ordering path still disagrees"
 fi
 

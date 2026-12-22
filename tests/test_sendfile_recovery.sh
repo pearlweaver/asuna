@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regression test for "Perla says it sent the file but nothing arrives".
+# Regression test for "Asuna says it sent the file but nothing arrives".
 #
 # Root cause under test: _parse_message_response's schema-independent
 # staged-file fallback is gated on `send_file_called`, which is only set by

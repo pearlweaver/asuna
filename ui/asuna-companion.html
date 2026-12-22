@@ -8,14 +8,14 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="Perla" />
+  <meta name="apple-mobile-web-app-title" content="Asuna" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="apple-touch-icon" href="/api/avatar" />
-  <title>Perla</title>
+  <title>Asuna</title>
   <link rel="icon" type="image/svg+xml"
     href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%3E%0A%20%20%3Cdefs%3E%0A%20%20%20%20%3CradialGradient%20id%3D%22glow%22%20cx%3D%2235%25%22%20cy%3D%2230%25%22%20r%3D%2270%25%22%3E%0A%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23c97b8d%22%20stop-opacity%3D%220.35%22/%3E%0A%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23c97b8d%22%20stop-opacity%3D%220%22/%3E%0A%20%20%20%20%3C/radialGradient%3E%0A%20%20%3C/defs%3E%0A%20%20%3Ccircle%20cx%3D%2232%22%20cy%3D%2232%22%20r%3D%2230%22%20fill%3D%22%2317131a%22/%3E%0A%20%20%3Ccircle%20cx%3D%2232%22%20cy%3D%2232%22%20r%3D%2230%22%20fill%3D%22url%28%23glow%29%22/%3E%0A%20%20%3Ccircle%20cx%3D%2232%22%20cy%3D%2232%22%20r%3D%2229%22%20fill%3D%22none%22%20stroke%3D%22%238c4f5c%22%20stroke-width%3D%221.5%22/%3E%0A%20%20%3Ctext%20x%3D%2232%22%20y%3D%2233%22%20text-anchor%3D%22middle%22%20dominant-baseline%3D%22central%22%0A%20%20%20%20%20%20%20%20font-family%3D%22Iowan%20Old%20Style%2C%20Palatino%20Linotype%2C%20Palatino%2C%20Georgia%2C%20serif%22%0A%20%20%20%20%20%20%20%20font-size%3D%2230%22%20font-weight%3D%22500%22%20fill%3D%22%23e4a2b2%22%3EP%3C/text%3E%0A%3C/svg%3E%0A" />
   <style>
-/* @@PERLA_CSS@@ */
+/* @@ASUNA_CSS@@ */
   </style>
 </head>
 
@@ -24,7 +24,7 @@
   <div id="gate" class="gate">
     <div class="gate-card">
       <div id="gateMark" class="gate-mark">P</div>
-      <h1>Perla</h1>
+      <h1>Asuna</h1>
       <input id="gatePassword" class="input-underline" type="password" placeholder="password" autocomplete="off" inputmode="text" />
       <button id="gateSubmit" class="btn btn-md btn-primary btn-block">Unlock</button>
       <p id="gateError" class="gate-error" hidden>Wrong password.</p>
@@ -52,7 +52,7 @@
              <img id="sidebarAvatar" src=""> would have needed a second loader,
              and an empty src re-requests the page URL in several browsers. -->
         <span id="brandMark" class="brand-mark">P</span>
-        <span class="brand-name">Perla</span>
+        <span class="brand-name">Asuna</span>
       </div>
       <div class="sidebar-content scroll-area">
         <div class="sidebar-group">
@@ -192,7 +192,7 @@
                             write are GONE with it, so there is NO ambient
                             "is the daemon reachable" signal anywhere in the UI
                             now. A failed send still says so, loudly, in a
-                            toast ("Couldn't reach Perla. Check the
+                            toast ("Couldn't reach Asuna. Check the
                             connection."), which is the case that matters; what
                             is lost is the standing green light. Also a
                             capability change, taken knowingly.
@@ -599,7 +599,7 @@
 
         <!-- Section: Scoped Commands -->
         <!-- Every button here maps to exactly one hardcoded argv on the
-             server (SCOPED_COMMANDS in perla-companion.py) — same "name
+             server (SCOPED_COMMANDS in asuna-companion.py) — same "name
              selects a fixed command, never free text" guarantee as the
              Power & System actions above, just for ops those don't cover
              (log tails, disk/memory checks, rebuilds). The one exception,
@@ -761,7 +761,7 @@
           </button>
         </div>
         <div id="attachPreview" class="attach-preview" hidden></div>
-        <textarea id="textInput" class="textarea" rows="1" placeholder="Write to Perla…"></textarea>
+        <textarea id="textInput" class="textarea" rows="1" placeholder="Write to Asuna…"></textarea>
         <div class="composer-row">
           <button id="attachBtn" class="btn-icon btn-icon-lg attach-btn" aria-label="Attach" title="Attach an image" aria-expanded="false">
             <svg viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"
@@ -1084,7 +1084,7 @@
   </div>
 
   <script>
-// @@PERLA_JS@@
+// @@ASUNA_JS@@
   </script>
 
 </body>

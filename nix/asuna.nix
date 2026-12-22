@@ -1,21 +1,21 @@
-# Perla's home-manager deployment module.
+# Asuna's home-manager deployment module.
 #
 # This repo owns the app, but not the machine's secrets: the sops-encrypted
 # YAML files stay in nixos-config/secrets, and this module only receives their
 # directory, e.g.
-#   (import "${inputs.perla}/nix/perla.nix" { perlaSecretsDir = ../secrets; })
+#   (import "${inputs.asuna}/nix/asuna.nix" { asunaSecretsDir = ../secrets; })
 # The module is a curried function for that reason: the outer call supplies
-# perlaSecretsDir, the inner one is the actual home-manager module.
-{ perlaSecretsDir }:
+# asunaSecretsDir, the inner one is the actual home-manager module.
+{ asunaSecretsDir }:
 { config, pkgs, lib, ... }:
 let
-  cfg = (import ./perla-config.nix {
+  cfg = (import ./asuna-config.nix {
     homeDirectory = config.home.homeDirectory;
-  }).perla;
+  }).asuna;
 
   # === Companion UI assembly ===
   #
-  # perla-companion.html is the markup; the CSS and JS live in their own files
+  # asuna-companion.html is the markup; the CSS and JS live in their own files
   # and are spliced in here at build time. The daemon serves ONE file at "/",
   # so the browser still gets a single document and the daemon is unchanged.
   #
@@ -37,13 +37,13 @@ let
   # All three sources must be committed. readFile on an untracked path inside
   # a git flake is a hard evaluation error, not a warning, so the flake does
   # not build at all. `git commit -am` will not stage the two new part files
-  # and lands a commit whose perla.nix references files absent from the tree.
+  # and lands a commit whose asuna.nix references files absent from the tree.
   # git add them by name.
   companionHtml = builtins.replaceStrings
-    [ "/* @@PERLA_CSS@@ */" "// @@PERLA_JS@@" ]
-    [ (builtins.readFile ../ui/perla-companion.css)
-      (builtins.readFile ../ui/perla-companion.js) ]
-    (builtins.readFile ../ui/perla-companion.html);
+    [ "/* @@ASUNA_CSS@@ */" "// @@ASUNA_JS@@" ]
+    [ (builtins.readFile ../ui/asuna-companion.css)
+      (builtins.readFile ../ui/asuna-companion.js) ]
+    (builtins.readFile ../ui/asuna-companion.html);
 
   # === Warm TTS environment ===
   #
@@ -85,7 +85,7 @@ let
   # If someone ever overrides piper-tts to a pinned older python, this
   # derivation starts lying — which is precisely what the import check below
   # turns from a silent restart loop into a build failure.
-  perlaTtsSite = "python${lib.versions.majorMinor pkgs.python3.version}";
+  asunaTtsSite = "python${lib.versions.majorMinor pkgs.python3.version}";
 
   # Dropped from the closure because piper.http_server never imports them.
   # Traced from the actual source, not guessed: `python -m piper.http_server`
@@ -122,7 +122,7 @@ let
   # and the build still passes. A stale entry is therefore silent. The check
   # catches the opposite failure — over-narrowing (piper needs something we
   # removed) and a python-version split — and nothing else.
-  perlaTtsExcluded = [
+  asunaTtsExcluded = [
     "torch"
     "lightning"
     "pytorch-lightning"
@@ -137,10 +137,10 @@ let
     "typeshed-client"
   ];
 
-  perlaTtsEnvRaw = pkgs.buildEnv {
-    name = "perla-tts-env";
+  asunaTtsEnvRaw = pkgs.buildEnv {
+    name = "asuna-tts-env";
     paths = lib.filter
-      (p: !(builtins.elem (lib.getName p) perlaTtsExcluded))
+      (p: !(builtins.elem (lib.getName p) asunaTtsExcluded))
       (lib.unique (piperClosure pkgs.piper-tts));
   };
 
@@ -150,23 +150,23 @@ let
   # module we are going to run, with the PYTHONPATH the unit will use. If a
   # nixpkgs bump makes piper want a package we excluded — or moves python and
   # splits the site-packages path — this fails loudly at `rebuild-home`, not
-  # silently as a perla-tts restart loop with a green test suite.
-  perlaTtsEnv = pkgs.runCommand "perla-tts-env" { } ''
-    site="${perlaTtsEnvRaw}/lib/${perlaTtsSite}/site-packages"
+  # silently as a asuna-tts restart loop with a green test suite.
+  asunaTtsEnv = pkgs.runCommand "asuna-tts-env" { } ''
+    site="${asunaTtsEnvRaw}/lib/${asunaTtsSite}/site-packages"
     if [ ! -d "$site" ]; then
-      echo "perla-tts: no site-packages at $site" >&2
-      echo "  (derived python version: ${perlaTtsSite})" >&2
-      ls -1 "${perlaTtsEnvRaw}/lib" >&2 || true
+      echo "asuna-tts: no site-packages at $site" >&2
+      echo "  (derived python version: ${asunaTtsSite})" >&2
+      ls -1 "${asunaTtsEnvRaw}/lib" >&2 || true
       exit 1
     fi
     PYTHONPATH="$site" ${pkgs.python3}/bin/python3 -c 'import piper.http_server' \
-      || { echo "perla-tts: piper.http_server is not importable from the merged env" >&2; exit 1; }
-    cp -r ${perlaTtsEnvRaw}/. $out
+      || { echo "asuna-tts: piper.http_server is not importable from the merged env" >&2; exit 1; }
+    cp -r ${asunaTtsEnvRaw}/. $out
   '';
 
   # Not a NixOS port collision risk — this is a home-manager user unit bound
   # to loopback, and the daemon's own port is 8443.
-  perlaTtsPort = 5066;
+  asunaTtsPort = 5066;
 in {
   home.sessionPath = [ "${config.home.homeDirectory}/.local/bin" ];
 
@@ -175,19 +175,19 @@ in {
     piper-tts
     fuzzel
     wyoming-openwakeword
-    # perla-companion is invoked via its #!/usr/bin/env python3 shebang,
+    # asuna-companion is invoked via its #!/usr/bin/env python3 shebang,
     # so the `python3` that resolves on PATH at runtime is what actually
-    # matters — a bare `python3` package here would leave perla-textify's
+    # matters — a bare `python3` package here would leave asuna-textify's
     # imports (pdf2image, docx, pptx, openpyxl) unresolvable even though
     # they're declared as project dependencies elsewhere. withPackages
     # bakes them into this environment's python3 directly.
     #
-    # numpy and aubio-ledfx are here for SekaiPop, not for Perla: its
+    # numpy and aubio-ledfx are here for SekaiPop, not for Asuna: its
     # VisualizerService.qml spawns a bare "python3" to run
     # scripts/cava/sekai_analyzer.py, which imports numpy. They must ride in
     # this env rather than a second one — two python3.withPackages envs on the
     # same home.packages list collide in buildEnv over bin/idle3.*. On the Niri
-    # session they are unused; Perla gains ~40 MB of closure and no behaviour.
+    # session they are unused; Asuna gains ~40 MB of closure and no behaviour.
     (python3.withPackages (ps: with ps; [
       pdf2image
       python-docx
@@ -200,7 +200,7 @@ in {
     nodejs
     libnotify
     grim
-    # Runtime deps for perla-textify.py's document conversion:
+    # Runtime deps for asuna-textify.py's document conversion:
     #   poppler_utils — pdftoppm/pdftocairo, used by pdf2image to
     #     rasterize PDF pages (and, transitively, PPTX once LibreOffice
     #     has turned it into a PDF).
@@ -213,14 +213,14 @@ in {
   ];
 
   # === Wrapper script ===
-  home.file.".local/bin/perla" = {
+  home.file.".local/bin/asuna" = {
     force = true;
-    source = ../client/perla.sh;
+    source = ../client/asuna.sh;
     executable = true;
   };
 
   # === Persona prompt ===
-  home.file.".config/perla/persona.md" = {
+  home.file.".config/asuna/persona.md" = {
     force = true;
     source = ../prompts/persona.md;
   };
@@ -229,10 +229,10 @@ in {
   #
   # The SOURCE is tier1-instructions.md, not AGENTS.md: this repo is not the
   # deployed tree, and a root-level AGENTS.md here would be read as *developer*
-  # instructions by any coding agent working on Perla. The content is Perla's
-  # runtime prompt, and the deployed path (~/.config/perla/AGENTS.md) is the
+  # instructions by any coding agent working on Asuna. The content is Asuna's
+  # runtime prompt, and the deployed path (~/.config/asuna/AGENTS.md) is the
   # part that is fixed - it stays exactly as it was.
-  home.file.".config/perla/AGENTS.md" = {
+  home.file.".config/asuna/AGENTS.md" = {
     force = true;
     source = ../prompts/tier1-instructions.md;
   };
@@ -244,7 +244,7 @@ in {
   # opencode-t2-config.nix is installed as a file and referenced from there.
   # files_dir is baked in here because the T2 config builder no longer owns
   # this text.
-  home.file.".config/perla/tier2-instructions.md" = {
+  home.file.".config/asuna/tier2-instructions.md" = {
     force = true;
     text = ''
       ---
@@ -274,10 +274,10 @@ in {
     '';
   };
 
-  # === OpenCode agent definition (provides Perla identity at position 5 — overrides default prompt) ===
-  xdg.configFile."opencode/agent/perla.md" = {
+  # === OpenCode agent definition (provides Asuna identity at position 5 — overrides default prompt) ===
+  xdg.configFile."opencode/agent/asuna.md" = {
     force = true;
-    source = ../prompts/perla-agent.md;
+    source = ../prompts/asuna-agent.md;
   };
 
 # === OpenCode Tier 1 config (no superpowers — Obsidian MCP only) ===
@@ -286,19 +286,19 @@ in {
         text = builtins.toJSON {
           "$schema" = "https://opencode.ai/config.json";
           model = cfg.opencode_model;
-          # Select the Perla agent for every Tier 1 turn. Without this,
+          # Select the Asuna agent for every Tier 1 turn. Without this,
           # `opencode serve` falls back to its default primary agent
-          # (`build`), so nothing under agent.perla below ever applied.
-          default_agent = "perla";
+          # (`build`), so nothing under agent.asuna below ever applied.
+          default_agent = "asuna";
           # Tier 1 restricts these at BOTH levels: top-level here and again
-          # under agent.perla below. default_agent makes the agent block
+          # under agent.asuna below. default_agent makes the agent block
           # active, while the top-level block remains the baseline for any
           # agent selected without its own permissions. Keep the two in
           # sync: an agent-level `deny` overrides a top-level `ask` and
           # removes the tool from the request.
           #
           # Before default_agent existed, sessions ran as agent=build and
-          # the agent.perla restricts were dead config — Tier 1 was
+          # the agent.asuna restricts were dead config — Tier 1 was
           # restricted by instruction alone. Two consequences, both
           # observed live:
           #   1. It would happily write files inside the workspace, straight
@@ -350,7 +350,7 @@ in {
       # to be pasted into the first user turn, which put them at position #1
       # of a conversation that can run to hundreds of messages — models weight
       # recent context and system-level instruction far above something buried
-      # mid-history, so Perla's voice faded the longer a chat went on. A
+      # mid-history, so Asuna's voice faded the longer a chat went on. A
       # system prompt is re-sent every request and can't drift. Tier 1 then
       # layers its operational rules (AGENTS.md) on top.
       #
@@ -361,13 +361,13 @@ in {
       # nothing, and loaded no persona at all.
       instructions = [
         cfg.persona_prompt
-        "${config.home.homeDirectory}/.config/perla/AGENTS.md"
+        "${config.home.homeDirectory}/.config/asuna/AGENTS.md"
       ];
       agent = {
-        perla = {
+        asuna = {
           description = "${cfg.assistant_name} — personal AI assistant";
           mode = "primary";
-          prompt = builtins.readFile ../prompts/perla-agent.md;
+          prompt = builtins.readFile ../prompts/asuna-agent.md;
           permission = {
             # "ask", not "deny" — see the free-tier note above. This block is
             # active now that default_agent selects this agent, so a deny
@@ -400,7 +400,7 @@ in {
       mcp = {
         obsidian = {
           type = "local";
-          command = [ "${config.home.homeDirectory}/.local/bin/perla-obsidian-mcp" ];
+          command = [ "${config.home.homeDirectory}/.local/bin/asuna-obsidian-mcp" ];
           environment = {
           # OpenCode's McpLocalConfig type spells this `environment`; a bare
           # `env` is the lsp key and is silently ignored here, so the
@@ -411,43 +411,43 @@ in {
         };
         view-screen = {
           type = "local";
-          command = [ "${config.home.homeDirectory}/.local/bin/perla-view-screen-mcp" ];
+          command = [ "${config.home.homeDirectory}/.local/bin/asuna-view-screen-mcp" ];
           environment = {
           # OpenCode's McpLocalConfig type spells this `environment`; a bare
           # `env` is the lsp key and is silently ignored here, so the
           # server falls back to its own defaults.
-            PERLA_COMPANION_PORT = "8443";
+            ASUNA_COMPANION_PORT = "8443";
           };
         };
         file = {
           type = "local";
-          command = [ "${config.home.homeDirectory}/.local/bin/perla-file-mcp" ];
+          command = [ "${config.home.homeDirectory}/.local/bin/asuna-file-mcp" ];
           environment = {
           # OpenCode's McpLocalConfig type spells this `environment`; a bare
           # `env` is the lsp key and is silently ignored here, so the
           # server falls back to its own defaults.
-            PERLA_COMPANION_PORT = "8443";
-            PERLA_TIER = "1";
+            ASUNA_COMPANION_PORT = "8443";
+            ASUNA_TIER = "1";
           };
         };
         reminders = {
           type = "local";
-          command = [ "${config.home.homeDirectory}/.local/bin/perla-reminders-mcp" ];
+          command = [ "${config.home.homeDirectory}/.local/bin/asuna-reminders-mcp" ];
           environment = {
           # OpenCode's McpLocalConfig type spells this `environment`; a bare
           # `env` is the lsp key and is silently ignored here, so the
           # server falls back to its own defaults.
-            PERLA_COMPANION_PORT = "8443";
+            ASUNA_COMPANION_PORT = "8443";
           };
         };
         system-action = {
           type = "local";
-          command = [ "${config.home.homeDirectory}/.local/bin/perla-system-action-mcp" ];
+          command = [ "${config.home.homeDirectory}/.local/bin/asuna-system-action-mcp" ];
           environment = {
           # OpenCode's McpLocalConfig type spells this `environment`; a bare
           # `env` is the lsp key and is silently ignored here, so the
           # server falls back to its own defaults.
-            PERLA_COMPANION_PORT = "8443";
+            ASUNA_COMPANION_PORT = "8443";
           };
         };
       };
@@ -455,11 +455,11 @@ in {
   };
 
   # === OpenCode Tier 2 config (full mode — superpowers + the SAME local
-  # Perla MCP servers as Tier 1: obsidian, view-screen, reminders,
+  # Asuna MCP servers as Tier 1: obsidian, view-screen, reminders,
   # system-action). No permission denies: this is the "Full Mode" tier that
   # Tier-1's AGENTS.md points to for file editing, code, and arbitrary
   # commands. Built by the pure opencode-t2-config.nix (testable on its
-  # own); served to Tier 2 through its isolated config dir (perla-t2-server
+  # own); served to Tier 2 through its isolated config dir (asuna-t2-server
   # below), so the user's interactive ~/.config/opencode/opencode.json is
   # never touched. ===
   xdg.configFile."opencode/opencode-t2.json" = {
@@ -473,80 +473,117 @@ in {
 
   # === Sops: decrypt secrets at rebuild time ===
   sops = {
-    defaultSopsFile = perlaSecretsDir + "/perla.yaml";
+    defaultSopsFile = asunaSecretsDir + "/perla.yaml";
     age.sshKeyPaths = [ "${config.home.homeDirectory}/.ssh/id_ed25519" ];
     secrets."perla/obsidian_api_key" = {
-      path = "${config.home.homeDirectory}/.config/perla/secrets/obsidian-api-key";
+      path = "${config.home.homeDirectory}/.config/asuna/secrets/obsidian-api-key";
       mode = "0400";
     };
   };
 
   # === Sops: token secrets (separate encrypted file) ===
   sops.secrets."perla/remote_token" = {
-    sopsFile = perlaSecretsDir + "/perla-tokens.yaml";
-    path = "${config.home.homeDirectory}/.config/perla/secrets/remote-token";
+    sopsFile = asunaSecretsDir + "/perla-tokens.yaml";
+    path = "${config.home.homeDirectory}/.config/asuna/secrets/remote-token";
     mode = "0400";
   };
   sops.secrets."perla/elevate_token" = {
-    sopsFile = perlaSecretsDir + "/perla-tokens.yaml";
-    path = "${config.home.homeDirectory}/.config/perla/secrets/elevate-token";
+    sopsFile = asunaSecretsDir + "/perla-tokens.yaml";
+    path = "${config.home.homeDirectory}/.config/asuna/secrets/elevate-token";
     mode = "0400";
   };
-  # Fixed token so perla.sh (the local hotkey/voice client) authenticates to
-  # perla-companion as a trusted local caller instead of going through the
+  # Fixed token so asuna.sh (the local hotkey/voice client) authenticates to
+  # asuna-companion as a trusted local caller instead of going through the
   # phone's gate-password flow. Never leaves the machine — only ever sent to
   # 127.0.0.1. Generate with e.g. `openssl rand -hex 32` and add under
   # perla/local_token in secrets/perla-tokens.yaml, same as the entries above.
   sops.secrets."perla/local_token" = {
-    sopsFile = perlaSecretsDir + "/perla-tokens.yaml";
-    path = "${config.home.homeDirectory}/.config/perla/secrets/local-token";
+    sopsFile = asunaSecretsDir + "/perla-tokens.yaml";
+    path = "${config.home.homeDirectory}/.config/asuna/secrets/local-token";
     mode = "0400";
   };
 
   # Reload companion daemon when secrets change (SIGHUP re-reads token files)
-  home.activation.reload-perla = lib.mkAfter ''
-    pkill -HUP -f perla-companion || true
+  home.activation.reload-asuna = lib.mkAfter ''
+    pkill -HUP -f asuna-companion || true
   '';
 
   # Ensure the default files directory exists so send_file/list_files and
   # anything Tier 2 creates have somewhere to land immediately after a
   # rebuild, without waiting on the companion daemon's own startup mkdir.
-  home.activation.ensure-perla-files-dir = lib.mkAfter ''
+  home.activation.ensure-asuna-files-dir = lib.mkAfter ''
     mkdir -p "${cfg.files_dir}"
   '';
 
-  # === Perla environment file (sourced by wrapper script) ===
-  home.file.".config/perla/perla.env" = {
+  # === One-time data migration from the old name ===
+  #
+  # Moves the user's data onto the new names. Idempotent: a path moves only
+  # when the old one exists and the new one does not. When both exist with
+  # content the user has data under each name, and merging or deleting either
+  # would lose something - so warn loudly and skip. Nothing is ever merged.
+  #
+  # The old deployment tree (~/.config/perla, old binaries, units) and the
+  # caches are deliberately NOT migrated: the tree is kept for rollback, the
+  # MCP venvs embed absolute paths and would break, and the audio/voice files
+  # are transient - the old cache directories can simply be deleted. Close
+  # Obsidian before the first rebuild: renaming the vault under a running
+  # Obsidian loses its tracking (the notes are not lost).
+  home.activation.migrate-asuna-data = lib.mkAfter ''
+    migrate_asuna() {
+      local old="$1" new="$2"
+      [ -e "$old" ] || return 0
+      # An EMPTY target directory is an artifact, not user data: the
+      # files-dir activation above creates ~/Asuna on every rebuild, and a
+      # strict "target exists" check would then skip the ~/Perla move
+      # forever. rmdir only ever removes an empty directory - a target with
+      # anything in it still fails and is kept.
+      if [ -d "$new" ]; then
+        rmdir "$new" 2>/dev/null || true
+      fi
+      if [ ! -e "$new" ]; then
+        mv "$old" "$new"
+      else
+        echo "WARNING: not migrating $old: $new already exists." >&2
+        echo "         Both trees exist; reconcile them by hand. Nothing was moved or deleted." >&2
+      fi
+    }
+    migrate_asuna "$HOME/Documents/Obsidian/PerlaNew" "$HOME/Documents/Obsidian/Asuna"
+    migrate_asuna "$HOME/Perla" "$HOME/Asuna"
+    migrate_asuna "$HOME/.local/share/perla-sent-files" "$HOME/.local/share/asuna-sent-files"
+  '';
+
+  # === Asuna environment file (sourced by wrapper script) ===
+  home.file.".config/asuna/asuna.env" = {
     force = true;
     text = ''
-      PERLA_NAME="${cfg.assistant_name}"
-      PERLA_PERSONA="${cfg.persona_prompt}"
-      PERLA_MODEL="${cfg.opencode_model}"
-      PERLA_VAULT="${cfg.vault_path}"
-      PERLA_VOICE="${cfg.voice_model}"
-      PERLA_WHISPER_MODEL="${cfg.whisper_model}"
-      PERLA_WHISPER_LANG="${cfg.whisper_lang}"
-      PERLA_IDLE_MINUTES=${toString cfg.session_idle_timeout_minutes}
-      PERLA_AUDIO_INPUT="${cfg.audio_input}"
-      # Client-side twin of the daemon's turn cap. perla.sh sources this same
+      ASUNA_NAME="${cfg.assistant_name}"
+      ASUNA_PERSONA="${cfg.persona_prompt}"
+      ASUNA_MODEL="${cfg.opencode_model}"
+      ASUNA_VAULT="${cfg.vault_path}"
+      ASUNA_VOICE="${cfg.voice_model}"
+      ASUNA_WHISPER_MODEL="${cfg.whisper_model}"
+      ASUNA_WHISPER_LANG="${cfg.whisper_lang}"
+      ASUNA_IDLE_MINUTES=${toString cfg.session_idle_timeout_minutes}
+      ASUNA_AUDIO_INPUT="${cfg.audio_input}"
+      # Client-side twin of the daemon's turn cap. asuna.sh sources this same
       # file, so both sides now derive their timeout from the one
       # `turn_timeout_seconds` setting. It used to be hardcoded as 300 in the
       # script while the daemon allowed 900 — so a long voice/hotkey request
-      # hit the SHORTER client cap, curl bailed, and Perla wrongly reported
+      # hit the SHORTER client cap, curl bailed, and Asuna wrongly reported
       # "offline" while the daemon finished the turn into the void.
-      PERLA_TURN_TIMEOUT=${toString cfg.turn_timeout_seconds}
-      PERLA_PERMISSION_TIMEOUT=${toString cfg.permission_timeout_seconds}
+      ASUNA_TURN_TIMEOUT=${toString cfg.turn_timeout_seconds}
+      ASUNA_PERMISSION_TIMEOUT=${toString cfg.permission_timeout_seconds}
     '';
   };
 
   # === Obsidian MCP bridge (reads API key from sops-decrypted file) ===
-  home.file.".local/bin/perla-obsidian-mcp" = {
+  home.file.".local/bin/asuna-obsidian-mcp" = {
     force = true;
     executable = true;
     text = ''
       #!/usr/bin/env bash
       set -euo pipefail
-      SECRET="''${XDG_CONFIG_HOME:-$HOME/.config}/perla/secrets/obsidian-api-key"
+      SECRET="''${XDG_CONFIG_HOME:-$HOME/.config}/asuna/secrets/obsidian-api-key"
       if [ -f "$SECRET" ]; then
         OBSIDIAN_API_KEY="$(cat "$SECRET")"
         export OBSIDIAN_API_KEY
@@ -575,15 +612,15 @@ in {
   # needs to look at the screen, e.g. "what song is playing on my
   # screen" — no fixed phrase list to keep out of date). The actual
   # capture/lock-check logic lives entirely in the daemon
-  # (daemon/perla_companion/system.py, capture_screenshot(), already used by
+  # (daemon/asuna_companion/system.py, capture_screenshot(), already used by
   # the tier0 screenshot command);
   # this script only exposes it as a tool the model can call. ===
-  home.file.".local/bin/perla-view-screen-mcp-impl.py" = {
+  home.file.".local/bin/asuna-view-screen-mcp-impl.py" = {
     force = true;
-    source = ../mcp/perla-view-screen-mcp.py;
+    source = ../mcp/asuna-view-screen-mcp.py;
   };
 
-  home.file.".local/bin/perla-view-screen-mcp" = {
+  home.file.".local/bin/asuna-view-screen-mcp" = {
     force = true;
     executable = true;
     text = ''
@@ -597,7 +634,7 @@ in {
       # which links to its own migration guide). Do not remove the pin —
       # an unpinned install can silently jump to 2.x and break this
       # script's `from mcp.server.fastmcp import FastMCP, Image` line.
-      VENV_DIR="''${XDG_STATE_HOME:-$HOME/.local/state}/perla/view-screen-mcp-venv"
+      VENV_DIR="''${XDG_STATE_HOME:-$HOME/.local/state}/asuna/view-screen-mcp-venv"
       MARKER="$VENV_DIR/.mcp-1x-installed"
       if [ ! -f "$MARKER" ]; then
         rm -rf "$VENV_DIR"
@@ -605,23 +642,23 @@ in {
         "$VENV_DIR/bin/pip" install --quiet "mcp<2"
         touch "$MARKER"
       fi
-      export PERLA_COMPANION_PORT="''${PERLA_COMPANION_PORT:-8443}"
-      exec "$VENV_DIR/bin/python3" "$HOME/.local/bin/perla-view-screen-mcp-impl.py"
+      export ASUNA_COMPANION_PORT="''${ASUNA_COMPANION_PORT:-8443}"
+      exec "$VENV_DIR/bin/python3" "$HOME/.local/bin/asuna-view-screen-mcp-impl.py"
     '';
   };
 
-  # === file MCP server (send_file / list_files — lets Perla find and
+  # === file MCP server (send_file / list_files — lets Asuna find and
   # hand back existing files, and lets Tier 2 deliver files it creates,
   # without needing shell/write access in Tier 1). All resolution/
-  # staging logic lives in the daemon (daemon/perla_companion/transfer.py);
+  # staging logic lives in the daemon (daemon/asuna_companion/transfer.py);
   # this script only proxies,
   # same thin shape as view-screen. ===
-  home.file.".local/bin/perla-file-mcp-impl.py" = {
+  home.file.".local/bin/asuna-file-mcp-impl.py" = {
     force = true;
-    source = ../mcp/perla-file-mcp.py;
+    source = ../mcp/asuna-file-mcp.py;
   };
 
-  home.file.".local/bin/perla-file-mcp" = {
+  home.file.".local/bin/asuna-file-mcp" = {
     force = true;
     executable = true;
     text = ''
@@ -630,7 +667,7 @@ in {
       # Same self-contained venv pattern / mcp<2 pin as the other MCP
       # wrappers — see the view-screen wrapper comment above for why it
       # can't use a system `mcp`.
-      VENV_DIR="''${XDG_STATE_HOME:-$HOME/.local/state}/perla/file-mcp-venv"
+      VENV_DIR="''${XDG_STATE_HOME:-$HOME/.local/state}/asuna/file-mcp-venv"
       MARKER="$VENV_DIR/.mcp-1x-installed"
       if [ ! -f "$MARKER" ]; then
         rm -rf "$VENV_DIR"
@@ -638,26 +675,26 @@ in {
         "$VENV_DIR/bin/pip" install --quiet "mcp<2"
         touch "$MARKER"
       fi
-      export PERLA_COMPANION_PORT="''${PERLA_COMPANION_PORT:-8443}"
-      exec "$VENV_DIR/bin/python3" "$HOME/.local/bin/perla-file-mcp-impl.py"
+      export ASUNA_COMPANION_PORT="''${ASUNA_COMPANION_PORT:-8443}"
+      exec "$VENV_DIR/bin/python3" "$HOME/.local/bin/asuna-file-mcp-impl.py"
     '';
   };
 
-  # === reminders MCP server (Lets Tier-1 Perla create/cancel/list
+  # === reminders MCP server (Lets Tier-1 Asuna create/cancel/list
   # reminders through a first-class tool instead of appending to
   # Reminders.md by hand — the file lives at the vault root, outside the
   # Tier-1 writable allowlist in AGENTS.md, which caused voice/quick
   # replies to refuse or silently fake reminder writes). The schema and
   # storage logic stay entirely in the daemon
-  # (daemon/perla_companion/reminders.py, _append_reminder /
+  # (daemon/asuna_companion/reminders.py, _append_reminder /
   # _cancel_reminder via POST /api/reminders); this script only proxies
   # the tool calls, same thin shape as the view-screen MCP server. ===
-  home.file.".local/bin/perla-reminders-mcp-impl.py" = {
+  home.file.".local/bin/asuna-reminders-mcp-impl.py" = {
     force = true;
-    source = ../mcp/perla-reminders-mcp.py;
+    source = ../mcp/asuna-reminders-mcp.py;
   };
 
-  home.file.".local/bin/perla-reminders-mcp" = {
+  home.file.".local/bin/asuna-reminders-mcp" = {
     force = true;
     executable = true;
     text = ''
@@ -665,7 +702,7 @@ in {
       set -euo pipefail
       # Same self-contained venv pattern / mcp<2 pin as the view-screen MCP
       # wrapper — see that comment for why it can't use a system `mcp`.
-      VENV_DIR="''${XDG_STATE_HOME:-$HOME/.local/state}/perla/reminders-mcp-venv"
+      VENV_DIR="''${XDG_STATE_HOME:-$HOME/.local/state}/asuna/reminders-mcp-venv"
       MARKER="$VENV_DIR/.mcp-1x-installed"
       if [ ! -f "$MARKER" ]; then
         rm -rf "$VENV_DIR"
@@ -673,27 +710,27 @@ in {
         "$VENV_DIR/bin/pip" install --quiet "mcp<2"
         touch "$MARKER"
       fi
-      export PERLA_COMPANION_PORT="''${PERLA_COMPANION_PORT:-8443}"
-      exec "$VENV_DIR/bin/python3" "$HOME/.local/bin/perla-reminders-mcp-impl.py"
+      export ASUNA_COMPANION_PORT="''${ASUNA_COMPANION_PORT:-8443}"
+      exec "$VENV_DIR/bin/python3" "$HOME/.local/bin/asuna-reminders-mcp-impl.py"
     '';
   };
 
   # === system_action MCP server (Replaces the old pre-LLM //word-substring//
   # tier0 dispatcher that lived in the monolithic daemon (now
-  # daemon/perla_companion/), which fired on accidental matches
+  # daemon/asuna_companion/), which fired on accidental matches
   # like "code block" -> lock screen. Now EVERY message goes to the model, and
   # system actions (lock, shutdown, restart, suspend, mute, unmute, open_app,
   # open_folder) only run when the model deliberately calls this tool. The
   # allowlist + execution live in the daemon
-  # (daemon/perla_companion/system.py, execute_system_action behind
+  # (daemon/asuna_companion/system.py, execute_system_action behind
   # POST /api/internal/system-action); this script only proxies, same
   # thin shape as the reminders / view-screen MCP servers. ===
-  home.file.".local/bin/perla-system-action-mcp-impl.py" = {
+  home.file.".local/bin/asuna-system-action-mcp-impl.py" = {
     force = true;
-    source = ../mcp/perla-system-action-mcp.py;
+    source = ../mcp/asuna-system-action-mcp.py;
   };
 
-  home.file.".local/bin/perla-system-action-mcp" = {
+  home.file.".local/bin/asuna-system-action-mcp" = {
     force = true;
     executable = true;
     text = ''
@@ -701,7 +738,7 @@ in {
       set -euo pipefail
       # Same self-contained venv pattern / mcp<2 pin as the other MCP wrappers
       # — see the view-screen wrapper comment for why it can't use a system `mcp`.
-      VENV_DIR="''${XDG_STATE_HOME:-$HOME/.local/state}/perla/system-action-mcp-venv"
+      VENV_DIR="''${XDG_STATE_HOME:-$HOME/.local/state}/asuna/system-action-mcp-venv"
       MARKER="$VENV_DIR/.mcp-1x-installed"
       if [ ! -f "$MARKER" ]; then
         rm -rf "$VENV_DIR"
@@ -709,13 +746,13 @@ in {
         "$VENV_DIR/bin/pip" install --quiet "mcp<2"
         touch "$MARKER"
       fi
-      export PERLA_COMPANION_PORT="''${PERLA_COMPANION_PORT:-8443}"
-      exec "$VENV_DIR/bin/python3" "$HOME/.local/bin/perla-system-action-mcp-impl.py"
+      export ASUNA_COMPANION_PORT="''${ASUNA_COMPANION_PORT:-8443}"
+      exec "$VENV_DIR/bin/python3" "$HOME/.local/bin/asuna-system-action-mcp-impl.py"
     '';
   };
 
   # === wake word listener script ===
-  home.file.".local/bin/perla-wakeword-listener" = {
+  home.file.".local/bin/asuna-wakeword-listener" = {
     force = true;
     executable = true;
     text = ''
@@ -750,16 +787,16 @@ in {
 
           audio_start = struct.pack('>BHI', 0x01, 0x00, 0)  # audio-start
           sock.sendall(audio_start)
-          print('perla-wakeword-listener: connected', flush=True)
+          print('asuna-wakeword-listener: connected', flush=True)
 
           while True:
               frame = read_frame(sock)
               if frame is None:
                   break
               if frame['type'] == 0x05:  # detection
-                  print('perla-wakeword-listener: wake word detected', flush=True)
+                  print('asuna-wakeword-listener: wake word detected', flush=True)
                   subprocess.Popen(
-                      ['perla', 'voice'],
+                      ['asuna', 'voice'],
                       stdout=subprocess.DEVNULL,
                       stderr=subprocess.DEVNULL
                   )
@@ -769,42 +806,42 @@ in {
               try:
                   main()
               except Exception as e:
-                  print(f'perla-wakeword-listener: error {e}', flush=True)
+                  print(f'asuna-wakeword-listener: error {e}', flush=True)
                   time.sleep(3)
     '';
   };
 
   # === Companion backend — the single unified daemon ===
   # Owns OpenCode sessions (one per tier, shared by every surface), STT,
-  # TTS, tier0 direct dispatch, and vault logging. perla.sh (local
-  # hotkey/voice) and the phone both talk to this over HTTP — perla.sh via
+  # TTS, tier0 direct dispatch, and vault logging. asuna.sh (local
+  # hotkey/voice) and the phone both talk to this over HTTP — asuna.sh via
   # 127.0.0.1 with local-token auth, phone via Tailscale with the
   # gate-password -> session-token flow. This is what makes a Tier 1
   # conversation started on the phone continue seamlessly from the laptop
   # hotkey: there's exactly one OpenCode session per tier, not one per
   # surface.
   # The entrypoint is a thin launcher; the daemon itself is a package. It is
-  # installed under ~/.local/lib/perla (NOT site-packages) because the launcher
+  # installed under ~/.local/lib/asuna (NOT site-packages) because the launcher
   # puts that directory on sys.path itself, which keeps the deployment path
   # independent of the interpreter that happens to be on PATH.
-  home.file.".local/bin/perla-companion" = {
+  home.file.".local/bin/asuna-companion" = {
     force = true;
-    source = ../daemon/perla-companion.py;
+    source = ../daemon/asuna-companion.py;
     executable = true;
   };
 
   # recursive: home.file normally takes a single file; this source is a
   # directory, so every module in it is linked under the same target path.
-  home.file.".local/lib/perla/perla_companion" = {
+  home.file.".local/lib/asuna/asuna_companion" = {
     force = true;
-    source = ../daemon/perla_companion;
+    source = ../daemon/asuna_companion;
     recursive = true;
   };
 
   # === Document converter (sibling module) ===
-  # The launcher (daemon/perla-companion.py) exports PERLA_TEXTIFY_PATH
+  # The launcher (daemon/asuna-companion.py) exports ASUNA_TEXTIFY_PATH
   # pointing at this file next to it, and the daemon
-  # (daemon/perla_companion/uploads.py) loads it by path at runtime —
+  # (daemon/asuna_companion/uploads.py) loads it by path at runtime —
   # it's deployed as a plain .py file (not executable, not on PATH)
   # because it's a library, not an entrypoint: PDF/PPTX get rasterized
   # into page-image PNGs and merged into the same attach path as a user-
@@ -816,7 +853,7 @@ in {
   #
   # Runtime dependencies this module needs, NOT yet declared anywhere in
   # this config — add them wherever this machine's Python environment for
-  # perla-companion is assembled:
+  # asuna-companion is assembled:
   #   Python packages: pypdf2image (pdf2image), python-docx, python-pptx,
   #     openpyxl
   #   System packages: poppler_utils (pdftoppm/pdftocairo, used by
@@ -827,28 +864,28 @@ in {
   # Without these, .pdf/.pptx/.docx/.xlsx/.ipynb/.odt uploads report a
   # clear "converter isn't available" error but every other upload type
   # (plain text/code, images) keeps working.
-  home.file.".local/bin/perla-textify.py" = {
+  home.file.".local/bin/asuna-textify.py" = {
     force = true;
-    source = ../tools/perla-textify.py;
+    source = ../tools/asuna-textify.py;
   };
 
   # The ASSEMBLED page lands here, not the marker-bearing source: the path is
-  # hardcoded in the daemon (daemon/perla_companion/sessions.py,
+  # hardcoded in the daemon (daemon/asuna_companion/sessions.py,
   # SessionManager._start_server) and cannot be renamed.
-  home.file.".config/perla/perla-companion.html" = {
+  home.file.".config/asuna/asuna-companion.html" = {
     force = true;
     text = companionHtml;
   };
 
   # === Profile picture (avatar shown in the companion UI: gate screen,
   # header, and favicon) ===
-  home.file.".config/perla/profile.jpg" = {
+  home.file.".config/asuna/asuna.jpg" = {
     force = true;
-    source = ../ui/profile.jpg;
+    source = ../ui/asuna.jpg;
   };
 
   # === T1 OpenCode server (restricted — Obsidian MCP only, no shell) ===
-  home.file.".local/bin/perla-t1-server" = {
+  home.file.".local/bin/asuna-t1-server" = {
     force = true;
     executable = true;
     text = ''
@@ -858,7 +895,7 @@ in {
       # systemd service with Restart=on-failure, so a fresh mktemp -d here
       # leaked one full copy of ~/.config/opencode into /tmp on every
       # (re)start, with nothing ever cleaning it up.
-      config_home="''${XDG_RUNTIME_DIR:-/tmp}/perla/t1-config"
+      config_home="''${XDG_RUNTIME_DIR:-/tmp}/asuna/t1-config"
       mkdir -p "$config_home/opencode"
       if [ ! -f "$config_home/.synced" ] || [ "$HOME/.config/opencode" -nt "$config_home/.synced" ]; then
         cp -r "$HOME/.config/opencode/"* "$config_home/opencode/"
@@ -867,7 +904,7 @@ in {
       fi
       export XDG_CONFIG_HOME="$config_home"
       # OpenCode v2 requires basic auth on every route; one fixed password,
-      # shared with the companion daemon (PERLA_OPENCODE_PASSWORD), so it
+      # shared with the companion daemon (ASUNA_OPENCODE_PASSWORD), so it
       # doesn't have to scrape a random per-start password out of the journal.
       export OPENCODE_SERVER_PASSWORD="${cfg.opencode_password}"
       exec opencode serve --port 13101
@@ -876,11 +913,11 @@ in {
 
   # === T2 OpenCode server (full mode — superpowers + the same local MCPs
   # as Tier 1, from its own isolated config dir). Spawned on demand by the
-  # companion daemon (daemon/perla_companion/sessions.py,
+  # companion daemon (daemon/asuna_companion/sessions.py,
   # SessionManager._start_server), NOT a systemd service — the exact lifecycle Tier 2 had when it ran plain
   # `opencode serve --port ...` against the hand-managed config, only with
   # the hand-managed config replaced by the repo-managed opencode-t2.json. ===
-  home.file.".local/bin/perla-t2-server" = {
+  home.file.".local/bin/asuna-t2-server" = {
     force = true;
     executable = true;
     text = ''
@@ -890,9 +927,9 @@ in {
       # a daemon that (re)starts servers on demand, so a fresh mktemp -d
       # here would leak one full copy of ~/.config/opencode into /tmp every
       # time, with nothing ever cleaning it up. Same rationale as
-      # perla-t1-server.
+      # asuna-t1-server.
       port="''${1:-13102}"
-      config_home="''${XDG_RUNTIME_DIR:-/tmp}/perla/t2-config"
+      config_home="''${XDG_RUNTIME_DIR:-/tmp}/asuna/t2-config"
       mkdir -p "$config_home/opencode"
       if [ ! -f "$config_home/.synced" ] || [ "$HOME/.config/opencode" -nt "$config_home/.synced" ]; then
         cp -r "$HOME/.config/opencode/"* "$config_home/opencode/"
@@ -907,14 +944,14 @@ in {
     '';
   };
 
-  systemd.user.services.perla-t1 = {
+  systemd.user.services.asuna-t1 = {
     Unit = {
       Description = "${cfg.assistant_name} Tier 1 OpenCode server";
       After = [ "pipewire.service" ];
     };
     Service = {
       Type = "simple";
-      ExecStart = "%h/.local/bin/perla-t1-server";
+      ExecStart = "%h/.local/bin/asuna-t1-server";
       Restart = "on-failure";
       RestartSec = 5;
     };
@@ -923,22 +960,22 @@ in {
 
   # === Noctalia dmenu entry ===
   # Noctalia substitutes {selection} into exec, so picking "Tier 1"/"Tier 2"
-  # in the /perla launcher menu passes the tier straight to `perla voice` —
-  # no second menu, no separate hotkey hop. (The old "perla hotkey" exec
-  # ignored the selection and re-opened perla's own menu: the double prompt.)
+  # in the /asuna launcher menu passes the tier straight to `asuna voice` —
+  # no second menu, no separate hotkey hop. (The old "asuna hotkey" exec
+  # ignored the selection and re-opened asuna's own menu: the double prompt.)
   programs.noctalia.settings = {
-    shell.launcher.dmenu.entry.perla = {
+    shell.launcher.dmenu.entry.asuna = {
       command = "printf 'Tier 1\nTier 2\n'";
       label = cfg.assistant_name;
-      prefix = "/perla";
+      prefix = "/asuna";
       glyph = "user";
       global = true;
-      exec = "perla voice \"{selection}\"";
+      exec = "asuna voice \"{selection}\"";
     };
   };
 
   # === Wake word service ===
-  systemd.user.services.perla-wakeword = {
+  systemd.user.services.asuna-wakeword = {
     Unit = {
       Description = "${cfg.assistant_name} wake word detection";
       After = [ "pipewire.service" ];
@@ -952,15 +989,15 @@ in {
     Install.WantedBy = [ "default.target" ];
   };
 
-  systemd.user.services.perla-wakeword-listener = {
+  systemd.user.services.asuna-wakeword-listener = {
     Unit = {
       Description = "${cfg.assistant_name} wake word listener";
-      After = [ "perla-wakeword.service" "pipewire.service" ];
-      BindsTo = [ "perla-wakeword.service" ];
+      After = [ "asuna-wakeword.service" "pipewire.service" ];
+      BindsTo = [ "asuna-wakeword.service" ];
     };
     Service = {
       Type = "simple";
-      ExecStart = "%h/.local/bin/perla-wakeword-listener";
+      ExecStart = "%h/.local/bin/asuna-wakeword-listener";
       Restart = "on-failure";
       RestartSec = 5;
     };
@@ -979,11 +1016,11 @@ in {
   # included, and greps it for the coupling keyword. Naming that keyword in a
   # comment *inside* the block makes the "does not hard-depend" assertion
   # fail. It did. Move it back in here and the suite goes red again.)
-  systemd.user.services.perla-companion = {
+  systemd.user.services.asuna-companion = {
     Unit = {
       Description = "${cfg.assistant_name} companion web API";
-      Wants = [ "perla-tts.service" ];
-      After = [ "pipewire.service" "perla-t1.service" "perla-tts.service" ];
+      Wants = [ "asuna-tts.service" ];
+      After = [ "pipewire.service" "asuna-t1.service" "asuna-tts.service" ];
     };
     Service = {
       Type = "simple";
@@ -991,29 +1028,29 @@ in {
         # The package is linked read-only from the Nix store; writing
         # __pycache__ next to it can never succeed, so do not try.
         "PYTHONDONTWRITEBYTECODE=1"
-        "PERLA_NAME=${cfg.assistant_name}"
-        "PERLA_PERSONA=${cfg.persona_prompt}"
-        "PERLA_MODEL=${cfg.opencode_model}"
-        "PERLA_VAULT=${cfg.vault_path}"
-        "PERLA_WHISPER_MODEL=${cfg.whisper_model}"
-        "PERLA_WHISPER_LANG=${cfg.whisper_lang}"
-        "PERLA_AUDIO_DIR=%h/.local/share/perla-audio"
-        "PERLA_VOICE_DIR=%h/.local/share/perla-voice"
-        "PERLA_COMPANION_PORT=8443"
-        "PERLA_TTS_URL=http://127.0.0.1:${toString perlaTtsPort}/synthesize"
-        # PERLA_VOICE was present in perla.env but NOT here, so the daemon has
-        # been silently falling back to its hardcoded default. perla.env is read
-        # only by perla.sh; the unit's Environment is what the daemon reads.
-        "PERLA_VOICE=${cfg.voice_model}"
-        "PERLA_TURN_TIMEOUT=${toString cfg.turn_timeout_seconds}"
-        "PERLA_PERMISSION_TIMEOUT=${toString cfg.permission_timeout_seconds}"
-        "PERLA_OPENCODE_PASSWORD=${cfg.opencode_password}"
-        "PERLA_GATE_PASSWORD=${cfg.gate_password}"
-        "PERLA_FILES_DIR=${cfg.files_dir}"
-        "PERLA_EXTRA_SEARCH_DIRS=${lib.concatStringsSep ":" cfg.extra_search_dirs}"
-        "PERLA_FS_READ_EXCLUDE=${lib.concatStringsSep ":" cfg.fs_read_exclude_paths}"
+        "ASUNA_NAME=${cfg.assistant_name}"
+        "ASUNA_PERSONA=${cfg.persona_prompt}"
+        "ASUNA_MODEL=${cfg.opencode_model}"
+        "ASUNA_VAULT=${cfg.vault_path}"
+        "ASUNA_WHISPER_MODEL=${cfg.whisper_model}"
+        "ASUNA_WHISPER_LANG=${cfg.whisper_lang}"
+        "ASUNA_AUDIO_DIR=%h/.local/share/asuna-audio"
+        "ASUNA_VOICE_DIR=%h/.local/share/asuna-voice"
+        "ASUNA_COMPANION_PORT=8443"
+        "ASUNA_TTS_URL=http://127.0.0.1:${toString asunaTtsPort}/synthesize"
+        # ASUNA_VOICE was present in asuna.env but NOT here, so the daemon has
+        # been silently falling back to its hardcoded default. asuna.env is read
+        # only by asuna.sh; the unit's Environment is what the daemon reads.
+        "ASUNA_VOICE=${cfg.voice_model}"
+        "ASUNA_TURN_TIMEOUT=${toString cfg.turn_timeout_seconds}"
+        "ASUNA_PERMISSION_TIMEOUT=${toString cfg.permission_timeout_seconds}"
+        "ASUNA_OPENCODE_PASSWORD=${cfg.opencode_password}"
+        "ASUNA_GATE_PASSWORD=${cfg.gate_password}"
+        "ASUNA_FILES_DIR=${cfg.files_dir}"
+        "ASUNA_EXTRA_SEARCH_DIRS=${lib.concatStringsSep ":" cfg.extra_search_dirs}"
+        "ASUNA_FS_READ_EXCLUDE=${lib.concatStringsSep ":" cfg.fs_read_exclude_paths}"
       ];
-      ExecStart = "%h/.local/bin/perla-companion";
+      ExecStart = "%h/.local/bin/asuna-companion";
       Restart = "on-failure";
       RestartSec = 5;
     };
@@ -1033,14 +1070,14 @@ in {
   # rather than a ${pkgs...} reference — the unit reads the file the user
   # already has, and fails loudly if it is missing instead of quietly
   # substituting an empty voice.
-  systemd.user.services.perla-tts = {
+  systemd.user.services.asuna-tts = {
     Unit = {
       Description = "${cfg.assistant_name} speech synthesis";
     };
     Service = {
       Type = "simple";
-      Environment = [ "PYTHONPATH=${perlaTtsEnv}/lib/${perlaTtsSite}/site-packages" ];
-      ExecStart = "${pkgs.python3}/bin/python3 -m piper.http_server --host 127.0.0.1 --port ${toString perlaTtsPort} -m %h/.local/share/piper-tts/voices/${cfg.voice_model}.onnx --length-scale 1.1";
+      Environment = [ "PYTHONPATH=${asunaTtsEnv}/lib/${asunaTtsSite}/site-packages" ];
+      ExecStart = "${pkgs.python3}/bin/python3 -m piper.http_server --host 127.0.0.1 --port ${toString asunaTtsPort} -m %h/.local/share/piper-tts/voices/${cfg.voice_model}.onnx --length-scale 1.1";
       Restart = "on-failure";
       RestartSec = 5;
     };
@@ -1048,15 +1085,15 @@ in {
   };
 
   # === Daily memory promotion ===
-  systemd.user.services.perla-promote = {
+  systemd.user.services.asuna-promote = {
     Unit.Description = "${cfg.assistant_name} daily memory promotion";
     Service = {
       Type = "oneshot";
-      ExecStart = "%h/.local/bin/perla text 2 'Review today''s short-term memory. Promote durable facts to long-term. Archive entries older than ${toString cfg.memory_prune_days} days.'";
+      ExecStart = "%h/.local/bin/asuna text 2 'Review today''s short-term memory. Promote durable facts to long-term. Archive entries older than ${toString cfg.memory_prune_days} days.'";
     };
   };
 
-  systemd.user.timers.perla-promote = {
+  systemd.user.timers.asuna-promote = {
     Unit.Description = "${cfg.assistant_name} daily memory promotion timer";
     Timer = {
       OnCalendar = "daily";
@@ -1067,28 +1104,28 @@ in {
 
   # === Reminder checker ===
   # Scans Reminders.md every 5 min and fires anything due — unprompted, no
-  # active conversation needed. Calls perla-companion's local speak endpoint
+  # active conversation needed. Calls asuna-companion's local speak endpoint
   # for TTS plus notify-send, so it depends on the companion daemon being up
   # (not a hard dependency — if the daemon's down the checker just logs a
   # warning and the desktop notification still fires).
-  home.file.".local/bin/perla-reminder-check" = {
+  home.file.".local/bin/asuna-reminder-check" = {
     force = true;
-    source = ../tools/perla-reminder-check.py;
+    source = ../tools/asuna-reminder-check.py;
     executable = true;
   };
 
-  systemd.user.services.perla-reminder-check = {
+  systemd.user.services.asuna-reminder-check = {
     Unit = {
       Description = "${cfg.assistant_name} reminder check";
-      After = [ "pipewire.service" "perla-companion.service" ];
+      After = [ "pipewire.service" "asuna-companion.service" ];
     };
     Service = {
       Type = "oneshot";
-      ExecStart = "%h/.local/bin/perla-reminder-check";
+      ExecStart = "%h/.local/bin/asuna-reminder-check";
     };
   };
 
-  systemd.user.timers.perla-reminder-check = {
+  systemd.user.timers.asuna-reminder-check = {
     Unit.Description = "${cfg.assistant_name} reminder check timer";
     Timer = {
       OnCalendar = "*:0/5"; # every 5 minutes

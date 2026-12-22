@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-perla-reminders-mcp — a small local MCP server exposing reminder tools
-(create_reminder, list_reminders, cancel_reminder) to Perla in Tier 1.
+asuna-reminders-mcp — a small local MCP server exposing reminder tools
+(create_reminder, list_reminders, cancel_reminder) to Asuna in Tier 1.
 
-Why this exists instead of having Perla append to Reminders.md directly:
+Why this exists instead of having Asuna append to Reminders.md directly:
 the file lives at the vault ROOT (outside the Tier-1 "You CAN write to
 Conversations/, Memory/Short-Term/, Command Log/" allowlist in AGENTS.md),
 so voice/quick replies have repeatedly either refused to write it or
@@ -11,14 +11,14 @@ pretended to. An explicit MCP tool makes reminder creation a supported,
 first-class action in the tier.
 
 This server does NOT reimplement the reminder schema or storage. It calls
-perla-companion's local-only endpoint POST /api/reminders, which owns all
+asuna-companion's local-only endpoint POST /api/reminders, which owns all
 row validation/writing via _append_reminder/_cancel_reminder and shares a
-file lock with perla-reminder-check. That keeps:
+file lock with asuna-reminder-check. That keeps:
   - the row format contract in exactly one place (the daemon),
   - the web view (get_reminders) and the delivery job parsing the same rows.
 
 Registered in opencode-t1.json as a local MCP server, same shape as
-perla-view-screen-mcp.
+asuna-view-screen-mcp.
 """
 
 import json
@@ -28,17 +28,17 @@ import urllib.error
 
 from mcp.server.fastmcp import FastMCP
 
-PERLA_COMPANION_PORT = os.environ.get("PERLA_COMPANION_PORT", "8443")
-DAEMON = f"http://127.0.0.1:{PERLA_COMPANION_PORT}"
+ASUNA_COMPANION_PORT = os.environ.get("ASUNA_COMPANION_PORT", "8443")
+DAEMON = f"http://127.0.0.1:{ASUNA_COMPANION_PORT}"
 
-LOCAL_TOKEN_FILE = os.path.expanduser("~/.config/perla/secrets/local-token")
+LOCAL_TOKEN_FILE = os.path.expanduser("~/.config/asuna/secrets/local-token")
 if os.path.exists(LOCAL_TOKEN_FILE):
     with open(LOCAL_TOKEN_FILE) as f:
         LOCAL_TOKEN = f.read().strip()
 else:
     LOCAL_TOKEN = "local-only-no-remote-exposure"
 
-mcp = FastMCP("perla-reminders")
+mcp = FastMCP("asuna-reminders")
 
 
 def _post(payload):

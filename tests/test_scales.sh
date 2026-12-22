@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Guards the SCALE layer added to perla-companion.css: the type, shadow and
+# Guards the SCALE layer added to asuna-companion.css: the type, shadow and
 # stacking scales, and the rule that a colour is only spelled out inside :root.
 #
 # Why this file exists separately from test_design_tokens.sh: that suite locks
@@ -14,8 +14,8 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-CSS="$HERE/../ui/perla-companion.css"
-JS="$HERE/../ui/perla-companion.js"
+CSS="$HERE/../ui/asuna-companion.css"
+JS="$HERE/../ui/asuna-companion.js"
 # The fonts this stylesheet names are installed by the machine config, which
 # lives outside this repo now. NIXOS_CONFIG overrides the default checkout so
 # the suite still works if nixos-config is ever somewhere else.
@@ -670,7 +670,7 @@ bad_font = [m.group(1).strip() for m in
 # --- A cycle length is how long one repetition of a LOOPING animation takes - a
 # --- rotation, a breath, a blink - and it is not a response time. Binding it to
 # --- --duration would retime the loop rather than the transition, and the damage
-# --- is not subtle: perla-spin at 0.2s is a blur rather than a spin, and
+# --- is not subtle: asuna-spin at 0.2s is a blur rather than a spin, and
 # --- pulse-ring at 0.3s fires three ripples per breath instead of one.
 # ---
 # --- The allowance is keyed on the ANIMATION NAME, never on a bare list of
@@ -687,7 +687,7 @@ bad_font = [m.group(1).strip() for m in
 # --- out the number the scale already says.
 DUR_TOKENS = ("var(--duration)", "var(--duration-slow)", "var(--duration-slower)")
 CYCLE_OK = {
-    "perla-spin":   {"0.7", "0.8", "1"},   # rotation rate; slower on bigger icons
+    "asuna-spin":   {"0.7", "0.8", "1"},   # rotation rate; slower on bigger icons
     "shake":        {"0.4"},              # one COMPLETE shake, 4 keyframe stops
     "pulse-ring":   {"1.8", "0.6"},       # 1.8 breath period, 0.6 ring stagger
     "blink-wax":    {"1.6"},              # dim-and-return cadence

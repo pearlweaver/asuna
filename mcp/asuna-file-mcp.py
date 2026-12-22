@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-perla-file-mcp — a small local MCP server exposing two tools, send_file
+asuna-file-mcp — a small local MCP server exposing two tools, send_file
 and list_files, that let the model find and hand back existing files
 from disk without needing shell/write access.
 
-Same "thin proxy" shape as perla-view-screen-mcp.py: all the real logic
+Same "thin proxy" shape as asuna-view-screen-mcp.py: all the real logic
 (path resolution, the search-root allowlist, staging a copy for the web
-UI to serve, size limits) lives in perla-companion.py, reused by both
+UI to serve, size limits) lives in asuna-companion.py, reused by both
 tiers via a local-only HTTP endpoint. This server just forwards the
 call and shapes the result for the model.
 
@@ -34,7 +34,7 @@ from mcp.server.fastmcp import FastMCP
 # "tool ran, model saw nothing real back" way being investigated here.
 # Writing to a separate file sidesteps that risk entirely while still
 # giving hard evidence of what this process actually does on each call.
-_DEBUG_LOG = os.path.expanduser("~/.local/share/perla/file-mcp-debug.log")
+_DEBUG_LOG = os.path.expanduser("~/.local/share/asuna/file-mcp-debug.log")
 
 
 def _debug(msg):
@@ -45,8 +45,8 @@ def _debug(msg):
     except Exception:
         pass  # diagnostic logging must never itself break the tool
 
-PERLA_COMPANION_PORT = os.environ.get("PERLA_COMPANION_PORT", "8443")
-DAEMON = f"http://127.0.0.1:{PERLA_COMPANION_PORT}"
+ASUNA_COMPANION_PORT = os.environ.get("ASUNA_COMPANION_PORT", "8443")
+DAEMON = f"http://127.0.0.1:{ASUNA_COMPANION_PORT}"
 
 # Which tier this MCP server instance is running under (1 or 2) — set per
 # tier in the Nix config (opencode-t1.json vs opencode-t2-config.nix), NOT
@@ -54,22 +54,22 @@ DAEMON = f"http://127.0.0.1:{PERLA_COMPANION_PORT}"
 # record which tier's turn just staged a file, as a schema-independent
 # fallback for detecting a successful send when OpenCode's tool-result
 # JSON can't be parsed directly (see call_opencode / _record_staged_file
-# in perla-companion.py). Defaults to 0 (untracked) if somehow unset, in
+# in asuna-companion.py). Defaults to 0 (untracked) if somehow unset, in
 # which case the fallback simply doesn't apply for this call — send_file
 # still works normally either way, this only affects the extra safety net.
 try:
-    PERLA_TIER = int(os.environ.get("PERLA_TIER", "0"))
+    ASUNA_TIER = int(os.environ.get("ASUNA_TIER", "0"))
 except ValueError:
-    PERLA_TIER = 0
+    ASUNA_TIER = 0
 
-LOCAL_TOKEN_FILE = os.path.expanduser("~/.config/perla/secrets/local-token")
+LOCAL_TOKEN_FILE = os.path.expanduser("~/.config/asuna/secrets/local-token")
 if os.path.exists(LOCAL_TOKEN_FILE):
     with open(LOCAL_TOKEN_FILE) as f:
         LOCAL_TOKEN = f.read().strip()
 else:
     LOCAL_TOKEN = "local-only-no-remote-exposure"
 
-mcp = FastMCP("perla-file")
+mcp = FastMCP("asuna-file")
 
 
 def _post(endpoint, payload):
@@ -114,16 +114,16 @@ def send_file(query: str):
 
     `query` can be:
       - an exact filename, e.g. "invoice.pdf"
-      - a path relative to Perla's default files folder, e.g.
+      - a path relative to Asuna's default files folder, e.g.
         "reports/q3.xlsx"
       - an absolute path (e.g. "~/Documents/notes.pdf" or
         "/home/user/Documents/notes.pdf") — still only works if that
-        path falls under Perla's default files folder or one of the
+        path falls under Asuna's default files folder or one of the
         allowed extra folders (Downloads, Documents, Pictures)
       - a partial/fuzzy name if you're not sure of the exact filename,
         e.g. "invoice" or "vacation photo"
 
-    Search is restricted to Perla's default files folder plus a small
+    Search is restricted to Asuna's default files folder plus a small
     set of common folders (Downloads, Documents, Pictures) — it cannot
     reach arbitrary paths on the system.
 
@@ -144,13 +144,13 @@ def send_file(query: str):
         existing at that location — say so plainly rather than
         inventing a different reason.
     """
-    _debug(f"send_file() ENTRY: query={query!r} PERLA_TIER={PERLA_TIER}")
+    _debug(f"send_file() ENTRY: query={query!r} ASUNA_TIER={ASUNA_TIER}")
     try:
         if not query or not query.strip():
             _debug("send_file() empty query, returning early")
             return json.dumps({"ok": False, "error": "No filename given."})
 
-        result, error = _post("/api/internal/send-file", {"query": query, "tier": PERLA_TIER})
+        result, error = _post("/api/internal/send-file", {"query": query, "tier": ASUNA_TIER})
         if error:
             _debug(f"send_file() returning error result: {error}")
             return json.dumps({"ok": False, "error": error})
@@ -164,7 +164,7 @@ def send_file(query: str):
 
 @mcp.tool()
 def list_files(directory: str = ""):
-    """List files in Perla's default files folder (or a subfolder of
+    """List files in Asuna's default files folder (or a subfolder of
     it). Use this when the user asks what files they have, or to help
     you figure out the exact name of a file before calling send_file —
     for example if send_file returned no matches and you want to browse
@@ -182,5 +182,5 @@ def list_files(directory: str = ""):
 
 
 if __name__ == "__main__":
-    _debug(f"=== perla-file-mcp STARTED, pid={os.getpid()}, PERLA_TIER={PERLA_TIER}, DAEMON={DAEMON} ===")
+    _debug(f"=== asuna-file-mcp STARTED, pid={os.getpid()}, ASUNA_TIER={ASUNA_TIER}, DAEMON={DAEMON} ===")
     mcp.run()

@@ -23,8 +23,8 @@
 #      empty package would never touch.
 #   6. The split is finished: daemon.py is gone and no `# transitional` star
 #      import is left behind anywhere.
-#   7. The rebrand is complete here: no PERLA_ env prefix, no perla_companion
-#      package name and no Perla display name survives anywhere under daemon/.
+#   7. The rebrand is complete here: the legacy env prefix, package name and
+#      display name survive nowhere under daemon/.
 #
 # EXPECTED and ALLOWED_IMPORTS pin the final layout. An empty
 # ALLOWED_IMPORTS entry means "this module has no relative imports at all".

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Guards for the warm TTS service (spec: docs/superpowers/specs/2026-10-14-tts-latency-design.md).
 #
-# Reads perla.nix as TEXT and matches attributes by brace-depth, so it tracks
+# Reads asuna.nix as TEXT and matches attributes by brace-depth, so it tracks
 # the file as it moves.
 #
 # Two things this suite is deliberately strict about, both learned the hard way:
 #
 #   1. Comments are stripped before anything is matched. A guard that greps raw
-#      source is satisfied by PROSE: deleting `Wants = [ "perla-tts.service" ]`
-#      and leaving `# Wants perla-tts.service` behind kept this suite at 9/9.
+#      source is satisfied by PROSE: deleting `Wants = [ "asuna-tts.service" ]`
+#      and leaving `# Wants asuna-tts.service` behind kept this suite at 9/9.
 #      Only real code may satisfy a guard.
 #
 #   2. `#` is also legal inside every Nix string form, so stripping cannot be a
@@ -21,8 +21,8 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-# tests/ -> repo root -> nix/. perla.nix now lives in nix/, beside its siblings.
-NIX="$HERE/../nix/perla.nix"
+# tests/ -> repo root -> nix/. asuna.nix now lives in nix/, beside its siblings.
+NIX="$HERE/../nix/asuna.nix"
 
 pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  PASS  %s\n' "$1"; }
@@ -33,7 +33,7 @@ WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 PY="$WORK/daemon.py"
 "$HERE/daemon_source.sh" > "$PY"
 
-# Emit `key=value` facts about perla.nix into $WORK/nix.txt. Each fact is
+# Emit `key=value` facts about asuna.nix into $WORK/nix.txt. Each fact is
 # True/False; the shell loop below turns them into assertions one by one, so a
 # missing fact is a FAIL rather than a silently-skipped check.
 collect() {
@@ -229,7 +229,7 @@ fact("MASK[string_brace_flagged]", _mask_bits[_mask_clean.index('"}"') + 1] is T
 fact("MASK[block_ignores_string_brace]",
      block_after(_mask_clean, _mask_bits, "u =") == '{\n  s = "}";      \n  t = 2;\n}')
 
-unit = block_after(clean, in_string, "systemd.user.services.perla-tts")
+unit = block_after(clean, in_string, "systemd.user.services.asuna-tts")
 fact("UNIT_FOUND", unit is not None)
 if unit is None:
     sys.exit(0)
@@ -246,9 +246,9 @@ fact("UNIT_NOT_WILDCARD", not any(
     bad_host in unit for bad_host in ("--host 0.0.0.0", "--host ::", "--host=0.0.0.0")))
 
 # The port is a single source of truth: the unit's ExecStart and the daemon's
-# PERLA_TTS_URL must both come from it, or they point at different servers.
-fact("PORT_BINDING", "perlaTtsPort = 5066;" in clean)
-fact("PORT_IS_DERIVED", clean.count("toString perlaTtsPort") == 2)
+# ASUNA_TTS_URL must both come from it, or they point at different servers.
+fact("PORT_BINDING", "asunaTtsPort = 5066;" in clean)
+fact("PORT_IS_DERIVED", clean.count("toString asunaTtsPort") == 2)
 
 # Depth-1 closure builds an env that ImportErrors at runtime rather than
 # failing the build, so the recursion is asserted directly.
@@ -258,18 +258,18 @@ fact("CLOSURE_START", "piperClosure (piperClosure" not in clean
 
 # The site-packages directory moves when python moves. A hardcoded "python3.14"
 # would ImportError on the next nixpkgs bump, behind a green suite.
-fact("SITE_DERIVED", "perlaTtsSite" in unit and "python3.14" not in unit)
+fact("SITE_DERIVED", "asunaTtsSite" in unit and "python3.14" not in unit)
 fact("SITE_FROM_INTERPRETER", "lib.versions.majorMinor pkgs.python3.version" in clean)
 
-comp = block_after(clean, in_string, "systemd.user.services.perla-companion") or ""
+comp = block_after(clean, in_string, "systemd.user.services.asuna-companion") or ""
 # The companion must WANT the tts unit, never hard-couple it: a dead TTS
 # service has to degrade to audio:null, not stop the daemon booting.
-fact("COMP_WANTS", "Wants" in comp and "perla-tts.service" in comp)
-fact("COMP_REQUIRES", "Requires" in comp and "perla-tts.service" in comp)
-fact("COMP_TTS_URL", "PERLA_TTS_URL" in comp and "perlaTtsPort" in comp)
-# PERLA_VOICE must reach the daemon; it was silently falling back to the
-# hardcoded default because perla.env is not read by the unit.
-fact("COMP_VOICE", "PERLA_VOICE=${cfg.voice_model}" in comp)
+fact("COMP_WANTS", "Wants" in comp and "asuna-tts.service" in comp)
+fact("COMP_REQUIRES", "Requires" in comp and "asuna-tts.service" in comp)
+fact("COMP_TTS_URL", "ASUNA_TTS_URL" in comp and "asunaTtsPort" in comp)
+# ASUNA_VOICE must reach the daemon; it was silently falling back to the
+# hardcoded default because asuna.env is not read by the unit.
+fact("COMP_VOICE", "ASUNA_VOICE=${cfg.voice_model}" in comp)
 PY
 }
 
@@ -297,7 +297,7 @@ assert_not_fact() {
   fi
 }
 
-assert_fact UNIT_FOUND              "perla.nix defines systemd.user.services.perla-tts" "unit block not found"
+assert_fact UNIT_FOUND              "asuna.nix defines systemd.user.services.asuna-tts" "unit block not found"
 for name in line dq ind anti_dq anti_ind ind_escape_anti escape escape_hash ind_escape; do
   assert_fact "LEXER[$name]" "comment stripper handles the '$name' Nix string form" "see LEXER_DETAIL on stderr"
   assert_fact "MASK[$name]" "in-string mask stays aligned through '$name'" "a surviving # was not flagged as string content"
@@ -305,20 +305,20 @@ done
 assert_fact MASK[string_brace_flagged]     "a brace inside a string is flagged" "mask did not mark the string's '}'"
 assert_fact MASK[block_ignores_string_brace] "block matching ignores a brace inside a string" "block_after closed on the string's '}'"
 for key in 'Restart = "on-failure"' 'RestartSec = 5' 'Install.WantedBy' 'default.target' 'piper.http_server'; do
-  assert_fact "UNIT_HAS[$key]" "perla-tts has $key" "not present in the unit block"
+  assert_fact "UNIT_HAS[$key]" "asuna-tts has $key" "not present in the unit block"
 done
-assert_fact UNIT_LOOPBACK           "perla-tts binds loopback only" "--host 127.0.0.1 absent"
-assert_fact UNIT_NOT_WILDCARD       "perla-tts never binds a wildcard address" "a non-loopback --host is present"
-assert_fact PORT_BINDING            "perlaTtsPort is 5066" "port binding missing or changed"
-assert_fact PORT_IS_DERIVED         "port is derived, not repeated as a literal" "toString perlaTtsPort must appear twice (unit + companion)"
+assert_fact UNIT_LOOPBACK           "asuna-tts binds loopback only" "--host 127.0.0.1 absent"
+assert_fact UNIT_NOT_WILDCARD       "asuna-tts never binds a wildcard address" "a non-loopback --host is present"
+assert_fact PORT_BINDING            "asunaTtsPort is 5066" "port binding missing or changed"
+assert_fact PORT_IS_DERIVED         "port is derived, not repeated as a literal" "toString asunaTtsPort must appear twice (unit + companion)"
 assert_fact CLOSURE_RECURSES        "piperClosure recurses" "closure is not recursive"
 assert_fact CLOSURE_START           "piperClosure starts at piper-tts itself" "piperClosure definition changed"
-assert_fact SITE_DERIVED            "PYTHONPATH is derived, not a literal python3.14" "perlaTtsSite missing or python3.14 hardcoded"
+assert_fact SITE_DERIVED            "PYTHONPATH is derived, not a literal python3.14" "asunaTtsSite missing or python3.14 hardcoded"
 assert_fact SITE_FROM_INTERPRETER   "site path comes from the interpreter version" "majorMinor derivation missing"
-assert_fact COMP_WANTS              "perla-companion Wants perla-tts.service" "no Wants on the tts unit"
-assert_not_fact COMP_REQUIRES     "perla-companion does not hard-couple perla-tts.service" "a hard coupling would make a dead TTS unit fatal"
-assert_fact COMP_TTS_URL            "perla-companion receives PERLA_TTS_URL (derived port)" "env var missing from the unit"
-assert_fact COMP_VOICE              "perla-companion receives PERLA_VOICE (latent-bug fix)" "PERLA_VOICE missing from the unit"
+assert_fact COMP_WANTS              "asuna-companion Wants asuna-tts.service" "no Wants on the tts unit"
+assert_not_fact COMP_REQUIRES     "asuna-companion does not hard-couple asuna-tts.service" "a hard coupling would make a dead TTS unit fatal"
+assert_fact COMP_TTS_URL            "asuna-companion receives ASUNA_TTS_URL (derived port)" "env var missing from the unit"
+assert_fact COMP_VOICE              "asuna-companion receives ASUNA_VOICE (latent-bug fix)" "ASUNA_VOICE missing from the unit"
 
 # Source-level guards on the daemon. Same discipline as the Nix half: comments
 # and docstrings are stripped before anything is matched, so a guard can never

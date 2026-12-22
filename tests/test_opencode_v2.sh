@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for the OpenCode v2 client layer (the v2.2.1 breakage).
 #
-# THE BUG. opencode updated to v2.2.1 and every Perla turn died with
+# THE BUG. opencode updated to v2.2.1 and every Asuna turn died with
 # "Expecting value: line 1 column 1 (char 0)": v2 (a) answers only after HTTP
 # basic auth with a per-start random password, (b) moved all routes under
 # /api/, (c) made the message POST async (POST /prompt returns the user's
@@ -14,8 +14,8 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-NIX="$HERE/../nix/perla.nix"
-CFG="$HERE/../nix/perla-config.nix"
+NIX="$HERE/../nix/asuna.nix"
+CFG="$HERE/../nix/asuna-config.nix"
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 # The daemon is a package now; the tests read it as one concatenated stream.
 PY="$WORK/daemon.py"
@@ -70,7 +70,7 @@ pw=$(python3 - "$NIX" "$CFG" <<'PY'
 import sys
 nix, cfg = [open(p).read() for p in sys.argv[1:]]
 print("count:%d" % nix.count('OPENCODE_SERVER_PASSWORD="${cfg.opencode_password}"'))
-print("daemon:%s" % ("yes" if 'PERLA_OPENCODE_PASSWORD=${cfg.opencode_password}' in nix else "no"))
+print("daemon:%s" % ("yes" if 'ASUNA_OPENCODE_PASSWORD=${cfg.opencode_password}' in nix else "no"))
 print("option:%s" % ("yes" if "opencode_password" in cfg else "no"))
 PY
 )
@@ -78,11 +78,11 @@ cnt=$(printf '%s\n' "$pw" | sed -n 's/^count://p')
 [ "$cnt" -ge 2 ] && ok "both OpenCode server wrappers export the password" \
   || bad "both OpenCode server wrappers export the password" "exports found: $cnt"
 [ "$(printf '%s\n' "$pw" | sed -n 's/^daemon://p')" = "yes" ] \
-  && ok "daemon receives PERLA_OPENCODE_PASSWORD" \
-  || bad "daemon receives PERLA_OPENCODE_PASSWORD" "missing Environment entry in the perla-companion service"
+  && ok "daemon receives ASUNA_OPENCODE_PASSWORD" \
+  || bad "daemon receives ASUNA_OPENCODE_PASSWORD" "missing Environment entry in the asuna-companion service"
 [ "$(printf '%s\n' "$pw" | sed -n 's/^option://p')" = "yes" ] \
   && ok "opencode_password option exists" \
-  || bad "opencode_password option exists" "not found in perla-config.nix"
+  || bad "opencode_password option exists" "not found in asuna-config.nix"
 
 echo
 echo "=== 3. the async prompt turn is completed via the idle entry ==="

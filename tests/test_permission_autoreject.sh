@@ -4,14 +4,14 @@
 # THE BUG. OpenCode's Zen free tier rejects any request whose tool list omits
 # `bash` or `read`, answering HTTP 403 FreeTierError: "OpenCode's free tier can
 # only be used from within OpenCode" (verified against the live gateway:
-# Perla's exact Tier-1 permission set 403s; the same set with bash "ask"
+# Asuna's exact Tier-1 permission set 403s; the same set with bash "ask"
 # instead of "deny" returns 200). The message is a decoy -- it says nothing
-# about permissions, which is why perla.nix carried a comment asserting the
+# about permissions, which is why asuna.nix carried a comment asserting the
 # 403 "no longer applies". That re-test was a false negative taken while the
 # gateway happened not to be enforcing; the gate is enforced intermittently
 # and per-request, so it looks flaky rather than broken.
 #
-# Perla's Tier 1 denied `bash` outright to keep shell out of a headless tier,
+# Asuna's Tier 1 denied `bash` outright to keep shell out of a headless tier,
 # which made every single turn a candidate for rejection. `ask` is the only
 # permission value that keeps a tool in the request's tool list without
 # granting execution.
@@ -19,14 +19,14 @@
 # But `ask` reintroduces the hang documented in AGENTS.md: in headless serve
 # mode an unanswered permission has no UI to prompt in, so the turn sits until
 # the 900s turn timeout. Questions already have an auto-dismiss timer;
-# permissions had none (daemon/perla_companion/turns.py: "unlike a question
+# permissions had none (daemon/asuna_companion/turns.py: "unlike a question
 # it has no timer of its own"). So the fix is BOTH halves: bash becomes "ask",
 # and an unanswered permission is auto-rejected on a short timer.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-NIX="$HERE/../nix/perla.nix"
-CFG="$HERE/../nix/perla-config.nix"
+NIX="$HERE/../nix/asuna.nix"
+CFG="$HERE/../nix/asuna-config.nix"
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 # The daemon is a package now; the tests read it as one concatenated stream.
 PY="$WORK/daemon.py"
@@ -89,7 +89,7 @@ bash_mode=$(printf '%s\n' "$policy" | sed -n 's/^bash=//p')
 model_is_cfg=$(printf '%s\n' "$policy" | sed -n 's/^model_is_cfg=//p')
 
 if [ "$policy" = "NOT_FOUND" ]; then
-  bad "the Tier 1 config block is present in perla.nix" "could not locate opencode-t1.json"
+  bad "the Tier 1 config block is present in asuna.nix" "could not locate opencode-t1.json"
 elif [ "$model_is_cfg" != "yes" ]; then
   bad "the Tier 1 config is located" "no model = cfg.opencode_model in the t1 block"
 elif [ "$bash_mode" = "ABSENT" ]; then
@@ -257,7 +257,7 @@ echo "=== 4. the setting exists and is actually wired through ==="
 # A daemon that reads an env var nobody exports just silently falls back to
 # its default, so the Nix side has to be checked too: the option must exist,
 # and it must reach both environment files the daemon and the client read.
-# (Removing the option from perla-config.nix was tried and caught NOTHING —
+# (Removing the option from asuna-config.nix was tried and caught NOTHING —
 # these checks are what it needed.)
 cfg=$(python3 - "$NIX" "$CFG" <<'PY'
 import re, sys
@@ -268,21 +268,21 @@ cfgsrc = open(cfgpath).read()
 checks = []
 
 m = re.search(r'^\s*permission_timeout_seconds\s*=\s*(\d+)\s*;', cfgsrc, re.M)
-checks.append(("perla-config.nix declares permission_timeout_seconds", bool(m)))
+checks.append(("asuna-config.nix declares permission_timeout_seconds", bool(m)))
 checks.append(("the declared timeout is sane (5s..600s)",
                bool(m) and 5 <= int(m.group(1)) <= 600))
 if m:
     v = int(m.group(1))
     # Every place the turn timeout is exported, the permission timeout must be
-    # too — the daemon unit AND the shared env file perla.sh sources.
-    exports = nixsrc.count('PERLA_TURN_TIMEOUT=${toString cfg.turn_timeout_seconds}')
-    wired = nixsrc.count('PERLA_PERMISSION_TIMEOUT=${toString cfg.permission_timeout_seconds}')
-    checks.append(("every PERLA_TURN_TIMEOUT export also exports the permission timeout",
+    # too — the daemon unit AND the shared env file asuna.sh sources.
+    exports = nixsrc.count('ASUNA_TURN_TIMEOUT=${toString cfg.turn_timeout_seconds}')
+    wired = nixsrc.count('ASUNA_PERMISSION_TIMEOUT=${toString cfg.permission_timeout_seconds}')
+    checks.append(("every ASUNA_TURN_TIMEOUT export also exports the permission timeout",
                    exports > 0 and exports == wired))
     checks.append(("the exported value is the configured one",
                    f'toString cfg.permission_timeout_seconds' in nixsrc))
 else:
-    checks.append(("every PERLA_TURN_TIMEOUT export also exports the permission timeout", False))
+    checks.append(("every ASUNA_TURN_TIMEOUT export also exports the permission timeout", False))
     checks.append(("the exported value is the configured one", False))
 
 for name, good in checks:

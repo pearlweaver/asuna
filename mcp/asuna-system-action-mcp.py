@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """
-perla-system-action-mcp — a small local MCP server exposing ONE tool,
-system_action, through which Perla can run a fixed allowlist of system
+asuna-system-action-mcp — a small local MCP server exposing ONE tool,
+system_action, through which Asuna can run a fixed allowlist of system
 actions (lock, shutdown, restart, suspend, mute, unmute, open_app,
 open_folder).
 
 Why this exists: system actions used to be triggered by keyword matching
-in perla-companion.py BEFORE the model ever saw the message (a "tier0"
+in asuna-companion.py BEFORE the model ever saw the message (a "tier0"
 fast path). Substring heuristics fired on unrelated words — "code block"
 locked the screen, "commute" muted audio. By making the action an explicit
 tool the MODEL decides to call, nothing in the text can trigger an action
 unless the model deliberately invokes it.
 
-The server does NOT execute anything itself. It calls perla-companion's
+The server does NOT execute anything itself. It calls asuna-companion's
 local-only endpoint POST /api/internal/system-action, which owns the
 allowlist and runs the commands in the daemon's user-session environment
 (Wayland/Noctalia bus, PipeWire, user systemd bus). Registered in
@@ -27,17 +27,17 @@ import urllib.error
 
 from mcp.server.fastmcp import FastMCP
 
-PERLA_COMPANION_PORT = os.environ.get("PERLA_COMPANION_PORT", "8443")
-DAEMON = f"http://127.0.0.1:{PERLA_COMPANION_PORT}"
+ASUNA_COMPANION_PORT = os.environ.get("ASUNA_COMPANION_PORT", "8443")
+DAEMON = f"http://127.0.0.1:{ASUNA_COMPANION_PORT}"
 
-LOCAL_TOKEN_FILE = os.path.expanduser("~/.config/perla/secrets/local-token")
+LOCAL_TOKEN_FILE = os.path.expanduser("~/.config/asuna/secrets/local-token")
 if os.path.exists(LOCAL_TOKEN_FILE):
     with open(LOCAL_TOKEN_FILE) as f:
         LOCAL_TOKEN = f.read().strip()
 else:
     LOCAL_TOKEN = "local-only-no-remote-exposure"
 
-mcp = FastMCP("perla-system-action")
+mcp = FastMCP("asuna-system-action")
 
 
 @mcp.tool()

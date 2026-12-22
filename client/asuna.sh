@@ -1,42 +1,42 @@
 #!/usr/bin/env bash
-# perla — local client (hotkey/voice capture) for the unified Perla daemon.
+# asuna — local client (hotkey/voice capture) for the unified Asuna daemon.
 #
 # This used to talk to OpenCode directly and keep its own session file,
 # which meant a laptop conversation and a phone conversation were two
 # different OpenCode sessions even at the same tier. All of that logic
 # (sessions, OpenCode calls, logging, system actions) now lives in
-# perla-companion.py — the single daemon every surface talks to. This
+# asuna-companion.py — the single daemon every surface talks to. This
 # script's only remaining jobs: capture mic audio, hotkey/dmenu UI, and
 # play responses through local speakers.
 set -euo pipefail
 
-CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/perla/perla.env"
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/asuna/asuna.env"
 if [ -f "$CONFIG" ]; then
   . "$CONFIG"
 fi
 
-: ${PERLA_NAME:="Perla"}
-: ${PERLA_AUDIO_INPUT:=""}
-: ${PERLA_COMPANION_PORT:=8443}
-# How long to wait on a turn. Normally supplied by perla.env (Nix-generated
+: ${ASUNA_NAME:="Asuna"}
+: ${ASUNA_AUDIO_INPUT:=""}
+: ${ASUNA_COMPANION_PORT:=8443}
+# How long to wait on a turn. Normally supplied by asuna.env (Nix-generated
 # from the same `turn_timeout_seconds` the daemon uses, so the two can never
 # disagree); the default only matters if that file is missing.
-: ${PERLA_TURN_TIMEOUT:=900}
+: ${ASUNA_TURN_TIMEOUT:=900}
 
-LOCAL_TOKEN_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/perla/secrets/local-token"
+LOCAL_TOKEN_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/asuna/secrets/local-token"
 if [ -f "$LOCAL_TOKEN_FILE" ]; then
   LOCAL_TOKEN="$(cat "$LOCAL_TOKEN_FILE")"
 else
   LOCAL_TOKEN="local-only-no-remote-exposure"
 fi
 
-DAEMON="http://127.0.0.1:$PERLA_COMPANION_PORT"
+DAEMON="http://127.0.0.1:$ASUNA_COMPANION_PORT"
 
-log() { echo "[$PERLA_NAME] $*" >&2; }
-notify() { notify-send -a "$PERLA_NAME" "$@"; }
+log() { echo "[$ASUNA_NAME] $*" >&2; }
+notify() { notify-send -a "$ASUNA_NAME" "$@"; }
 
 # Say what actually went wrong, using curl's exit code. 28 is its operation
-# timeout — the turn simply outlasted PERLA_TURN_TIMEOUT. 6/7 are genuine
+# timeout — the turn simply outlasted ASUNA_TURN_TIMEOUT. 6/7 are genuine
 # reachability failures. 22 means the daemon answered with an HTTP error.
 # This used to report "offline" for all three, which was actively misleading
 # on a timeout: the daemon was alive and still finished the turn (logging the
@@ -46,33 +46,33 @@ explain_failure() {
   local code="$1" what="$2"
   case "$code" in
     28)
-      log "No reply within ${PERLA_TURN_TIMEOUT}s for the $what request."
-      notify "$PERLA_NAME is still thinking" \
-        "No answer after ${PERLA_TURN_TIMEOUT}s. It may still finish — check the web app."
+      log "No reply within ${ASUNA_TURN_TIMEOUT}s for the $what request."
+      notify "$ASUNA_NAME is still thinking" \
+        "No answer after ${ASUNA_TURN_TIMEOUT}s. It may still finish — check the web app."
       ;;
     22)
       log "The companion rejected the $what request."
-      notify "$PERLA_NAME had a problem" "The companion refused that request."
+      notify "$ASUNA_NAME had a problem" "The companion refused that request."
       ;;
     *)
-      log "Perla daemon is offline — couldn't reach the companion."
-      notify "$PERLA_NAME is offline" "Couldn't reach the Perla daemon."
+      log "Asuna daemon is offline — couldn't reach the companion."
+      notify "$ASUNA_NAME is offline" "Couldn't reach the Asuna daemon."
       ;;
   esac
 }
 
 capture_audio() {
   local out="$1" seconds="${2:-5}"
-  notify "$PERLA_NAME" "Listening..."
+  notify "$ASUNA_NAME" "Listening..."
   log "Recording ${seconds}s..."
-  local source="${PERLA_AUDIO_INPUT:-$(pw-cli list-objects | grep -A2 'node.name.*alsa_input' | head -1 | awk '{print $NF}')}"
+  local source="${ASUNA_AUDIO_INPUT:-$(pw-cli list-objects | grep -A2 'node.name.*alsa_input' | head -1 | awk '{print $NF}')}"
   pw-record --target "$source" "$out" &
   local pid=$!
   sleep "$seconds"
   kill "$pid" 2>/dev/null || true
   if [ ! -s "$out" ]; then
     log "Couldn't hear anything — check your microphone."
-    notify "$PERLA_NAME is offline" "Couldn't hear your microphone."
+    notify "$ASUNA_NAME is offline" "Couldn't hear your microphone."
     exit 1
   fi
 }
@@ -83,7 +83,7 @@ capture_audio() {
 capture_reply() {
   local out="$1" seconds="${2:-12}"
   log "Recording answer (${seconds}s)..."
-  local source="${PERLA_AUDIO_INPUT:-$(pw-cli list-objects | grep -A2 'node.name.*alsa_input' | head -1 | awk '{print $NF}')}"
+  local source="${ASUNA_AUDIO_INPUT:-$(pw-cli list-objects | grep -A2 'node.name.*alsa_input' | head -1 | awk '{print $NF}')}"
   pw-record --target "$source" "$out" &
   local pid=$!
   sleep "$seconds"
@@ -238,7 +238,7 @@ speak_via_daemon() {
 send_text() {
   local text="$1"
   local tier="$2"
-  curl -sf --connect-timeout 5 -m "$PERLA_TURN_TIMEOUT" -X POST "$DAEMON/api/text" \
+  curl -sf --connect-timeout 5 -m "$ASUNA_TURN_TIMEOUT" -X POST "$DAEMON/api/text" \
     -H "Content-Type: application/json" \
     -H "Authorization: Bearer $LOCAL_TOKEN" \
     -d "$(python3 -c "
@@ -250,7 +250,7 @@ print(json.dumps({'message': sys.argv[1], 'tier': int(sys.argv[2])}))
 send_voice() {
   local audio_file="$1"
   local tier="$2"
-  curl -sf --connect-timeout 5 -m "$PERLA_TURN_TIMEOUT" -X POST "$DAEMON/api/voice" \
+  curl -sf --connect-timeout 5 -m "$ASUNA_TURN_TIMEOUT" -X POST "$DAEMON/api/voice" \
     -H "Authorization: Bearer $LOCAL_TOKEN" \
     -F "audio=@$audio_file" \
     -F "tier=$tier"
@@ -261,7 +261,7 @@ send_voice() {
 # prompt, if the model immediately hits one again).
 send_question_answer() {
   local answers="$1" tier="$2" request_id="$3"
-  curl -sf --connect-timeout 5 -m "$PERLA_TURN_TIMEOUT" -X POST "$DAEMON/api/question" \
+  curl -sf --connect-timeout 5 -m "$ASUNA_TURN_TIMEOUT" -X POST "$DAEMON/api/question" \
     -H "Content-Type: application/json" \
     -H "Authorization: Bearer $LOCAL_TOKEN" \
     -d "$(python3 -c "import json,sys; print(json.dumps({'tier': int(sys.argv[1]), 'request_id': sys.argv[2], 'answers': json.loads(sys.argv[3])}))" \
@@ -270,7 +270,7 @@ send_question_answer() {
 
 send_permission_answer() {
   local reply="$1" tier="$2" request_id="$3" message="$4"
-  curl -sf --connect-timeout 5 -m "$PERLA_TURN_TIMEOUT" -X POST "$DAEMON/api/permission" \
+  curl -sf --connect-timeout 5 -m "$ASUNA_TURN_TIMEOUT" -X POST "$DAEMON/api/permission" \
     -H "Content-Type: application/json" \
     -H "Authorization: Bearer $LOCAL_TOKEN" \
     -d "$(python3 -c "import json,sys; print(json.dumps({'tier': int(sys.argv[1]), 'request_id': sys.argv[2], 'reply': sys.argv[3], 'message': sys.argv[4]}))" \
@@ -306,7 +306,7 @@ main() {
 
   if [ "$mode" = "hotkey" ]; then
     local choice
-    choice="$(printf 'Tier 1\nTier 2\n' | noctalia dmenu -p "$PERLA_NAME")" || exit 0
+    choice="$(printf 'Tier 1\nTier 2\n' | noctalia dmenu -p "$ASUNA_NAME")" || exit 0
     case "$choice" in
       "Tier 1") mode="voice"; tier=1 ;;
       "Tier 2") mode="voice"; tier=2 ;;
@@ -315,10 +315,10 @@ main() {
   fi
 
   if [ "$mode" = "voice" ]; then
-    local audio_file="/tmp/$PERLA_NAME-input.wav"
+    local audio_file="/tmp/$ASUNA_NAME-input.wav"
     capture_audio "$audio_file"
 
-    log "Sending audio to Perla..."
+    log "Sending audio to Asuna..."
     local result
     result="$(send_voice "$audio_file" "$tier")" || {
       local rc=$?
@@ -352,7 +352,7 @@ main() {
 
       # Longer window than the opener — answering a question properly takes
       # more than five seconds.
-      local reply_file="/tmp/$PERLA_NAME-reply.wav"
+      local reply_file="/tmp/$ASUNA_NAME-reply.wav"
       capture_reply "$reply_file" 12
 
       # "Missed" covers both ways an answer can fail to arrive: nothing was
@@ -383,13 +383,13 @@ main() {
           local held="That was a permission prompt, and I'm not deciding that for you. Nothing was allowed."
           log "Missed answer on a permission prompt - leaving it undecided."
           speak_via_daemon "$held"
-          notify -u low "$PERLA_NAME" "$held"
+          notify -u low "$ASUNA_NAME" "$held"
           echo "$held"
           return 0
         fi
 
         # A question is recoverable: answer it with a nudge so the model stops
-        # waiting and carries on with its own best guess. This is why Perla can
+        # waiting and carries on with its own best guess. This is why Asuna can
         # be allowed to ask in the first place — an over-ask costs an
         # interruption, not a dead turn. Only nudge once, or a model that keeps
         # asking would loop (and pay another 12s recording every round).
@@ -397,7 +397,7 @@ main() {
           local miss="I didn't catch that."
           log "Already nudged once - ending the turn rather than asking again."
           speak_via_daemon "$miss"
-          notify -u low "$PERLA_NAME" "$miss"
+          notify -u low "$ASUNA_NAME" "$miss"
           echo "$miss"
           return 0
         fi
@@ -426,7 +426,7 @@ main() {
         # A reject needs the same explicit instruction the web card sends.
         # OpenCode hands the message to the model, which then acknowledges in
         # its own voice; without it the turn can end on a bare "(no response)"
-        # and a spoken refusal reads as Perla having ignored the user.
+        # and a spoken refusal reads as Asuna having ignored the user.
         if [ "$decision" = "reject" ]; then
           message="The user rejected this action by voice (they said '$answer_text'). Do not retry it. Acknowledge briefly and move on."
         else
@@ -446,14 +446,14 @@ main() {
 
     echo "$response"
     speak_via_daemon "$response"
-    notify -u low "$PERLA_NAME" "$response"
+    notify -u low "$ASUNA_NAME" "$response"
     return 0
   fi
 
   # Text mode (e.g. called directly with input text)
   if [ -z "$input" ]; then
     log "No input provided."
-    notify "$PERLA_NAME" "No input."
+    notify "$ASUNA_NAME" "No input."
     exit 1
   fi
 
@@ -464,12 +464,12 @@ main() {
     exit 1
   }
 
-  # A text turn is non-interactive — `perla text 2 '<task>'` is how the nightly
+  # A text turn is non-interactive — `asuna text 2 '<task>'` is how the nightly
   # jobs run — so there is nobody here to answer a prompt. The old code just
   # printed the (empty) text field and walked away, which also left the prompt
   # PENDING: a question then blocks this tier's session until the 10-minute
   # auto-dismiss, and a permission has no timer at all and stalls every later
-  # turn. So report what Perla wanted to ask, then clear it.
+  # turn. So report what Asuna wanted to ask, then clear it.
   #
   # Nothing is decided on the user's behalf. A question is simply thrown away.
   # A permission has no neutral dismiss — rejecting is the only way to release
@@ -482,13 +482,13 @@ main() {
     prompt="$(echo "$result" | voice_prompt)"
 
     if [ "$blocked" = "question" ]; then
-      printf '%s needs input, which a text turn cannot ask for:\n' "$PERLA_NAME"
+      printf '%s needs input, which a text turn cannot ask for:\n' "$ASUNA_NAME"
       printf '  %s\n' "$prompt"
       dismiss_question "$tier" "$request_id" >/dev/null || \
         log "WARNING: could not dismiss question $request_id"
       printf '(thrown away, so the session is not left blocked)\n'
     else
-      printf '%s asked for permission, which a text turn cannot grant — nothing was allowed:\n' "$PERLA_NAME"
+      printf '%s asked for permission, which a text turn cannot grant — nothing was allowed:\n' "$ASUNA_NAME"
       printf '  %s\n' "$prompt"
       send_permission_answer "reject" "$tier" "$request_id" \
         "No user was present to answer this: it came from a non-interactive text turn. The user neither approved nor refused it, and the action must not be retried. Acknowledge briefly." >/dev/null || \
@@ -502,7 +502,7 @@ main() {
 
   echo "$response"
   speak_via_daemon "$response"
-  notify -u low "$PERLA_NAME" "$response"
+  notify -u low "$ASUNA_NAME" "$response"
 }
 
 main "$@"

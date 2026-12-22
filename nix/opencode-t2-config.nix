@@ -1,9 +1,9 @@
 # Builder for the OpenCode Tier 2 config (full mode).
 #
-# Tier 2 is Perla's unrestricted tier: the primary agent is the stock
+# Tier 2 is Asuna's unrestricted tier: the primary agent is the stock
 # opencode one (superpowers plugin included, NO blanket permission denies —
 # it can ask to edit/bash/etc., "full mode"). What the tier-2 config FIXES
-# is tool access: it enables the same local Perla MCP servers Tier 1 has
+# is tool access: it enables the same local Asuna MCP servers Tier 1 has
 # (obsidian, view-screen, reminders, system-action), which a hand-managed
 # ~/.config/opencode/opencode.json couldn't be trusted to keep in sync.
 #
@@ -13,7 +13,7 @@
 # Kept as a pure function (no pkgs/lib) so a throwaway test can evaluate it
 # with a stub homeDirectory and assert the resulting JSON.
 #
-# filesDir has a default because the File handling text moved to perla.nix
+# filesDir has a default because the File handling text moved to asuna.nix
 # (tier2-instructions.md) when `instructions` below became path-based; old
 # callers/tests may still pass it.
 { homeDirectory, model, filesDir ? null }:
@@ -26,10 +26,10 @@ builtins.toJSON {
   # Full mode: superpowers workflow skills are available here (unlike Tier 1).
   plugin = [ "superpowers@git+https://github.com/obra/superpowers.git" ];
 
-  # Tier 2 previously had NO system prompt at all — Perla's identity was only
+  # Tier 2 previously had NO system prompt at all — Asuna's identity was only
   # ever a paste into the first user message, so it was the tier most exposed
   # to losing her voice as a conversation grew. Both halves are now installed
-  # as files by perla.nix and listed here by PATH, re-sent on every request:
+  # as files by asuna.nix and listed here by PATH, re-sent on every request:
   #   1. the shared persona (identity/personality), and
   #   2. the Full Mode file-handling rules (tier2-instructions.md).
   #
@@ -37,8 +37,8 @@ builtins.toJSON {
   # file path, glob, or URL, and silently skips one that matches nothing.
   # Inline text (the old builtins.readFile form) loads nothing at all.
   instructions = [
-    "${homeDirectory}/.config/perla/persona.md"
-    "${homeDirectory}/.config/perla/tier2-instructions.md"
+    "${homeDirectory}/.config/asuna/persona.md"
+    "${homeDirectory}/.config/asuna/tier2-instructions.md"
   ];
 
   provider = {
@@ -59,7 +59,7 @@ builtins.toJSON {
   mcp = {
     obsidian = {
       type = "local";
-      command = [ "${homeDirectory}/.local/bin/perla-obsidian-mcp" ];
+      command = [ "${homeDirectory}/.local/bin/asuna-obsidian-mcp" ];
       environment = {
       # OpenCode's McpLocalConfig type spells this `environment`; a bare
       # `env` is the lsp key and is silently ignored here, so the
@@ -70,43 +70,43 @@ builtins.toJSON {
     };
     view-screen = {
       type = "local";
-      command = [ "${homeDirectory}/.local/bin/perla-view-screen-mcp" ];
+      command = [ "${homeDirectory}/.local/bin/asuna-view-screen-mcp" ];
       environment = {
       # OpenCode's McpLocalConfig type spells this `environment`; a bare
       # `env` is the lsp key and is silently ignored here, so the
       # server falls back to its own defaults.
-        PERLA_COMPANION_PORT = "8443";
+        ASUNA_COMPANION_PORT = "8443";
       };
     };
     file = {
       type = "local";
-      command = [ "${homeDirectory}/.local/bin/perla-file-mcp" ];
+      command = [ "${homeDirectory}/.local/bin/asuna-file-mcp" ];
       environment = {
       # OpenCode's McpLocalConfig type spells this `environment`; a bare
       # `env` is the lsp key and is silently ignored here, so the
       # server falls back to its own defaults.
-        PERLA_COMPANION_PORT = "8443";
-        PERLA_TIER = "2";
+        ASUNA_COMPANION_PORT = "8443";
+        ASUNA_TIER = "2";
       };
     };
     reminders = {
       type = "local";
-      command = [ "${homeDirectory}/.local/bin/perla-reminders-mcp" ];
+      command = [ "${homeDirectory}/.local/bin/asuna-reminders-mcp" ];
       environment = {
       # OpenCode's McpLocalConfig type spells this `environment`; a bare
       # `env` is the lsp key and is silently ignored here, so the
       # server falls back to its own defaults.
-        PERLA_COMPANION_PORT = "8443";
+        ASUNA_COMPANION_PORT = "8443";
       };
     };
     system-action = {
       type = "local";
-      command = [ "${homeDirectory}/.local/bin/perla-system-action-mcp" ];
+      command = [ "${homeDirectory}/.local/bin/asuna-system-action-mcp" ];
       environment = {
       # OpenCode's McpLocalConfig type spells this `environment`; a bare
       # `env` is the lsp key and is silently ignored here, so the
       # server falls back to its own defaults.
-        PERLA_COMPANION_PORT = "8443";
+        ASUNA_COMPANION_PORT = "8443";
       };
     };
   };

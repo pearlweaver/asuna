@@ -43,8 +43,8 @@ const path = require("path");
 const HERE = __dirname;
 const SRC = path.join(HERE, "..");
 
-const htmlSrc = fs.readFileSync(path.join(SRC, "ui", "perla-companion.html"), "utf8");
-const jsSrc = fs.readFileSync(path.join(SRC, "ui", "perla-companion.js"), "utf8");
+const htmlSrc = fs.readFileSync(path.join(SRC, "ui", "asuna-companion.html"), "utf8");
+const jsSrc = fs.readFileSync(path.join(SRC, "ui", "asuna-companion.js"), "utf8");
 
 // The parser and its browser-faithful focus() live in the sibling, so there is
 // one definition of both. Required here rather than copied: two parsers would be
@@ -491,8 +491,8 @@ if (navBuild) {
       repaints: repaints, doc: d,
     };
   }
-  const tierCommits = (s) => s.commits.filter((c) => c === "perla_active_tier=1" ||
-    c === "perla_active_tier=2");
+  const tierCommits = (s) => s.commits.filter((c) => c === "asuna_active_tier=1" ||
+    c === "asuna_active_tier=2");
 
   // --- 1. initialisation must NOT commit anything --------------------------
   // The shipped call order that makes this reachable: initAppState() calls
@@ -526,7 +526,7 @@ if (navBuild) {
   const used = stageNav(2, "history");
   used.nav.setDestination("chat");
   const usedCommits = tierCommits(used);
-  if (usedCommits.length === 1 && usedCommits[0] === "perla_active_tier=2") {
+  if (usedCommits.length === 1 && usedCommits[0] === "asuna_active_tier=2") {
     ok("Chat returns to the LAST USED tier (2), not a constant - and commits it exactly once");
   } else {
     bad("Chat returns to the last used tier",
@@ -554,7 +554,7 @@ if (navBuild) {
   moved.nav.setDestination("chat");
   const movedCommits = tierCommits(moved);
   if (movedRecorded === 2 && movedCommits.length === 2 &&
-      movedCommits[0] === "perla_active_tier=2" && movedCommits[1] === "perla_active_tier=2") {
+      movedCommits[0] === "asuna_active_tier=2" && movedCommits[1] === "asuna_active_tier=2") {
     ok("the recorded tier follows switchTier in both directions, so it is the last USED and not a frozen value");
   } else {
     bad("the recorded tier follows switchTier",
@@ -593,7 +593,7 @@ if (navBuild) {
   const btn = stageNav(1, "history");
   btn.nav.switchTier(2);
   const btnCommits = tierCommits(btn);
-  if (btnCommits.length === 1 && btnCommits[0] === "perla_active_tier=2" &&
+  if (btnCommits.length === 1 && btnCommits[0] === "asuna_active_tier=2" &&
       btn.repaints.length === 1 && btn.repaints[0] === 2 &&
       btn.nav.getLast() === 2 && btn.nav.getActive() === 2 &&
       btn.closed.length === 0 && btn.state.output.innerHTML === "log-of-tier-2") {
@@ -729,7 +729,7 @@ function stageRail(collapsed, opts) {
   };
   const state = {
     sidebar: sidebar, sidebarCollapsed: collapsed, sidebarChosen: false, document: fakeDoc,
-    SIDEBAR_KEY: "perla_sidebar_collapsed",
+    SIDEBAR_KEY: "asuna_sidebar_collapsed",
     localStorage: {
       setItem: (k, v) => { if (opts.storageThrows) throw new Error("blocked"); commits.push(k + "=" + v); },
     },
@@ -775,7 +775,7 @@ if (applyFn && toggleFn) {
   const t = stageRail(false);
   t.toggle();
   if (t.sidebar.dataset.collapsed === "true" && t.app.dataset.collapsed === "true" &&
-      t.state.sidebarChosen === true && t.commits.join(",") === "perla_sidebar_collapsed=1" && t.hides === 1) {
+      t.state.sidebarChosen === true && t.commits.join(",") === "asuna_sidebar_collapsed=1" && t.hides === 1) {
     ok("toggleSidebar() collapses both elements, records that the person chose, commits it for the next load, and drops any open tooltip");
   } else {
     bad("toggleSidebar() collapses, records the choice, commits and hides the tooltip",
@@ -784,7 +784,7 @@ if (applyFn && toggleFn) {
   }
   t.toggle();
   if (t.sidebar.dataset.collapsed === "false" && t.app.dataset.collapsed === "false" &&
-      t.commits.join(",") === "perla_sidebar_collapsed=1,perla_sidebar_collapsed=0") {
+      t.commits.join(",") === "asuna_sidebar_collapsed=1,asuna_sidebar_collapsed=0") {
     ok("a second toggle expands again and commits 0, so the two states round-trip");
   } else {
     bad("a second toggle expands again and commits 0",

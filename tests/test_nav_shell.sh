@@ -41,7 +41,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-JS="$HERE/../ui/perla-companion.js"
+JS="$HERE/../ui/asuna-companion.js"
 
 # SIDEBAR REDESIGN (one layout, two widths). The collapsed rail used to be a 256px
 # panel parked behind padding-left and translateX, opened by :hover and

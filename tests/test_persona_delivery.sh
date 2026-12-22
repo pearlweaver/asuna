@@ -5,20 +5,20 @@
 # `instructions` list. That key takes PATHS (or globs/URLs), not text: every
 # entry is resolved as a path pattern, so a 17KB prompt matched nothing and
 # was skipped silently. The model saw the stock OpenCode prompt instead of
-# Perla's, with no warning anywhere.
+# Asuna's, with no warning anywhere.
 #
-# The second half: agent.perla was never selected (no default_agent), so its
+# The second half: agent.asuna was never selected (no default_agent), so its
 # permission block was dead config. Selecting it makes the agent's
 # `bash: deny` active, which strips bash from the tool list and trips the Zen
-# free-tier 403 documented in perla.nix. Both the top-level and the agent
+# free-tier 403 documented in asuna.nix. Both the top-level and the agent
 # block must therefore keep bash at "ask".
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$HERE/.."
-NIX="$REPO/nix/perla.nix"
+NIX="$REPO/nix/asuna.nix"
 T2="$REPO/nix/opencode-t2-config.nix"
-AGENT="$REPO/prompts/perla-agent.md"
+AGENT="$REPO/prompts/asuna-agent.md"
 
 pass=0; fail=0
 ok()  { echo "  PASS  $1"; pass=$((pass + 1)); }
@@ -57,11 +57,11 @@ def emit(name, good):
     print(("yes" if good else "no ") + "\t" + name)
 
 t1 = block_after(nix, 'xdg.configFile."opencode/opencode-t1.json"')
-emit("the Tier 1 config block is present in perla.nix", t1 is not None)
+emit("the Tier 1 config block is present in asuna.nix", t1 is not None)
 t1 = t1 or ""
 
-emit("Tier 1 selects the perla agent (default_agent)",
-     re.search(r'default_agent\s*=\s*"perla"', t1) is not None)
+emit("Tier 1 selects the asuna agent (default_agent)",
+     re.search(r'default_agent\s*=\s*"asuna"', t1) is not None)
 
 instr = list_after(t1, "instructions = [") or ""
 emit("Tier 1 instructions entries are paths, not inline text",
@@ -69,21 +69,21 @@ emit("Tier 1 instructions entries are paths, not inline text",
 emit("Tier 1 lists the installed persona path",
      "cfg.persona_prompt" in instr)
 emit("Tier 1 lists the installed AGENTS.md path",
-     ".config/perla/AGENTS.md" in instr)
+     ".config/asuna/AGENTS.md" in instr)
 
-perla = block_after(block_after(t1, "agent = {") or "", "perla = {") or ""
-perm = block_after(perla, "permission = {") or ""
+asuna = block_after(block_after(t1, "agent = {") or "", "asuna = {") or ""
+perm = block_after(asuna, "permission = {") or ""
 m = re.search(r'bash\s*=\s*"([^"]+)"', perm)
-emit("the perla agent's bash permission keeps the tool (ask)",
+emit("the asuna agent's bash permission keeps the tool (ask)",
      bool(m) and m.group(1) == "ask")
 
 frontmatter = agent.split("---", 2)[1] if agent.startswith("---") else ""
 m = re.search(r'^\s*bash:\s*(\S+)', frontmatter, re.M)
-emit("perla-agent.md's bash permission is ask",
+emit("asuna-agent.md's bash permission is ask",
      bool(m) and m.group(1) == "ask")
 
-tier2 = block_after(nix, 'home.file.".config/perla/tier2-instructions.md"') or ""
-emit("tier2-instructions.md is installed by perla.nix", bool(tier2))
+tier2 = block_after(nix, 'home.file.".config/asuna/tier2-instructions.md"') or ""
+emit("tier2-instructions.md is installed by asuna.nix", bool(tier2))
 emit("tier2-instructions.md carries the Full Mode rules",
      "File handling (Full Mode)" in tier2)
 emit("tier2-instructions.md has files_dir filled in",
@@ -93,9 +93,9 @@ t2instr = list_after(t2, "instructions = [") or ""
 emit("Tier 2 instructions entries are paths, not inline text",
      "builtins.readFile" not in t2instr)
 emit("Tier 2 lists the installed persona path",
-     ".config/perla/persona.md" in t2instr)
+     ".config/asuna/persona.md" in t2instr)
 emit("Tier 2 lists the installed tier2-instructions.md path",
-     ".config/perla/tier2-instructions.md" in t2instr)
+     ".config/asuna/tier2-instructions.md" in t2instr)
 PY
 )
 tab=$'\t'
@@ -117,8 +117,8 @@ try:
     cfg = json.loads(json.load(sys.stdin))
 except Exception:
     print("bad"); raise SystemExit
-want = ["/home/u/.config/perla/persona.md",
-        "/home/u/.config/perla/tier2-instructions.md"]
+want = ["/home/u/.config/asuna/persona.md",
+        "/home/u/.config/asuna/tier2-instructions.md"]
 print("yes" if cfg.get("instructions") == want else "no")
 ')
   [ "$generated" = "yes" ] \

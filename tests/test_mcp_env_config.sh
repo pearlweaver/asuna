@@ -6,7 +6,7 @@
 # ignored — no validation error — so every env var the server needs is dropped
 # and the process falls back to its own defaults.
 #
-# That is how PERLA_TIER went missing: the file MCP defaulted it to 0, the
+# That is how ASUNA_TIER went missing: the file MCP defaulted it to 0, the
 # daemon's `if tier in (1, 2)` never matched, no staged-file record was ever
 # written, and send_file silently produced "file": null in the web UI.
 set -uo pipefail
@@ -14,7 +14,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # tests/ -> repo root. Both Nix files live under nix/.
 REPO="$HERE/.."
-T1="$REPO/nix/perla.nix"
+T1="$REPO/nix/asuna.nix"
 T2="$REPO/nix/opencode-t2-config.nix"
 
 pass=0; fail=0
@@ -54,7 +54,7 @@ PY
     bad "$label: no mcp server declares 'env'" "offending lines: $(echo "$offenders" | tr '\n' ' ')"
   fi
 
-  # And positively: the mcp blocks must actually pass PERLA_TIER through.
+  # And positively: the mcp blocks must actually pass ASUNA_TIER through.
   if grep -q "environment = {" "$f"; then
     ok "$label: uses 'environment' for mcp env vars"
   else
@@ -66,15 +66,15 @@ done
 # deployed OpenCode configs must not carry a bare `env` key on an mcp server.
 echo
 echo "=== the deployed configs (skipped if the tier dir is absent) ==="
-for d in /run/user/$UID/perla/t1-config/opencode/opencode.json \
-         /run/user/$UID/perla/t2-config/opencode/opencode.json; do
+for d in /run/user/$UID/asuna/t1-config/opencode/opencode.json \
+         /run/user/$UID/asuna/t2-config/opencode/opencode.json; do
   [ -f "$d" ] || { echo "  SKIP  $d not present"; continue; }
   res=$(python3 - "$d" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 mcp = d.get("mcp") or {}
 wrong = [n for n, c in mcp.items() if isinstance(c, dict) and "env" in c and "environment" not in c]
-tiers = {n: (c.get("environment") or {}).get("PERLA_TIER") for n, c in mcp.items() if isinstance(c, dict)}
+tiers = {n: (c.get("environment") or {}).get("ASUNA_TIER") for n, c in mcp.items() if isinstance(c, dict)}
 print(("OK" if not wrong else "BAD:" + ",".join(sorted(wrong))) + "|" + json.dumps(tiers))
 PY
 )
@@ -84,7 +84,7 @@ PY
   else
     bad "$(basename "$(dirname "$d")"): no mcp server uses a bare 'env' key" "$verdict"
   fi
-  echo "        PERLA_TIER per server: $tiers"
+  echo "        ASUNA_TIER per server: $tiers"
 done
 
 echo
