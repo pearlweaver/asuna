@@ -528,7 +528,7 @@ class _RingAction extends StatelessWidget {
               ),
             ),
             child: CustomPaint(
-              size: Size.square(_size * .46),
+              size: Size.square(_size * .72),
               painter: _GlyphPainter(glyph: glyph, color: foreground),
             ),
           ),

@@ -691,10 +691,13 @@ class _GlyphRing extends StatelessWidget {
           shape: BoxShape.circle,
           border: Border.all(color: sao.hairline),
         ),
-        child: CustomPaint(
-          painter: _GlyphPainter(
-            glyph: glyph,
-            color: onTap == null ? sao.muted : sao.text,
+        child: Transform.scale(
+          scale: 1.6,
+          child: CustomPaint(
+            painter: _GlyphPainter(
+              glyph: glyph,
+              color: onTap == null ? sao.muted : sao.text,
+            ),
           ),
         ),
       ),

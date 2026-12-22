@@ -407,7 +407,7 @@ class _TtsStop extends StatelessWidget {
           shape: BoxShape.circle,
           border: Border.all(color: sao.selection),
         ),
-        child: Container(width: 7, height: 7, color: sao.selection),
+        child: Container(width: 10, height: 10, color: sao.selection),
       ),
     );
   }

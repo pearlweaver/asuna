@@ -455,7 +455,7 @@ class _CircleGlyphPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final center = size.center(Offset.zero);
-    final radius = size.shortestSide * .16;
+    final radius = size.shortestSide * .26;
     final stroke = Paint()
       ..color = color
       ..style = PaintingStyle.stroke

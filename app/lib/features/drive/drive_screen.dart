@@ -768,8 +768,11 @@ class _GlyphRing extends StatelessWidget {
           color: selected ? sao.selection : Colors.transparent,
           border: Border.all(color: selected ? sao.selection : sao.hairline),
         ),
-        child: CustomPaint(
-          painter: _GlyphPainter(glyph: glyph, color: color),
+        child: Transform.scale(
+          scale: 1.6,
+          child: CustomPaint(
+            painter: _GlyphPainter(glyph: glyph, color: color),
+          ),
         ),
       ),
     );

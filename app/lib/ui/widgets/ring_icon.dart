@@ -119,7 +119,7 @@ class _Ring extends StatelessWidget {
             width: 1,
           ),
         ),
-        child: SvgPicture.asset(asset, width: size * 0.45),
+        child: SvgPicture.asset(asset, width: size * 0.72),
       ),
     );
     final label = tooltip;

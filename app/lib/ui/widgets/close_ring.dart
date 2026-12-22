@@ -52,7 +52,7 @@ class _CrossPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final center = size.center(Offset.zero);
-    final radius = size.shortestSide * .18;
+    final radius = size.shortestSide * .26;
     final paint = Paint()
       ..color = color
       ..strokeWidth = 1
