@@ -26,6 +26,11 @@ class JustAudioTtsPlayer implements TtsPlayer {
   @override
   Future<void> speak({required String text, String? audioUrl}) async {
     if (audioUrl == null) return;
+    await playClip(audioUrl);
+  }
+
+  @override
+  Future<void> playClip(String audioUrl) async {
     _ensureMediaKit();
     final player = _player ??= AudioPlayer();
     final token = _token();

@@ -39,11 +39,15 @@ class _RecordingApi extends ApiClient {
 /// Records what the shell asks the speech seam to play.
 class _RecordingTts implements TtsPlayer {
   final List<({String text, String? audioUrl})> spoken = [];
+  final List<String> clips = [];
 
   @override
   Future<void> speak({required String text, String? audioUrl}) async {
     spoken.add((text: text, audioUrl: audioUrl));
   }
+
+  @override
+  Future<void> playClip(String audioUrl) async => clips.add(audioUrl);
 
   @override
   Future<void> stop() async {}
@@ -231,7 +235,8 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('history-voice-turn.wav')));
     await tester.pump();
-    expect(tts.spoken.single.audioUrl, '/api/voice/turn.wav');
+    expect(tts.clips.single, '/api/voice/turn.wav');
+    expect(tts.spoken, isEmpty);
 
     await tester.tap(find.byKey(const ValueKey('history-file-abc')));
     await tester.pumpAndSettle();

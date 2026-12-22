@@ -8,6 +8,20 @@ import 'package:perla/core/audio/tts_player.dart';
 
 import '../../helpers/fake_api.dart';
 
+/// A URL player stand-in that records clip URLs instead of touching audio.
+class _RecordingClipPlayer implements TtsPlayer {
+  final List<String> clips = [];
+
+  @override
+  Future<void> playClip(String audioUrl) async => clips.add(audioUrl);
+
+  @override
+  Future<void> speak({required String text, String? audioUrl}) async {}
+
+  @override
+  Future<void> stop() async {}
+}
+
 void main() {
   late Dio dio;
   late DioAdapter adapter;
@@ -36,6 +50,24 @@ void main() {
     expect(player, isA<DaemonTtsPlayer>());
     await player.speak(text: 'hi');
     await player.stop();
+  });
+
+  test('a local Linux source replays clips by URL, never through '
+      'speak-local', () async {
+    final clip = _RecordingClipPlayer();
+    final player = createTtsPlayer(
+      isLinux: true,
+      isLocalSource: true,
+      api: fakeApi(adapter, token: 'tok'),
+      baseUrl: () => 'http://127.0.0.1:8443',
+      token: () => 'tok',
+      createUrlPlayer: () => clip,
+    );
+    expect(player, isA<DaemonTtsPlayer>());
+
+    // No /api/speak-local mock is registered: posting there would throw.
+    await player.playClip('/api/voice/turn.wav');
+    expect(clip.clips, ['/api/voice/turn.wav']);
   });
 
   test('a remote source plays the returned audio url', () {

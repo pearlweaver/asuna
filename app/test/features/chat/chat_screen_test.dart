@@ -155,6 +155,7 @@ class _FakeRecorder implements VoiceRecorder {
 
 class _FakeTts implements TtsPlayer {
   final List<({String text, String? audioUrl})> spoken = [];
+  final List<String> clips = [];
   int stops = 0;
   Completer<void>? _playing;
 
@@ -165,6 +166,9 @@ class _FakeTts implements TtsPlayer {
     // [stop] is called - like real playback waiting for the end of the clip.
     return (_playing ??= Completer<void>()).future;
   }
+
+  @override
+  Future<void> playClip(String audioUrl) async => clips.add(audioUrl);
 
   @override
   Future<void> stop() async {

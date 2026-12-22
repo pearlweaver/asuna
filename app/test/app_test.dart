@@ -75,6 +75,9 @@ class _NoopTtsPlayer implements TtsPlayer {
   Future<void> speak({required String text, String? audioUrl}) async {}
 
   @override
+  Future<void> playClip(String audioUrl) async {}
+
+  @override
   Future<void> stop() async {}
 }
 
