@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:perla/app.dart';
+import 'package:perla/core/audio/sfx.dart';
 import 'package:perla/core/clock.dart';
 import 'package:perla/core/notifications/flutter_notification_backend.dart';
 import 'package:perla/core/notifications/notification_service.dart';
@@ -16,6 +17,7 @@ import 'package:perla/data/db/app_database.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  Sfx.instance = AssetSfxPlayer();
 
   // The cache and the outbox live in one SQLite file in the app's support
   // directory; `perla.sqlite` is created on first run.

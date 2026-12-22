@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import 'package:perla/core/audio/sfx.dart';
 import 'package:perla/data/queue/send_item.dart';
 import 'package:perla/ui/theme/sao_theme.dart';
 
@@ -453,7 +454,7 @@ class _AttachmentChip extends StatelessWidget {
             ),
           ),
           GestureDetector(
-            onTap: onRemove,
+            onTap: withClick(onRemove),
             behavior: HitTestBehavior.opaque,
             child: Padding(
               // The glyph is 11 px; the padding makes the tap target usable.
@@ -510,7 +511,7 @@ class _RingAction extends StatelessWidget {
         button: true,
         label: tooltip,
         child: GestureDetector(
-          onTap: onTap,
+          onTap: withClick(onTap),
           behavior: HitTestBehavior.opaque,
           child: Container(
             width: _size,

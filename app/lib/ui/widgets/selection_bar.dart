@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/audio/sfx.dart';
 import '../theme/sao_theme.dart';
 
 /// Connector triangle for the selected row: a left-pointing isosceles triangle
@@ -58,7 +59,7 @@ class SaoSelectionRow extends StatelessWidget {
     final foreground = selected ? sao.onSelection : sao.text;
 
     final row = GestureDetector(
-      onTap: onTap,
+      onTap: withClick(onTap),
       behavior: HitTestBehavior.opaque,
       child: Container(
         key: const ValueKey('selection-row'),

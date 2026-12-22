@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:perla/core/api/api_exception.dart';
+import 'package:perla/core/audio/sfx.dart';
 import 'package:perla/core/auth/auth_controller.dart';
 import 'package:perla/core/settings/settings_repository.dart';
 import 'package:perla/ui/theme/sao_theme.dart';
@@ -230,7 +231,7 @@ class _UnlockButton extends StatelessWidget {
     final textColor = busy ? sao.muted : sao.selectionText;
     return GestureDetector(
       key: const ValueKey('gate-submit'),
-      onTap: busy ? null : onTap,
+      onTap: withClick(busy ? null : onTap),
       behavior: HitTestBehavior.opaque,
       child: Container(
         height: 42,

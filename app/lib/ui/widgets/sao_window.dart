@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/audio/sfx.dart';
 import '../theme/sao_theme.dart';
 import 'panel.dart';
 import 'section_label.dart';
@@ -180,7 +181,7 @@ class _CircleAction extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: GestureDetector(
-        onTap: onTap,
+        onTap: withClick(onTap),
         behavior: HitTestBehavior.opaque,
         child: Container(
           key: containerKey,

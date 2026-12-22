@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:perla/core/api/api_exception.dart';
 import 'package:perla/data/models/drive.dart';
 import 'package:perla/data/repositories/cached.dart';
+import 'package:perla/core/audio/sfx.dart';
 import 'package:perla/ui/theme/sao_theme.dart';
 import 'package:perla/ui/widgets/sao_window.dart';
 import 'package:perla/ui/widgets/section_label.dart';
@@ -758,7 +759,7 @@ class _GlyphRing extends StatelessWidget {
         ? sao.onSelection
         : sao.text;
     return GestureDetector(
-      onTap: onTap,
+      onTap: withClick(onTap),
       behavior: HitTestBehavior.opaque,
       child: Container(
         width: _size,

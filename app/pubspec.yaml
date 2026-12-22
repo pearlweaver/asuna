@@ -45,6 +45,7 @@ flutter:
   uses-material-design: false
   assets:
     - assets/icons/
+    - assets/sounds/
   fonts:
     - family: SAOUI
       fonts:

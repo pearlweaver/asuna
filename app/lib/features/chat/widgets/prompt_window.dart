@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:perla/core/audio/sfx.dart';
 import 'package:perla/data/models/turn_outcome.dart';
 import 'package:perla/data/queue/send_queue.dart';
 import 'package:perla/ui/theme/sao_theme.dart';
@@ -369,7 +370,7 @@ class _PromptAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: onTap,
+      onTap: withClick(onTap),
       behavior: HitTestBehavior.opaque,
       child: Container(
         height: 36,

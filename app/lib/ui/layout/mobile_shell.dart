@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:perla/core/audio/sfx.dart';
 import 'package:perla/ui/theme/sao_theme.dart';
 import 'package:perla/ui/widgets/ring_icon.dart';
 import 'package:perla/ui/widgets/section_label.dart';
@@ -55,9 +56,11 @@ class MobileShell extends ConsumerWidget {
                   const Spacer(),
                   GestureDetector(
                     key: const ValueKey('tier-badge-toggle'),
-                    onTap: () => ref
-                        .read(shellControllerProvider.notifier)
-                        .selectTier(tier == 1 ? 2 : 1),
+                    onTap: withClick(
+                      () => ref
+                          .read(shellControllerProvider.notifier)
+                          .selectTier(tier == 1 ? 2 : 1),
+                    ),
                     behavior: HitTestBehavior.opaque,
                     child: TierBadge(
                       key: const ValueKey('shell-tier-badge'),

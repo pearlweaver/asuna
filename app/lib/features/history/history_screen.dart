@@ -6,6 +6,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import 'package:perla/data/models/history.dart';
 import 'package:perla/data/repositories/cached.dart';
+import 'package:perla/core/audio/sfx.dart';
 import 'package:perla/ui/theme/sao_theme.dart';
 import 'package:perla/ui/widgets/panel.dart';
 import 'package:perla/ui/widgets/section_label.dart';
@@ -553,7 +554,7 @@ class _GlyphRing extends StatelessWidget {
   Widget build(BuildContext context) {
     final sao = context.sao;
     return GestureDetector(
-      onTap: onTap,
+      onTap: withClick(onTap),
       behavior: HitTestBehavior.opaque,
       child: Container(
         width: size,

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:perla/core/providers.dart';
 import 'package:perla/data/models/turn_outcome.dart';
 import 'package:perla/features/chat/chat_message.dart';
+import 'package:perla/core/audio/sfx.dart';
 import 'package:perla/ui/theme/sao_theme.dart';
 import 'package:perla/ui/widgets/panel.dart';
 import 'package:perla/ui/widgets/sao_window.dart';
@@ -217,7 +218,7 @@ class _MediaRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: GestureDetector(
-        onTap: onTap,
+        onTap: withClick(onTap),
         behavior: HitTestBehavior.opaque,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),

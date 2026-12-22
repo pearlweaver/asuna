@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:perla/core/audio/sfx.dart';
 import 'package:perla/ui/theme/sao_theme.dart';
 
 /// A hairline ring with a painted X - the dismiss action for panels and
@@ -24,7 +25,7 @@ class CloseRing extends StatelessWidget {
       button: true,
       label: 'Close',
       child: GestureDetector(
-        onTap: onTap,
+        onTap: withClick(onTap),
         behavior: HitTestBehavior.opaque,
         child: Padding(
           // Ring + padding keeps the tap target at 44 px minimum.

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:perla/core/api/api_exception.dart';
 import 'package:perla/data/models/reminders.dart';
 import 'package:perla/data/repositories/cached.dart';
+import 'package:perla/core/audio/sfx.dart';
 import 'package:perla/ui/theme/sao_theme.dart';
 import 'package:perla/ui/widgets/panel.dart';
 import 'package:perla/ui/widgets/sao_window.dart';
@@ -446,7 +447,7 @@ class _DueChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final sao = context.sao;
     return GestureDetector(
-      onTap: onTap,
+      onTap: withClick(onTap),
       behavior: HitTestBehavior.opaque,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
@@ -682,7 +683,7 @@ class _GlyphRing extends StatelessWidget {
   Widget build(BuildContext context) {
     final sao = context.sao;
     return GestureDetector(
-      onTap: onTap,
+      onTap: withClick(onTap),
       behavior: HitTestBehavior.opaque,
       child: Container(
         width: size,

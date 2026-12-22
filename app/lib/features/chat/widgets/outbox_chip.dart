@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:perla/features/chat/chat_message.dart';
+import 'package:perla/core/audio/sfx.dart';
 import 'package:perla/ui/theme/sao_theme.dart';
 
 /// The status chip of one message bubble.
@@ -88,7 +89,7 @@ class _ChipAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: onTap,
+      onTap: withClick(onTap),
       behavior: HitTestBehavior.opaque,
       child: Container(
         // Generous vertical padding: a 9 px label alone is a tiny tap target.

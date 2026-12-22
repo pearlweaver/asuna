@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../../core/audio/sfx.dart';
 import '../theme/sao_theme.dart';
 
 /// A circular SAO ring button around an SVG icon.
@@ -104,7 +105,7 @@ class _Ring extends StatelessWidget {
   Widget build(BuildContext context) {
     final sao = context.sao;
     final ring = GestureDetector(
-      onTap: onTap,
+      onTap: withClick(onTap),
       behavior: HitTestBehavior.opaque,
       child: Container(
         key: containerKey,
