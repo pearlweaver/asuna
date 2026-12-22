@@ -27,6 +27,16 @@ ASUNA_TTS_TIMEOUT = int(os.environ.get("ASUNA_TTS_TIMEOUT", "30"))
 # the JSON body and only falls back to its own `--length-scale` when the field
 # is absent — sending it explicitly is what keeps the rate pinned.
 ASUNA_TTS_LENGTH_SCALE = float(os.environ.get("ASUNA_TTS_LENGTH_SCALE", "1.1"))
+# RVC voice conversion (asuna-rvc unit): piper synthesises the sentence, this
+# second warm stage turns it into Asuna's voice. On by default - the voice is
+# the product - and a dead converter degrades to piper's audio, never silence.
+ASUNA_RVC_URL = os.environ.get("ASUNA_RVC_URL", "http://127.0.0.1:5067/convert")
+ASUNA_RVC_ENABLED = os.environ.get("ASUNA_RVC_ENABLED", "1").strip().lower() not in (
+    "0", "false", "no", "off",
+)
+# A sentence converts at 1-3x its duration on CPU; this is a cap on a hung
+# service, not a latency budget.
+ASUNA_RVC_TIMEOUT = int(os.environ.get("ASUNA_RVC_TIMEOUT", "120"))
 ASUNA_VAULT = os.environ.get("ASUNA_VAULT", os.path.expanduser("~/Documents/Obsidian/Asuna"))
 ASUNA_PERSONA = os.environ.get("ASUNA_PERSONA", os.path.expanduser("~/.config/asuna/persona.md"))
 # Persona delivery. The persona is a system prompt now (see each tier's

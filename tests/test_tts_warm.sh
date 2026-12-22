@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Guards for the warm TTS service (spec: docs/superpowers/specs/2026-10-14-tts-latency-design.md).
+# Guards for the warm TTS service (spec: docs/superpowers/specs/2026-10-14-tts-latency-design.md)
+# and the RVC conversion stage that follows it (spec: docs/superpowers/specs/
+# 2026-12-23-asuna-rebrand-voice-avatar-call-design.md, Part B).
 #
 # Reads asuna.nix as TEXT and matches attributes by brace-depth, so it tracks
 # the file as it moves.
@@ -38,7 +40,7 @@ PY="$WORK/daemon.py"
 # missing fact is a FAIL rather than a silently-skipped check.
 collect() {
   python3 - "$NIX" > "$WORK/nix.txt" <<'PY'
-import sys
+import re, sys
 
 src = open(sys.argv[1]).read()
 
@@ -256,17 +258,51 @@ fact("CLOSURE_RECURSES", "concatMap piperClosure" in clean)
 fact("CLOSURE_START", "piperClosure (piperClosure" not in clean
                       and "piperClosure = p: [ p ] ++ lib.concatMap piperClosure" in clean)
 
+# The RVC conversion stage is the second warm service in the chain. Its unit
+# gets the same treatment as piper's: loopback is the only thing between the
+# LAN and an open conversion endpoint, and a crashed converter must restart.
+rvc = block_after(clean, in_string, "systemd.user.services.asuna-rvc")
+fact("RVC_UNIT_FOUND", rvc is not None)
+if rvc is not None:
+    for key in ('Restart = "on-failure"', "RestartSec = 5", "Install.WantedBy",
+                "default.target"):
+        fact(f"RVC_UNIT_HAS[{key}]", key in rvc)
+    fact("RVC_UNIT_LOOPBACK", "--host 127.0.0.1" in rvc)
+    fact("RVC_UNIT_NOT_WILDCARD", not any(
+        bad_host in rvc for bad_host in ("--host 0.0.0.0", "--host ::", "--host=0.0.0.0")))
+    # Same single-source-of-truth rule as the piper port: the unit binds the
+    # variable, never a repeated literal.
+    fact("RVC_UNIT_USES_PORT", "toString asunaRvcPort" in rvc)
+fact("RVC_PORT_BINDING", "asunaRvcPort = 5067;" in clean)
+
 # The site-packages directory moves when python moves. A hardcoded "python3.14"
 # would ImportError on the next nixpkgs bump, behind a green suite.
 fact("SITE_DERIVED", "asunaTtsSite" in unit and "python3.14" not in unit)
 fact("SITE_FROM_INTERPRETER", "lib.versions.majorMinor pkgs.python3.version" in clean)
 
 comp = block_after(clean, in_string, "systemd.user.services.asuna-companion") or ""
-# The companion must WANT the tts unit, never hard-couple it: a dead TTS
-# service has to degrade to audio:null, not stop the daemon booting.
-fact("COMP_WANTS", "Wants" in comp and "asuna-tts.service" in comp)
-fact("COMP_REQUIRES", "Requires" in comp and "asuna-tts.service" in comp)
+
+def attr_list(text, key):
+    """The contents of `key = [ ... ];`, or "" when the key is absent.
+
+    Matching the LIST matters: a bare `"asuna-rvc.service" in comp` is also
+    satisfied by the After list (and `"Wants" in comp` by Install.WantedBy),
+    so dropping the dependency from Wants while keeping After stayed green.
+    """
+    m = re.search(re.escape(key) + r"\s*=\s*\[([^\]]*)\]", text)
+    return m.group(1) if m else ""
+
+wants = attr_list(comp, "Wants")
+requires = attr_list(comp, "Requires")
+# The companion must WANT both speech units, never hard-couple them: a dead
+# TTS or RVC service has to degrade to audio:null or piper audio, not stop the
+# daemon booting.
+fact("COMP_WANTS_TTS", "asuna-tts.service" in wants)
+fact("COMP_WANTS_RVC", "asuna-rvc.service" in wants)
+fact("COMP_REQUIRES_TTS", "asuna-tts.service" in requires)
+fact("COMP_REQUIRES_RVC", "asuna-rvc.service" in requires)
 fact("COMP_TTS_URL", "ASUNA_TTS_URL" in comp and "asunaTtsPort" in comp)
+fact("COMP_RVC_URL", "ASUNA_RVC_URL" in comp)
 # ASUNA_VOICE must reach the daemon; it was silently falling back to the
 # hardcoded default because asuna.env is not read by the unit.
 fact("COMP_VOICE", "ASUNA_VOICE=${cfg.voice_model}" in comp)
@@ -315,9 +351,20 @@ assert_fact CLOSURE_RECURSES        "piperClosure recurses" "closure is not recu
 assert_fact CLOSURE_START           "piperClosure starts at piper-tts itself" "piperClosure definition changed"
 assert_fact SITE_DERIVED            "PYTHONPATH is derived, not a literal python3.14" "asunaTtsSite missing or python3.14 hardcoded"
 assert_fact SITE_FROM_INTERPRETER   "site path comes from the interpreter version" "majorMinor derivation missing"
-assert_fact COMP_WANTS              "asuna-companion Wants asuna-tts.service" "no Wants on the tts unit"
-assert_not_fact COMP_REQUIRES     "asuna-companion does not hard-couple asuna-tts.service" "a hard coupling would make a dead TTS unit fatal"
+assert_fact RVC_UNIT_FOUND          "asuna.nix defines systemd.user.services.asuna-rvc" "unit block not found"
+for key in 'Restart = "on-failure"' 'RestartSec = 5' 'Install.WantedBy' 'default.target'; do
+  assert_fact "RVC_UNIT_HAS[$key]" "asuna-rvc has $key" "not present in the unit block"
+done
+assert_fact RVC_UNIT_LOOPBACK       "asuna-rvc binds loopback only" "--host 127.0.0.1 absent"
+assert_fact RVC_UNIT_NOT_WILDCARD   "asuna-rvc never binds a wildcard address" "a non-loopback --host is present"
+assert_fact RVC_PORT_BINDING        "asunaRvcPort is 5067" "port binding missing or changed"
+assert_fact RVC_UNIT_USES_PORT      "asuna-rvc derives its port, not a literal" "toString asunaRvcPort absent from the unit"
+assert_fact COMP_WANTS_TTS          "asuna-companion Wants asuna-tts.service" "no Wants on the tts unit"
+assert_fact COMP_WANTS_RVC          "asuna-companion Wants asuna-rvc.service" "no Wants on the rvc unit"
+assert_not_fact COMP_REQUIRES_TTS "asuna-companion does not hard-couple asuna-tts.service" "a hard coupling would make a dead TTS unit fatal"
+assert_not_fact COMP_REQUIRES_RVC "asuna-companion does not hard-couple asuna-rvc.service" "a hard coupling would make a dead RVC unit fatal"
 assert_fact COMP_TTS_URL            "asuna-companion receives ASUNA_TTS_URL (derived port)" "env var missing from the unit"
+assert_fact COMP_RVC_URL            "asuna-companion receives ASUNA_RVC_URL" "env var missing from the unit"
 assert_fact COMP_VOICE              "asuna-companion receives ASUNA_VOICE (latent-bug fix)" "ASUNA_VOICE missing from the unit"
 
 # Source-level guards on the daemon. Same discipline as the Nix half: comments
@@ -355,21 +402,30 @@ print("FOUND" if g else "MISSING")
 if g:
     body = code_only(g)
     # The regression guard that matters: the voice model must never be re-loaded
-    # by spawning piper again. `subprocess` is NOT itself banned — the mux step
-    # legitimately shells out to ffmpeg. What is being protected against is the
-    # piper binary, its --model flag, and the --output-raw PCM pipe the old
-    # body used. (The brief's own draft banned the bare word "subprocess",
-    # which its own ffmpeg mux step satisfies — so it could never go green.)
-    print(f"NO_PIPER_SUBPROCESS={'piper' not in body and '--model' not in body and 'output-raw' not in body}")
-    # generate_tts must route synthesis through the warm service. It reaches
-    # ASUNA_TTS_URL via the _tts_wav transport helper rather than by naming the
-    # env var itself, so either counts — what must not happen is going back to
-    # inlining a synthesis call.
-    print(f"USES_URL={'ASUNA_TTS_URL' in body or '_tts_wav' in body}")
+    # by spawning piper again, and torch must never be imported into the daemon
+    # (the RVC stack lives in its own unit). `subprocess` is NOT itself banned
+    # — the mux step legitimately shells out to ffmpeg. What is protected
+    # against is the piper binary, its --model flag, the --output-raw PCM pipe
+    # the old body used, and a direct torch import.
+    print(f"NO_DIRECT_ENGINE={'piper' not in body and '--model' not in body and 'output-raw' not in body and 'torch' not in body}")
+    # generate_tts routes synthesis through the warm service via _tts_wav and
+    # conversion through _rvc_wav rather than naming the env vars itself, so
+    # either counts — what must not happen is inlining a synthesis or
+    # conversion call.
+    print(f"USES_TTS={'ASUNA_TTS_URL' in body or '_tts_wav' in body}")
+    print(f"USES_RVC={'ASUNA_RVC_URL' in body or '_rvc_wav' in body}")
+    # The order IS the pipeline: piper synthesises first, RVC converts after.
+    # Conversion before synthesis would have nothing to convert.
+    at, ar = body.find("_tts_wav"), body.find("_rvc_wav")
+    print(f"ORDER={at >= 0 and ar >= 0 and at < ar}")
     # Writes must land via os.replace so a crash mid-mux cannot leave a
     # truncated mp3 that send_file would happily serve.
     print(f"ATOMIC={'os.replace' in body}")
+    # The temp wav is written before both stages can fail; every exit path
+    # must remove it.
+    print(f"GENERATE_CLEANUP={'finally' in body and 'os.unlink' in body}")
 print(f"CONFIG_URL={'ASUNA_TTS_URL' in src}")
+print(f"CONFIG_RVC_URL={'ASUNA_RVC_URL' in src}")
 
 s = take("speak_locally")
 print("SPEECH_FOUND" if s else "SPEECH_MISSING")
@@ -378,9 +434,11 @@ if s:
     # Assert on the exact string the old body shelled out to, not the bare
     # word "piper" — the word also occurs in prose, which would make the
     # guard permanently red and therefore meaningless.
-    print(f"SPEECH_NO_PIPER={'piper --model' not in sbody}")
-    # The hotkey path paid the same ~2.3 s model reload as generate_tts did.
-    print(f"SPEECH_USES_HELPER={'_tts_wav' in sbody}")
+    print(f"SPEECH_NO_DIRECT_ENGINE={'piper --model' not in sbody and 'torch' not in sbody}")
+    # The hotkey path paid the same ~2.3 s model reload as generate_tts did,
+    # and it gets the same RVC stage with the same fallback.
+    print(f"SPEECH_USES_TTS={'_tts_wav' in sbody}")
+    print(f"SPEECH_USES_RVC={'_rvc_wav' in sbody}")
     # pw-play needs a file path now instead of a raw pipe, so every exit path
     # must remove it or each hotkey turn leaks a wav.
     print(f"SPEECH_CLEANUP={'finally' in sbody and 'os.unlink' in sbody}")
@@ -388,27 +446,42 @@ PYX
   grep -q '^FOUND$' "$WORK/py.txt" \
     && ok "generate_tts is present in the daemon" \
     || bad "generate_tts is present in the daemon" "function not found"
-  grep -q 'NO_PIPER_SUBPROCESS=True' "$WORK/py.txt" \
-    && ok "generate_tts no longer spawns piper" \
-    || bad "generate_tts no longer spawns piper" "still shells out — the 2.3 s model load is back"
-  grep -q 'USES_URL=True' "$WORK/py.txt" \
+  grep -q 'NO_DIRECT_ENGINE=True' "$WORK/py.txt" \
+    && ok "generate_tts never invokes piper or torch directly" \
+    || bad "generate_tts never invokes piper or torch directly" "still shells out to piper or imports torch"
+  grep -q 'USES_TTS=True' "$WORK/py.txt" \
     && ok "generate_tts uses ASUNA_TTS_URL" \
     || bad "generate_tts uses ASUNA_TTS_URL" "no reference to the env var or the transport helper"
+  grep -q 'USES_RVC=True' "$WORK/py.txt" \
+    && ok "generate_tts uses ASUNA_RVC_URL" \
+    || bad "generate_tts uses ASUNA_RVC_URL" "no reference to the env var or the conversion helper"
+  grep -q 'ORDER=True' "$WORK/py.txt" \
+    && ok "generate_tts converts AFTER synthesis" \
+    || bad "generate_tts converts AFTER synthesis" "_rvc_wav must follow _tts_wav"
   grep -q 'ATOMIC=True' "$WORK/py.txt" \
     && ok "generate_tts writes via os.replace" \
     || bad "generate_tts writes via os.replace" "non-atomic write can serve a truncated mp3"
+  grep -q 'GENERATE_CLEANUP=True' "$WORK/py.txt" \
+    && ok "generate_tts removes its temp wav on every path" \
+    || bad "generate_tts removes its temp wav on every path" "temp wav leaks per failed turn"
   grep -q 'CONFIG_URL=True' "$WORK/py.txt" \
     && ok "daemon reads ASUNA_TTS_URL at module scope" \
     || bad "daemon reads ASUNA_TTS_URL at module scope" "config line missing"
+  grep -q 'CONFIG_RVC_URL=True' "$WORK/py.txt" \
+    && ok "daemon reads ASUNA_RVC_URL at module scope" \
+    || bad "daemon reads ASUNA_RVC_URL at module scope" "config line missing"
   grep -q 'SPEECH_FOUND' "$WORK/py.txt" \
     && ok "speak_locally is present in the daemon" \
     || bad "speak_locally is present in the daemon" "function not found"
-  grep -q 'SPEECH_NO_PIPER=True' "$WORK/py.txt" \
-    && ok "speak_locally no longer spawns piper" \
-    || bad "speak_locally no longer spawns piper" "still shells out — the hotkey still pays the model reload"
-  grep -q 'SPEECH_USES_HELPER=True' "$WORK/py.txt" \
+  grep -q 'SPEECH_NO_DIRECT_ENGINE=True' "$WORK/py.txt" \
+    && ok "speak_locally never invokes piper or torch directly" \
+    || bad "speak_locally never invokes piper or torch directly" "still shells out to piper or imports torch"
+  grep -q 'SPEECH_USES_TTS=True' "$WORK/py.txt" \
     && ok "speak_locally routes through the warm transport" \
     || bad "speak_locally routes through the warm transport" "not using _tts_wav"
+  grep -q 'SPEECH_USES_RVC=True' "$WORK/py.txt" \
+    && ok "speak_locally converts through the warm RVC service" \
+    || bad "speak_locally converts through the warm RVC service" "not using _rvc_wav"
   grep -q 'SPEECH_CLEANUP=True' "$WORK/py.txt" \
     && ok "speak_locally removes its temp wav on every path" \
     || bad "speak_locally removes its temp wav on every path" "temp wav leaks per hotkey turn"

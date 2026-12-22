@@ -1,10 +1,11 @@
 """Speech: markdown-to-prose flattening, TTS transport and STT.
 
 speech_text() turns a markdown reply into prose fit for TTS (code is described,
-not read). generate_tts() synthesises that prose to an mp3 through the warm
-asuna-tts service and speak_locally() plays it on the local speakers;
-transcribe_audio() is the one whisper-cli STT path shared by local and phone
-voice.
+not read). generate_tts() synthesises that prose through the warm asuna-tts
+service, converts it to Asuna's voice through asuna-rvc (falling back to the
+piper audio), muxes it to an mp3, and speak_locally() plays it on the local
+speakers; transcribe_audio() is the one whisper-cli STT path shared by local
+and phone voice.
 """
 import json
 import os
@@ -17,6 +18,9 @@ import uuid
 
 from .config import (
     ASUNA_AUDIO_DIR,
+    ASUNA_RVC_ENABLED,
+    ASUNA_RVC_TIMEOUT,
+    ASUNA_RVC_URL,
     ASUNA_TTS_LENGTH_SCALE,
     ASUNA_TTS_TIMEOUT,
     ASUNA_TTS_URL,
@@ -36,6 +40,8 @@ from .config import (
 _TTS_COLD_SLEEPS = (0.5, 1.0, 1.5, 2.0)
 # Timestamp of the last "TTS service unreachable" warning, for rate limiting.
 _TTS_WARN_LAST = 0.0
+# Same, for the RVC conversion stage.
+_RVC_WARN_LAST = 0.0
 
 
 def _describe_code_block(body, lang):
@@ -330,6 +336,57 @@ def _tts_wav(text):
     return None
 
 
+def _rvc_wav(wav):
+    """Convert piper's WAV to Asuna's voice, or None to keep the piper audio.
+
+    The asuna-rvc service holds the RVC model warm (the model load is seconds
+    to tens of seconds, so it can never happen per turn) and speaks the same
+    loopback-HTTP protocol as asuna-tts: raw WAV in, WAV out.
+
+    None is the answer for EVERY failure - disabled, empty input, refused
+    connect, timeout, non-200, empty body - because this stage is an
+    enhancement, not the reply itself: the caller falls back to piper's WAV.
+    A conversion problem must never silence the turn or raise into the
+    request handler.
+    """
+    if not wav or not ASUNA_RVC_ENABLED:
+        return None
+    req = urllib.request.Request(
+        ASUNA_RVC_URL, data=wav,
+        headers={"Content-Type": "audio/wav"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=ASUNA_RVC_TIMEOUT) as resp:
+            converted = resp.read()
+    except Exception as e:
+        _warn_rvc_unreachable(e)
+        return None
+    if not converted:
+        _warn_rvc_unreachable("empty response body")
+        return None
+    return converted
+
+
+def _warn_rvc_unreachable(exc):
+    """Log the first RVC failure, then stay quiet for a minute.
+
+    Same reasoning as _warn_tts_unreachable: a stopped asuna-rvc unit would
+    otherwise write one warning per turn, which trains the reader to ignore
+    the journal.
+    """
+    global _RVC_WARN_LAST
+    now = time.time()
+    if now - _RVC_WARN_LAST < 60:
+        return
+    _RVC_WARN_LAST = now
+    print(
+        f"WARNING: RVC conversion failed at {ASUNA_RVC_URL}: {exc}; "
+        "using piper audio",
+        flush=True,
+    )
+
+
 def _warn_tts_unreachable(exc):
     """Log the first unreachable-service failure, then stay quiet for a minute.
 
@@ -362,6 +419,9 @@ def generate_tts(text):
     wav = _tts_wav(spoken)
     if not wav:
         return None
+    # RVC is an enhancement layered on piper, so a failed conversion keeps
+    # piper's WAV: the reply is never silenced by the converter.
+    wav = _rvc_wav(wav) or wav
 
     os.makedirs(ASUNA_AUDIO_DIR, exist_ok=True)
     audio_id = str(uuid.uuid4())
@@ -420,6 +480,9 @@ def speak_locally(text):
     wav = _tts_wav(spoken)
     if not wav:
         return False
+    # Same fallback as generate_tts: convert in Asuna's voice when the RVC
+    # service answers, and speak piper's audio when it does not.
+    wav = _rvc_wav(wav) or wav
     # The service returns a WAV container, so pw-play needs a path rather than
     # the raw s16le it used to read off a pipe. Removed on every exit path, or
     # each hotkey turn leaks a file into ASUNA_AUDIO_DIR.
