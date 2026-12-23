@@ -21,7 +21,12 @@
       "${homeDirectory}/Pictures"
     ];
 
-    voice_model = "en_US-libritts_r-medium";
+    # The authentic voice lines: 330 recorded WAVs plus their
+    # translations_index.csv, deployed from assets/voices/asuna. The daemon
+    # reads the index from here and serves one clip per reply at
+    # /api/clip/<id>; there is no synthesized speech.
+    clips_dir = "${homeDirectory}/.config/asuna/voices";
+
     whisper_model = "tiny";
     whisper_lang = "en";
 
@@ -29,27 +34,6 @@
     # The VRM model the daemon serves at /api/avatar/vrm (bearer-auth).
     # Deployed beside the avatar page under ~/.config/asuna/avatar/.
     vrm_model = "${homeDirectory}/.config/asuna/avatar/asuna.vrm";
-
-    # === RVC voice conversion (piper's WAV -> Asuna's voice) ===
-    #
-    # The daemon speaks to the warm asuna-rvc service over loopback; the RVC
-    # unit itself needs the voice model, its FAISS index and the HuBERT/rmvpe
-    # assets. The .pth and .index are unzipped from YuukiAsuna.zip by the Nix
-    # activation; the assets are downloaded on first start.
-    rvc_enabled = true;
-    rvc_url = "http://127.0.0.1:5067/convert";
-    # CPU RVC runs about 10x slower than realtime on this laptop, so a long
-    # reply can take minutes; the daemon falls back to piper only on failure.
-    rvc_timeout_seconds = 300;
-    rvc_model = "${homeDirectory}/.local/share/asuna/rvc/models/YuukiAsuna.pth";
-    rvc_index = "${homeDirectory}/.local/share/asuna/rvc/models/added_IVF281_Flat_nprobe_1_YuukiAsuna_v2.index";
-    rvc_assets = "${homeDirectory}/.local/share/asuna/rvc/assets";
-    # Quality knobs (design defaults): rmvpe pitch tracking, half-strength
-    # index blend, 0.33 protect for consonants, no transposition.
-    rvc_f0_method = "rmvpe";
-    rvc_index_rate = 0.5;
-    rvc_protect = 0.33;
-    rvc_pitch = 0;
 
     opencode_model = "opencode/deepseek-v4.1-flash-free";
     ollama_model = "qwen2.5:3b";

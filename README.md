@@ -12,12 +12,13 @@ This repo is Asuna's home. The machine that runs it is configured by
 | Path | What it is |
 |---|---|
 | `nix/` | Deployment. `asuna.nix` is the home-manager module (installed files, env vars, the MCP servers, the systemd units, the sops secret declarations); `asuna-config.nix` holds the settings, which reach the daemon purely as `ASUNA_*` environment variables; `opencode-t2-config.nix` builds Tier 2's OpenCode config. See [`nix/README.md`](nix/README.md) for the deployed-path map. |
-| `daemon/` | The daemon. `asuna-companion.py` is the thin launcher; `asuna_companion/` is the package it starts (OpenCode sessions, STT, TTS, the Drive, vault logging, reminders). See [`daemon/asuna_companion/README.md`](daemon/asuna_companion/README.md) for module ownership. |
+| `daemon/` | The daemon. `asuna-companion.py` is the thin launcher; `asuna_companion/` is the package it starts (OpenCode sessions, STT, the clip voice catalog, the Drive, vault logging, reminders). See [`daemon/asuna_companion/README.md`](daemon/asuna_companion/README.md) for module ownership. |
 | `client/` | `asuna.sh`, the local hotkey/voice client. |
 | `mcp/` | The four local MCP servers (`asuna-*-mcp.py`: view-screen, file, reminders, system-action). |
 | `tools/` | `asuna-textify.py` (document converter loaded by the daemon as a sibling file) and `asuna-reminder-check.py` (the reminder delivery job). |
 | `ui/` | The web companion UI sources (`asuna-companion.html/css/js`, assembled into one file at build time) and `asuna.jpg`, the avatar shown in the companion UI. |
 | `prompts/` | `asuna-agent.md`, `persona.md` and `tier1-instructions.md` (see [The prompts are not dev docs](#the-prompts-are-not-dev-docs)). |
+| `assets/` | Data the deployment installs: `voices/asuna/` is the recorded voice catalog (330 WAVs + `translations_index.csv`). |
 | `tests/` | The test suite (see [Tests](#tests)). |
 | `docs/` | Design and plan notes under `docs/superpowers/`; gitignored scratch, not part of the deployed tree. |
 | `flake.nix` | Exposes `homeManagerModules.default` so the module can be consumed as an input. |
@@ -89,7 +90,7 @@ surface (asuna.sh / web UI / phone)
       → POST to opencode serve :13101 (tier 1) or :13102 (tier 2)
       → an ask() → /api/question, or a permission → /api/permission
          (the turn stays parked; the client answers and the turn resumes)
-      → piper              (TTS, voice only)
+      → clips              (one recorded reaction, voice only)
       → log_request(...)   (appends to the vault's Conversations/)
       → is_memory_worthy(...) (maybe write Short-Term memory)
 ```
@@ -261,13 +262,12 @@ trigger a spurious memory write.
 
 | Unit | Role |
 |---|---|
-| `asuna-companion` | **the daemon.** Owns both OpenCode sessions, STT, TTS, the Drive, and vault logging. Port `8443`. |
+| `asuna-companion` | **the daemon.** Owns both OpenCode sessions, STT, the clip voice catalog, the Drive, and vault logging. Port `8443`. |
 | `asuna-t1` | persistent `opencode serve --port 13101` |
-| `asuna-tts` | warm piper synthesis on `127.0.0.1:5066` |
 | `asuna-wakeword` | `wyoming-openwakeword` on `tcp://127.0.0.1:10400` |
 | `asuna-wakeword-listener` | feeds the wake-word server, default phrase `hey_jarvis` |
 | `asuna-promote` (timer) | daily Tier 2 job: short-term → long-term memory |
-| `asuna-reminder-check` (timer) | every 5 min, fires due reminders via the daemon's speak endpoint |
+| `asuna-reminder-check` (timer) | every 5 min, fires due reminders as desktop notifications |
 
 There is **no `asuna-t2` unit** — Tier 2 is spawned on demand by the daemon.
 
@@ -281,13 +281,13 @@ restart**, so `systemctl --user reload-or-restart` is usually unnecessary.
 
 ### The daemon's HTTP surface
 
-`do_GET`: `/api/health`, `/api/avatar`, `/api/voice/*`, `/api/audio/*`,
+`do_GET`: `/api/health`, `/api/avatar`, `/api/voice/*`, `/api/clip/*`,
 `/api/screenshot/*`, `/api/files/*`, `/api/history/days`, `/api/history/day`,
 `/api/session/check`, `/api/scoped-commands`, `/api/reminders`,
 `/api/drive/{list,download,view}`.
 
 `do_POST`: `/api/gate`, `/api/text`, `/api/voice`, `/api/elevate`,
-`/api/speak-local`, `/api/question`, `/api/permission`, `/api/transcribe`,
+`/api/question`, `/api/permission`, `/api/transcribe`,
 `/api/interrupt`, `/api/quick-action`, `/api/scoped-command`,
 `/api/internal/{restart,screenshot,send-file,list-files,system-action}`,
 `/api/drive/{mkdir,delete,restore,copy,move,upload,add-to-chat}`.
@@ -364,8 +364,10 @@ stylesheet names are installed by `~/nixos-config/system/modules/fonts.nix`.
 - `asuna.sh` is the local hotkey/voice client and sources the same env file the
   daemon uses, with a **client-side twin of the turn cap**. If the two disagree
   you get truncated turns — change both.
-- TTS strips code blocks and drops timestamp artefacts before speaking (piper
-  reciting code character-by-character is useless). Code is described, not read.
+- There is no synthesized speech any more: Asuna's voice is the recorded clip
+  catalog (`assets/voices/asuna`, deployed to `ASUNA_CLIPS_DIR`). The model may
+  end a reply with one `[[reaction:tag]]`; the daemon strips it and attaches
+  `clip: "/api/clip/<id>"` to the payload. Whisper STT is unchanged.
 
 ## Gotchas
 

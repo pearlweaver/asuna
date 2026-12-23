@@ -1,0 +1,331 @@
+﻿Index,Original Filename,Japanese,English Translation,New Filename
+1,00000_PartyCommand.wav,了解,Roger,001 - Roger.wav
+2,00020_TransfarImmediantely.wav,分かったわ,Got it,002 - Got it.wav
+3,00100_Good.wav,頑張ろうね,Let's do our best,003 - Let's do our best.wav
+4,00120_GetGood.wav,頼りにしてるよ,I'm counting on you,004 - I'm counting on you.wav
+5,00200_Praise.wav,頑張ってるね,You're doing great,005 - You're doing great.wav
+6,00220_GetPraise.wav,いい感じだよ,Looking good,006 - Looking good.wav
+7,00300_HP30Avator.wav,もっとやれるわ,You can do even better,007 - You can do even better.wav
+8,00320_DeathOfAvator.wav,えへへ,Hehe (giggle),008 - Hehe (giggle).wav
+9,00330_AbnormalStateOfAvator.wav,ありがとう,Thank you,009 - Thank you.wav
+10,00350_DownByAvator.wav,さすがだね,As expected of you,010 - As expected of you.wav
+11,00370_LevelUpOfAvator.wav,素敵,Wonderful,011 - Wonderful.wav
+12,00400_HP30OfPrincipal.wav,ふふっ,Hehe (chuckle),012 - Hehe (chuckle).wav
+13,00420_DeathOfPrincipal.wav,嬉しいな,I'm so happy,013 - I'm so happy.wav
+14,00430_LevelUpOfPrincipal.wav,頑張るね,I'll do my best,014 - I'll do my best.wav
+15,00450_PraiseForPrincipal.wav,ヒットポイントに気をつけて,Watch your HP,015 - Watch your HP.wav
+16,00500_WinBoss.wav,下がったほうがいいわ,You should fall back,016 - You should fall back.wav
+17,00510_EasyWin.wav,嘘、こんなことって,"No way, how could this happen","017 - No way, how could this happen.wav"
+18,00540_NormalWin.wav,大丈夫,Are you okay,018 - Are you okay.wav
+19,00570_HardWin.wav,回復しましょう,Let's heal up,019 - Let's heal up.wav
+20,00600_LevelUpMyself.wav,さすがね,Impressive,020 - Impressive.wav
+21,00601_BoB_Win.wav,私も負けられないわ,I can't lose either,021 - I can't lose either.wav
+22,00602_BoB_Lose.wav,レベルアップ、おめでとう,Congrats on leveling up,022 - Congrats on leveling up.wav
+23,00700_General0.wav,キリト君、体力に注意してね,"Kirito, watch your health","023 - Kirito, watch your health.wav"
+24,00710_General1.wav,キリト君、回復しよう,"Kirito, let's heal up","024 - Kirito, let's heal up.wav"
+25,00720_General2.wav,ごめんなさい、守れなかった,"I'm sorry, I couldn't protect you","025 - I'm sorry, I couldn't protect you.wav"
+26,00730_General3.wav,おめでとう、キリト君、私も頑張るよ,"Congrats Kirito, I'll do my best too","026 - Congrats Kirito, I'll do my best too.wav"
+27,00740_General4.wav,さすがキリト君,That's Kirito for you,027 - That's Kirito for you.wav
+28,00750_General5.wav,すごいね、ドキドキしちゃった,"Amazing, my heart was racing","028 - Amazing, my heart was racing.wav"
+29,00760_General6.wav,お疲れ様、目標達成だね,"Good job, objective complete","029 - Good job, objective complete.wav"
+30,00770_General7.wav,うん、絶好調,"Yeah, in top form","030 - Yeah, in top form.wav"
+31,00780_General8.wav,ちょっと簡単だったかな,Was that a little too easy,031 - Was that a little too easy.wav
+32,00790_General9.wav,あれ、もう終わっちゃったの,"Huh, it's already over","032 - Huh, it's already over.wav"
+33,00800_General10.wav,いい連携だったね,That was great teamwork,033 - That was great teamwork.wav
+34,01000_CallNearNormal.wav,この調子で行こうね,Let's keep this up,034 - Let's keep this up.wav
+35,01020_CallFarNormal.wav,順調順調,Smooth sailing,035 - Smooth sailing.wav
+36,01100_CallNearStrong.wav,大丈夫、怪我はない,"Are you okay, are you hurt","036 - Are you okay, are you hurt.wav"
+37,01120_CallFarStrong.wav,危なかったね,That was close,037 - That was close.wav
+38,01200_CallNearSad.wav,ヒットポイントの回復を忘れずにね,Don't forget to heal your HP,038 - Don't forget to heal your HP.wav
+39,01220_CallFarSad.wav,レベルアップしたよ,I leveled up,039 - I leveled up.wav
+40,02010_CallNearUCR001.wav,うーん,Ugh (defeated sigh),040 - Ugh (defeated sigh).wav
+41,02020_CallNearUCR002.wav,ふふっ,Hehe (chuckle),041 - Hehe (chuckle).wav
+42,02030_CallNearUCR003.wav,私たちならできるわ,We can do it,042 - We can do it.wav
+43,02040_CallNearUCR004.wav,どうかな,What do you think,043 - What do you think.wav
+44,02050_CallNearUCR005.wav,負けられないよ,I can't lose,044 - I can't lose.wav
+45,02060_CallNearUCR006.wav,信じてるからね,I believe in you,045 - I believe in you.wav
+46,02070_CallNearUCR007.wav,準備はいい,Are you ready,046 - Are you ready.wav
+47,02080_CallNearUCR008.wav,もう,Jeez,047 - Jeez.wav
+48,02090_CallNearUCR009.wav,私を信じて,Trust me,048 - Trust me.wav
+49,02100_CallNearUCR010.wav,あなたなら大丈夫,You'll be fine,049 - You'll be fine.wav
+50,02110_CallNearUCR011.wav,絶対に嫌,Absolutely not,050 - Absolutely not.wav
+51,02120_CallNearUCR012.wav,ねえ,Hey,051 - Hey.wav
+52,02130_CallNearUCR013.wav,あのね,"Hey, listen","052 - Hey, listen.wav"
+53,02140_CallNearUCR014.wav,ねえー,Hey (calling out),053 - Hey (calling out).wav
+54,02150_CallNearUCR015.wav,ちょっと,"Hey, wait","054 - Hey, wait.wav"
+55,02160_CallNearUCR016.wav,ねえ,Hey (strong),055 - Hey (strong).wav
+56,02170_CallNearUCR017.wav,君,You there,056 - You there.wav
+57,02180_CallNearUCR018.wav,ねえー,"Hey (far, strong)","057 - Hey (far, strong).wav"
+58,02190_CallNearUCR019.wav,ちょっとー,"Hey, wait (far)","058 - Hey, wait (far).wav"
+59,02200_CallNearUCR020.wav,ねえ,Hey (sad),059 - Hey (sad).wav
+60,02210_CallNearUCR021.wav,君,You there (sad),060 - You there (sad).wav
+61,02220_CallNearUCR022.wav,ねえー,"Hey (sad, far)","061 - Hey (sad, far).wav"
+62,02230_CallNearUCR023.wav,ちょっと,"Hey (wait, call)","062 - Hey (wait, call).wav"
+63,02240_CallNearUCR024.wav,シリカちゃん,Silica,063 - Silica.wav
+64,02250_CallNearUCR025.wav,私,Me,064 - Me.wav
+65,02260_CallNearUCR026.wav,レインちゃん,Rain,065 - Rain.wav
+66,02270_CallNearUCR027.wav,クレハ,Kureha,066 - Kureha.wav
+67,02280_CallNearUCR028.wav,ツェリスカ,Zeliska,067 - Zeliska.wav
+68,02290_CallNearUCR029.wav,イツキさん,Itsuki,068 - Itsuki.wav
+69,03000_CallFarMyself.wav,デイジーちゃん,Daisy,069 - Daisy.wav
+70,03010_CallFarUCR001.wav,パイソンさん,Python,070 - Python.wav
+71,03020_CallFarUCR002.wav,バザルト・ジョーさん,Bazalt Joe,071 - Bazalt Joe.wav
+72,03030_CallFarUCR003.wav,キリト君,Kirito,072 - Kirito.wav
+73,03040_CallFarUCR004.wav,アスナ,Asuna,073 - Asuna.wav
+74,03050_CallFarUCR005.wav,シノン,Sinon,074 - Sinon.wav
+75,03060_CallFarUCR006.wav,リーファちゃん,Leafa,075 - Leafa.wav
+76,03070_CallFarUCR007.wav,ユイちゃん,Yui,076 - Yui.wav
+77,03080_CallFarUCR008.wav,リズ,Liz,077 - Liz.wav
+78,03090_CallFarUCR009.wav,シリカちゃん,Silica,078 - Silica.wav
+79,03100_CallFarUCR010.wav,ユウキ,Yuuki,079 - Yuuki.wav
+80,03110_CallFarUCR011.wav,アルゴさん,Argo,080 - Argo.wav
+81,03120_CallFarUCR012.wav,クラインさん,Klein,081 - Klein.wav
+82,03130_CallFarUCR013.wav,エギルさん,Agil,082 - Agil.wav
+83,03140_CallFarUCR014.wav,ピナ,Pina,083 - Pina.wav
+84,03150_CallFarUCR015.wav,デス・ガン,Death Gun,084 - Death Gun.wav
+85,03160_CallFarUCR016.wav,シュピーゲルさん,Spiegel,085 - Spiegel.wav
+86,03170_CallFarUCR017.wav,レンさん,LLENN,086 - LLENN.wav
+87,03180_CallFarUCR018.wav,フカ次郎さん,Fukaziroh,087 - Fukaziroh.wav
+88,03190_CallFarUCR019.wav,ピトフーイさん,Pitohui,088 - Pitohui.wav
+89,03200_CallFarUCR020.wav,エムさん,M,089 - M.wav
+90,03210_CallFarUCR021.wav,プレミアちゃん,Premiere,090 - Premiere.wav
+91,03220_CallFarUCR022.wav,ストレアさん,Strea,091 - Strea.wav
+92,03230_CallFarUCR023.wav,フィリア,Philia,092 - Philia.wav
+93,03240_CallFarUCR024.wav,レインちゃん,Rain,093 - Rain.wav
+94,03250_CallFarUCR025.wav,私,Me,094 - Me.wav
+95,03260_CallFarUCR026.wav,レインちゃん,Rain,095 - Rain.wav
+96,03270_CallFarUCR027.wav,クレハ,Kureha,096 - Kureha.wav
+97,03280_CallFarUCR028.wav,ツェリスカ,Zeliska,097 - Zeliska.wav
+98,03290_CallFarUCR029.wav,イツキさん,Itsuki,098 - Itsuki.wav
+99,04000_CallSadMyself.wav,デイジーちゃん,Daisy,099 - Daisy.wav
+100,04010_CallSadUCR001.wav,パイソンさん,Python,100 - Python.wav
+101,04020_CallSadUCR002.wav,バザルト・ジョーさん,Bazalt Joe,101 - Bazalt Joe.wav
+102,04030_CallSadUCR003.wav,キリト君,Kirito,102 - Kirito.wav
+103,04040_CallSadUCR004.wav,アスナ,Asuna,103 - Asuna.wav
+104,04050_CallSadUCR005.wav,シノン,Sinon,104 - Sinon.wav
+105,04060_CallSadUCR006.wav,リーファちゃん,Leafa,105 - Leafa.wav
+106,04070_CallSadUCR007.wav,ユイちゃん,Yui,106 - Yui.wav
+107,04080_CallSadUCR008.wav,リズ,Liz,107 - Liz.wav
+108,04090_CallSadUCR009.wav,シリカちゃん,Silica,108 - Silica.wav
+109,04100_CallSadUCR010.wav,ユウキ,Yuuki,109 - Yuuki.wav
+110,04110_CallSadUCR011.wav,アルゴさん,Argo,110 - Argo.wav
+111,04120_CallSadUCR012.wav,クラインさん,Klein,111 - Klein.wav
+112,04130_CallSadUCR013.wav,エギルさん,Agil,112 - Agil.wav
+113,04150_CallSadUCR015.wav,ピナ,Pina,113 - Pina.wav
+114,04160_CallSadUCR016.wav,デス・ガン,Death Gun,114 - Death Gun.wav
+115,04170_CallSadUCR017.wav,シュピーゲルさん,Spiegel,115 - Spiegel.wav
+116,04180_CallSadUCR018.wav,レンさん,LLENN,116 - LLENN.wav
+117,04190_CallSadUCR019.wav,フカ次郎さん,Fukaziroh,117 - Fukaziroh.wav
+118,04200_CallSadUCR020.wav,ピトフーイさん,Pitohui,118 - Pitohui.wav
+119,04210_CallSadUCR021.wav,エムさん,M,119 - M.wav
+120,04220_CallSadUCR022.wav,プレミアちゃん,Premiere,120 - Premiere.wav
+121,04230_CallSadUCR023.wav,ストレアさん,Strea,121 - Strea.wav
+122,04240_CallSadUCR024.wav,フィリア,Philia,122 - Philia.wav
+123,04250_CallSadUCR025.wav,レインちゃん,Rain,123 - Rain.wav
+124,04260_CallSadUCR026.wav,私,Me,124 - Me.wav
+125,04270_CallSadUCR027.wav,レインちゃん,Rain,125 - Rain.wav
+126,04280_CallSadUCR028.wav,クレハ,Kureha,126 - Kureha.wav
+127,04290_CallSadUCR029.wav,ツェリスカ,Zeliska,127 - Zeliska.wav
+128,05000_FindOutEnemy.wav,イツキさん,Itsuki,128 - Itsuki.wav
+129,05020_TargetedByEnemy.wav,デイジーちゃん,Daisy,129 - Daisy.wav
+130,05040_VS_Sniper.wav,パイソンさん,Python,130 - Python.wav
+131,05050_VS_Strong.wav,バザルト・ジョーさん,Bazalt Joe,131 - Bazalt Joe.wav
+132,05060_VS_Invisible.wav,キリト君,Kirito,132 - Kirito.wav
+133,05070_VS_HighLevel.wav,アスナ,Asuna,133 - Asuna.wav
+134,05080_VS_Grenade.wav,シノン,Sinon,134 - Sinon.wav
+135,05090_VS_Omen.wav,リーファちゃん,Leafa,135 - Leafa.wav
+136,05100_FindOutNM.wav,ユイちゃん,Yui,136 - Yui.wav
+137,05110_FindOutBounty.wav,リズ,Liz,137 - Liz.wav
+138,05120_FindOutGimic.wav,ユウキ,Yuuki,138 - Yuuki.wav
+139,05130_FindOutItemBox.wav,アルゴさん,Argo,139 - Argo.wav
+140,05140_ArriveLocation.wav,クラインさん,Klein,140 - Klein.wav
+141,05150_GetRareItem.wav,エギルさん,Agil,141 - Agil.wav
+142,05200_DeathOfAlley.wav,ピナ,Pina,142 - Pina.wav
+143,05210_GetRecovery.wav,デス・ガン,Death Gun,143 - Death Gun.wav
+144,05220_GetBuff.wav,シュピーゲルさん,Spiegel,144 - Spiegel.wav
+145,05230_AbnormalStateBegin.wav,レンさん,LLENN,145 - LLENN.wav
+146,05240_AbnormalState.wav,フカ次郎さん,Fukaziroh,146 - Fukaziroh.wav
+147,05270_GetDebuff.wav,ピトフーイさん,Pitohui,147 - Pitohui.wav
+148,05280_GetHate_Help.wav,エムさん,M,148 - M.wav
+149,05300_GetHate_Provocation.wav,プレミアちゃん,Premiere,149 - Premiere.wav
+150,05320_HP30Myself.wav,ストレアさん,Strea,150 - Strea.wav
+151,05400_Damage_S.wav,フィリア,Philia,151 - Philia.wav
+152,05500_Damage_M.wav,レインちゃん,Rain,152 - Rain.wav
+153,05600_Damage_L.wav,ねえ、見て,"Hey, look","153 - Hey, look.wav"
+154,05700_Step.wav,エネミーを発見したわ,Enemy spotted,154 - Enemy spotted.wav
+155,05800_Jump.wav,気をつけて,Watch out,155 - Watch out.wav
+156,05820_UFG_Set.wav,ターゲットされたわ,I've been targeted,156 - I've been targeted.wav
+157,05830_UFG_Shot.wav,スナイパーよ、隠れて,"Sniper, take cover","157 - Sniper, take cover.wav"
+158,05840_UFG_Jump.wav,近寄らせないで,Don't let them get close,158 - Don't let them get close.wav
+159,05850_UFG_Rolling.wav,何か感じない,Don't you sense something,159 - Don't you sense something.wav
+160,05860_UFG_Pull.wav,近づかないほうがいいわ,We shouldn't get too close,160 - We shouldn't get too close.wav
+161,05900_Attack_S.wav,グレネードよ,Grenade,161 - Grenade.wav
+162,06000_Attack_M.wav,何か嫌な感じがするの,I have a bad feeling about this,162 - I have a bad feeling about this.wav
+163,06100_Attack_L.wav,注意して、ネームドエネミーよ,"Careful, it's a Named Enemy","163 - Careful, it's a Named Enemy.wav"
+164,06200_Skill_General.wav,賞金首がいたわ、準備は大丈夫,"Found a bounty target, are you ready","164 - Found a bounty target, are you ready.wav"
+165,06250_Skill_SpecialBulletForEnemy.wav,あれ、何かしら,"Huh, what is that","165 - Huh, what is that.wav"
+166,06270_Skill_SpecialBulletForAlly.wav,見て、トレジャーボックスだよ,"Look, a treasure box","166 - Look, a treasure box.wav"
+167,06290_Skill_Move.wav,よし、到着ね,"Alright, we've arrived","167 - Alright, we've arrived.wav"
+168,06300_Skill_Avoid.wav,うわぁ、レアアイテムだね、おめでとう,"Whoa, a rare item, congrats","168 - Whoa, a rare item, congrats.wav"
+169,06310_Skill_Recovery.wav,今助けるから,I'll save you right now,169 - I'll save you right now.wav
+170,06400_Gadget_General.wav,助かったわ,You saved me,170 - You saved me.wav
+171,06420_Gadget_Grenade.wav,もっと頑張れそう,I feel like I can keep going,171 - I feel like I can keep going.wav
+172,06440_Gadget_Mine.wav,うっ,Ngh (effort grunt),172 - Ngh (effort grunt).wav
+173,06500_Critical.wav,ぬっ,Ngh (hit grunt),173 - Ngh (hit grunt).wav
+174,06600_Defeat.wav,はぁ…はぁ…,Heavy breathing (panting),174 - Heavy breathing (panting).wav
+175,06630_Destroy.wav,うぅっ,Ugh (pain grunt),175 - Ugh (pain grunt).wav
+176,06700_StunOfEnemy.wav,やられた,They got me,176 - They got me.wav
+177,06710_PoisonOfEnemy.wav,誰か、ヘイトの分散を,"Someone, split the aggro","177 - Someone, split the aggro.wav"
+178,06720_BlazeOfEnemy.wav,こっちにも攻撃が来てるわ,Attacks are coming my way too,178 - Attacks are coming my way too.wav
+179,06730_SuppressionOfEnemy.wav,こっちよ,Over here,179 - Over here.wav
+180,06740_DownOfEnemy.wav,かかってきなさい,Bring it on,180 - Bring it on.wav
+181,06750_DebuffOfEnemy.wav,回復しなきゃ,I need to heal,181 - I need to heal.wav
+182,06760_PowerUpOfBoss.wav,いけない,Oh no,182 - Oh no.wav
+183,06770_SpecialAttackOfBoss.wav,うっ,Ugh (damage),183 - Ugh (damage).wav
+184,06780_HP60ofBoss.wav,ぐっ,Guh (damage),184 - Guh (damage).wav
+185,06790_HP50ofBoss.wav,いや,No,185 - No.wav
+186,06800_HP30ofBoss.wav,えっ,Huh,186 - Huh.wav
+187,06810_HP20ofBoss.wav,ああ,Ah,187 - Ah.wav
+188,06820_HP10ofBoss.wav,しまった,Darn it,188 - Darn it.wav
+189,06900_WeaponArts1_Begin.wav,うわあ,Whoa,189 - Whoa.wav
+190,06920_WeaponArts1.wav,きゃあ,Kyaa (scream),190 - Kyaa (scream).wav
+191,06940_WeaponArts1_End.wav,そんな,No way,191 - No way.wav
+192,06960_WeaponArts2_Begin.wav,はっ,Ha (attack),192 - Ha (attack).wav
+193,06980_WeaponArts2.wav,ふっ,Huh (attack),193 - Huh (attack).wav
+194,07000_WeaponArts2_End.wav,やっ,Yah (attack),194 - Yah (attack).wav
+195,07100_CollapseDeath.wav,とっ,Toh (attack),195 - Toh (attack).wav
+196,07110_Death.wav,しっ,Shih (attack),196 - Shih (attack).wav
+197,08000_Joy_0.wav,ふっ,Hup (attack),197 - Hup (attack).wav
+198,08001_Joy_1.wav,それ,Take that,198 - Take that.wav
+199,08002_Joy_2.wav,えい,Hyah,199 - Hyah.wav
+200,08003_Angry_0.wav,てい,Tey,200 - Tey.wav
+201,08004_Angry_1.wav,や,Ya (attack),201 - Ya (attack).wav
+202,08005_Angry_2.wav,はっ,Ha (attack),202 - Ha (attack).wav
+203,08006_Sadness_0.wav,たっ,Tah (attack),203 - Tah (attack).wav
+204,08007_Sadness_1.wav,てい,Hey (attack),204 - Hey (attack).wav
+205,08008_Sadness_2.wav,とりゃ,Torya (attack),205 - Torya (attack).wav
+206,08009_Pleasure_0.wav,やー,Yah (strong attack),206 - Yah (strong attack).wav
+207,08010_Pleasure_1.wav,えいっ,Eiy (strong attack),207 - Eiy (strong attack).wav
+208,08011_Pleasure_2.wav,やあー,Yaaah (strong attack),208 - Yaaah (strong attack).wav
+209,08012_Worry_0.wav,いけー,Go,209 - Go.wav
+210,08013_Worry_1.wav,いくわ,Here I go,210 - Here I go.wav
+211,08014_Worry_2.wav,任せて,Leave it to me,211 - Leave it to me.wav
+212,08015_Greeting_0.wav,決めるわ,I'll finish this,212 - I'll finish this.wav
+213,08016_Greeting_1.wav,させない,I won't let you,213 - I won't let you.wav
+214,08017_Greeting_2.wav,やあーっ,Yaaaah (skill attack),214 - Yaaaah (skill attack).wav
+215,08018_Surprise_0.wav,これで,With this,215 - With this.wav
+216,08019_Surprise_1.wav,撃ち抜く,I'll shoot right through,216 - I'll shoot right through.wav
+217,08020_Surprise_2.wav,サポートするね,I'll support you,217 - I'll support you.wav
+218,08021_Shy_0.wav,バフをかけるよ,Applying a buff,218 - Applying a buff.wav
+219,08022_Shy_1.wav,追いつけるかしら,Can you keep up,219 - Can you keep up.wav
+220,08023_Shy_2.wav,見切った,I saw right through it,220 - I saw right through it.wav
+221,08024_Agree_0.wav,頑張って,Do your best,221 - Do your best.wav
+222,08025_Agree_1.wav,回復するね,Healing you now,222 - Healing you now.wav
+223,08026_Agree_2.wav,よし,Alright,223 - Alright.wav
+224,08027_Deny_0.wav,使うね,Using it now,224 - Using it now.wav
+225,08028_Deny_1.wav,投げるよ,Throwing it,225 - Throwing it.wav
+226,08029_Deny_2.wav,グレネードいくよ,Grenade out,226 - Grenade out.wav
+227,08030_Ask_0.wav,設置したわ,Set it in place,227 - Set it in place.wav
+228,08031_Ask_1.wav,ここなら,Right here,228 - Right here.wav
+229,08032_Ask_2.wav,いい手応え,Nice hit,229 - Nice hit.wav
+230,08033_Joy_K0.wav,やったわ,I did it,230 - I did it.wav
+231,08034_Joy_K1.wav,やったー,"Yay, we did it","231 - Yay, we did it.wav"
+232,08035_Angry_K0.wav,倒したわ,Took them down,232 - Took them down.wav
+233,08036_Angry_K1.wav,見ててくれた,Did you see that,233 - Did you see that.wav
+234,08037_Sadness_K0.wav,戦闘終了,Battle complete,234 - Battle complete.wav
+235,08038_Sadness_K1.wav,私たちの勝ちね,We win,235 - We win.wav
+236,08039_Pleasure_K0.wav,スタンしたわ,Stunned them,236 - Stunned them.wav
+237,08040_Pleasure_K1.wav,毒状態よ,They're poisoned,237 - They're poisoned.wav
+238,08041_Worry_K0.wav,チャンス、燃えてるわ,"Chance, they're burning","238 - Chance, they're burning.wav"
+239,08042_Worry_K1.wav,動きが鈍ってる,Their movements are slowed,239 - Their movements are slowed.wav
+240,08043_Greeting_K0.wav,ダウン、集中攻撃,"They're down, focus fire","240 - They're down, focus fire.wav"
+241,08044_Greeting_K1.wav,狙いましょう,Let's aim for it,241 - Let's aim for it.wav
+242,08045_Surprise_K0.wav,ステータスダウン,Status down,242 - Status down.wav
+243,08046_Surprise_K1.wav,パワーアップしたわ,Powered up,243 - Powered up.wav
+244,08047_Shy_K0.wav,みんな、注意して,"Everyone, watch out","244 - Everyone, watch out.wav"
+245,08048_Shy_K1.wav,いいペースね,Good pace,245 - Good pace.wav
+246,08049_Agree_K0.wav,この調子,Keep it up,246 - Keep it up.wav
+247,08050_Agree_K1.wav,このまま押し切りましょう,Let's push through like this,247 - Let's push through like this.wav
+248,08051_Deny_K0.wav,もう少し,Just a little more,248 - Just a little more.wav
+249,08052_Deny_K1.wav,みんな、いけるよ,"Everyone, we've got this","249 - Everyone, we've got this.wav"
+250,08053_Ask_K0.wav,決める,Finishing it,250 - Finishing it.wav
+251,08054_Ask_K1.wav,覚悟して,Prepare yourself,251 - Prepare yourself.wav
+252,08055_Join_0.wav,やあー,Yaaah (charge),252 - Yaaah (charge).wav
+253,08056_Join_1.wav,たあーっ,Taaaah (big attack),253 - Taaaah (big attack).wav
+254,08057_Join_2.wav,どうかしら,How was that,254 - How was that.wav
+255,08100_Joy_RND.wav,やりすぎちゃったかな,Did I overdo it,255 - Did I overdo it.wav
+256,08103_Angry_RND.wav,いくよ,Here I go,256 - Here I go.wav
+257,08106_Sadness_RND.wav,私に任せて,Leave it to me,257 - Leave it to me.wav
+258,08109_Pleasure_RND.wav,任せてね,Count on me,258 - Count on me.wav
+259,08112_Worry_RND.wav,いっけー,Go for it,259 - Go for it.wav
+260,08115_Greeting_RND.wav,えーい,Heeeyah,260 - Heeeyah.wav
+261,08118_Surprise_RND.wav,練習通り,Just like practice,261 - Just like practice.wav
+262,08121_Shy_RND.wav,うまくいったわ,That went well,262 - That went well.wav
+263,08124_Agree_RND.wav,油断大敵だよ,Don't let your guard down,263 - Don't let your guard down.wav
+264,08127_Deny_RND.wav,ごめんなさい,I'm sorry,264 - I'm sorry.wav
+265,08130_Ask_RND.wav,いやあーっ,Nooo (scream),265 - Nooo (scream).wav
+266,08133_Joy_KRND.wav,えっ,Huh (surprised),266 - Huh (surprised).wav
+267,08135_Angry_KRND.wav,ああっ,Aah (startled),267 - Aah (startled).wav
+268,08137_Sadness_KRND.wav,えへへ,Hehe (laugh),268 - Hehe (laugh).wav
+269,08139_Pleasure_KRND.wav,ちょっと,"Hey, stop","269 - Hey, stop.wav"
+270,08141_Worry_KRND.wav,もう,Jeez (annoyed),270 - Jeez (annoyed).wav
+271,08143_Greeting_KRND.wav,そんな,No way (disbelief),271 - No way (disbelief).wav
+272,08145_Surprise_KRND.wav,うん,Yeah (soft),272 - Yeah (soft).wav
+273,08147_Shy_KRND.wav,はぁ,Sigh,273 - Sigh.wav
+274,08149_Agree_KRND.wav,うーん,Hm (upset sigh),274 - Hm (upset sigh).wav
+275,08151_Deny_KRND.wav,ふふっ,Hehe (warm laugh),275 - Hehe (warm laugh).wav
+276,08153_Ask_KRND.wav,えへっ,Hehe (cute laugh),276 - Hehe (cute laugh).wav
+277,08155_Join_RND.wav,うっ,Mmm (shy),277 - Mmm (shy).wav
+278,09000_DescriptStart_0.wav,うーん,Hmm (thinking),278 - Hmm (thinking).wav
+279,09001_DescriptStart_1.wav,えっと,Um,279 - Um.wav
+280,09002_QuickResponce_0.wav,そうね,"Yeah, that's true","280 - Yeah, that's true.wav"
+281,09003_QuickResponce_1.wav,あら,Oh my,281 - Oh my.wav
+282,09004_QuickResponce_2.wav,ねえ,Hey (gentle),282 - Hey (gentle).wav
+283,09005_QuickResponce_3.wav,こんにちは,Hello,283 - Hello.wav
+284,09006_Sure_0.wav,えっ,Huh (confused),284 - Huh (confused).wav
+285,09007_Sure_1.wav,きゃっ,Kya (startled),285 - Kya (startled).wav
+286,09008_DescriptEnd_0.wav,えぇー,Eeeh (shocked),286 - Eeeh (shocked).wav
+287,09009_DescriptEnd_1.wav,ふふっ,Hehe (bashful),287 - Hehe (bashful).wav
+288,09100_DescriptStart_RND.wav,照れちゃうな,I'm getting embarrassed,288 - I'm getting embarrassed.wav
+289,09102_QuickResponce_RND.wav,ん,Hm (curious),289 - Hm (curious).wav
+290,09106_Sure_RND.wav,うん,Yeah,290 - Yeah.wav
+291,09108_DescriptEnd_RND.wav,いいよ,Sure,291 - Sure.wav
+292,UCR009_CV.acb.00293.wav,そうだね,That's right,292 - That's right.wav
+293,UCR009_CV.acb.00294.wav,ううん,Nope,293 - Nope.wav
+294,UCR009_CV.acb.00295.wav,いいえ,No,294 - No.wav
+295,UCR009_CV.acb.00296.wav,ごめんね,Sorry,295 - Sorry.wav
+296,UCR009_CV.acb.00297.wav,そうなの,Is that so,296 - Is that so.wav
+297,UCR009_CV.acb.00298.wav,何かな,I wonder what it is,297 - I wonder what it is.wav
+298,UCR009_CV.acb.00299.wav,なんだろう,What could it be,298 - What could it be.wav
+299,UCR009_CV.acb.00300.wav,あはは,Ahaha (happy laugh),299 - Ahaha (happy laugh).wav
+300,UCR009_CV.acb.00301.wav,キリト君,Kirito,300 - Kirito.wav
+301,UCR009_CV.acb.00302.wav,こーら,Hey now (teasing),301 - Hey now (teasing).wav
+302,UCR009_CV.acb.00303.wav,むぅ,Muu (pouting),302 - Muu (pouting).wav
+303,UCR009_CV.acb.00304.wav,うーん,Hm (hesitant),303 - Hm (hesitant).wav
+304,UCR009_CV.acb.00305.wav,そう,I see,304 - I see.wav
+305,UCR009_CV.acb.00306.wav,うん,Yeah (eager),305 - Yeah (eager).wav
+306,UCR009_CV.acb.00307.wav,キリト君,Kirito,306 - Kirito.wav
+307,UCR009_CV.acb.00308.wav,うーん,Hmm (pondering),307 - Hmm (pondering).wav
+308,UCR009_CV.acb.00309.wav,えっと,Um (thinking),308 - Um (thinking).wav
+309,UCR009_CV.acb.00310.wav,ねえ、キリト君,"Hey, Kirito","309 - Hey, Kirito.wav"
+310,UCR009_CV.acb.00311.wav,いたいた,There you are,310 - There you are.wav
+311,UCR009_CV.acb.00312.wav,な、何,Wh-what,311 - Wh-what.wav
+312,UCR009_CV.acb.00313.wav,えっ,Huh (flustered),312 - Huh (flustered).wav
+313,UCR009_CV.acb.00314.wav,えへへ,Hehe (shy giggle),313 - Hehe (shy giggle).wav
+314,UCR009_CV.acb.00315.wav,うん,Yeah (nodding),314 - Yeah (nodding).wav
+315,UCR009_CV.acb.00316.wav,分かった,Understood,315 - Understood.wav
+316,UCR009_CV.acb.00317.wav,いいよ,"Okay, sure","316 - Okay, sure.wav"
+317,UCR009_CV.acb.00318.wav,嫌よ,No way,317 - No way.wav
+318,UCR009_CV.acb.00319.wav,だめ,"No, you can't","318 - No, you can't.wav"
+319,UCR009_CV.acb.00320.wav,何かな,What is it,319 - What is it.wav
+320,UCR009_CV.acb.00321.wav,何,What,320 - What.wav
+321,UCR009_CV.acb.00322.wav,説明するね,Let me explain,321 - Let me explain.wav
+322,UCR009_CV.acb.00323.wav,まず初めにね,First of all,322 - First of all.wav
+323,UCR009_CV.acb.00324.wav,それでね,And then,323 - And then.wav
+324,UCR009_CV.acb.00325.wav,そうそう,That's right,324 - That's right.wav
+325,UCR009_CV.acb.00326.wav,えっと,Um,325 - Um.wav
+326,UCR009_CV.acb.00327.wav,うんうん,Uh-huh,326 - Uh-huh.wav
+327,UCR009_CV.acb.00328.wav,分かったかな,Did you understand,327 - Did you understand.wav
+328,UCR009_CV.acb.00329.wav,大丈夫そう,Does it seem okay,328 - Does it seem okay.wav
+329,UCR009_CV.acb.00330.wav,これでばっちりだね,That should do it perfectly,329 - That should do it perfectly.wav
+330,UCR009_CV.acb.00331.wav,お疲れ様,Good work,330 - Good work.wav

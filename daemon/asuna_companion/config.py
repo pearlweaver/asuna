@@ -14,29 +14,10 @@ PORT = int(os.environ.get("ASUNA_COMPANION_PORT", "8443"))
 HOST = os.environ.get("ASUNA_COMPANION_HOST", "127.0.0.1")
 ASUNA_NAME = os.environ.get("ASUNA_NAME", "Asuna")
 ASUNA_MODEL = os.environ.get("ASUNA_MODEL", "opencode/deepseek-v4.1-flash-free")
-ASUNA_VOICE = os.environ.get("ASUNA_VOICE", "en_US-libritts_r-medium")
-# Warm synthesis service (asuna-tts unit). The voice model is loaded once and
-# stays resident there, instead of being re-loaded by a fresh `piper` process
-# on every turn — that reload was ~2.3 s of a ~2.7 s reply.
-ASUNA_TTS_URL = os.environ.get("ASUNA_TTS_URL", "http://127.0.0.1:5066/synthesize")
-# Above the ~2.4 s COLD model load with margin, not at warm latency (~0.5 s):
-# the first request after the unit restarts legitimately pays the cold load.
-ASUNA_TTS_TIMEOUT = int(os.environ.get("ASUNA_TTS_TIMEOUT", "30"))
-# Speech rate. The old code passed `--length-scale 1.1` to the piper CLI, so
-# this preserves the voice exactly. piper's HTTP server takes it per request in
-# the JSON body and only falls back to its own `--length-scale` when the field
-# is absent — sending it explicitly is what keeps the rate pinned.
-ASUNA_TTS_LENGTH_SCALE = float(os.environ.get("ASUNA_TTS_LENGTH_SCALE", "1.1"))
-# RVC voice conversion (asuna-rvc unit): piper synthesises the sentence, this
-# second warm stage turns it into Asuna's voice. On by default - the voice is
-# the product - and a dead converter degrades to piper's audio, never silence.
-ASUNA_RVC_URL = os.environ.get("ASUNA_RVC_URL", "http://127.0.0.1:5067/convert")
-ASUNA_RVC_ENABLED = os.environ.get("ASUNA_RVC_ENABLED", "1").strip().lower() not in (
-    "0", "false", "no", "off",
-)
-# A sentence converts at 1-3x its duration on CPU; this is a cap on a hung
-# service, not a latency budget.
-ASUNA_RVC_TIMEOUT = int(os.environ.get("ASUNA_RVC_TIMEOUT", "120"))
+# The authentic voice lines (WAVs + translations_index.csv), deployed by
+# nix/asuna.nix. asuna_companion.clips reads the index from here; a missing
+# directory just means no clips, never a startup failure.
+ASUNA_CLIPS_DIR = os.environ.get("ASUNA_CLIPS_DIR", os.path.expanduser("~/.config/asuna/voices"))
 ASUNA_VAULT = os.environ.get("ASUNA_VAULT", os.path.expanduser("~/Documents/Obsidian/Asuna"))
 ASUNA_PERSONA = os.environ.get("ASUNA_PERSONA", os.path.expanduser("~/.config/asuna/persona.md"))
 # Persona delivery. The persona is a system prompt now (see each tier's
@@ -52,7 +33,6 @@ ASUNA_AVATAR = os.environ.get("ASUNA_AVATAR", os.path.expanduser("~/.config/asun
 ASUNA_VRM = os.environ.get("ASUNA_VRM", os.path.expanduser("~/.config/asuna/avatar/asuna.vrm"))
 ASUNA_WHISPER_MODEL = os.environ.get("ASUNA_WHISPER_MODEL", "tiny")
 ASUNA_WHISPER_LANG = os.environ.get("ASUNA_WHISPER_LANG", "en")
-ASUNA_AUDIO_DIR = os.environ.get("ASUNA_AUDIO_DIR", os.path.expanduser("~/.local/share/asuna-audio"))
 ASUNA_SCREENSHOT_DIR = os.environ.get("ASUNA_SCREENSHOT_DIR", os.path.expanduser("~/.local/share/asuna-screenshots"))
 # User voice messages, kept for a day and swept at midnight (daily_voice_purge)
 # so the chat/history voice bubbles survive until then but never accumulate.

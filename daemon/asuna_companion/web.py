@@ -54,7 +54,6 @@ from .auth import SESSION_TTL, SessionTokenStore
 from .config import (
     ELEVATION_DURATION,
     GATE_PASSWORD,
-    ASUNA_AUDIO_DIR,
     ASUNA_AVATAR,
     ASUNA_SCREENSHOT_DIR,
     ASUNA_SENT_FILES_DIR,
@@ -62,6 +61,7 @@ from .config import (
     ASUNA_VRM,
     VOICE_FILE_RE,
 )
+from .clips import CLIP_ID_RE, clip_path, extract_reaction
 from .conversation import is_memory_worthy, process_message
 from .drive import (
     _drive_add_to_chat_extensions,
@@ -82,7 +82,7 @@ from .history import (
     log_request,
 )
 from .reminders import _append_reminder, _cancel_reminder, get_reminders
-from .speech import generate_tts, speak_locally, transcribe_audio
+from .speech import transcribe_audio
 from .system import (
     SCOPED_COMMANDS,
     SYSTEM_ACTIONS,
@@ -123,6 +123,15 @@ session_tokens = SessionTokenStore()
 # avatar.css) and, by default, the VRM. Only the fixed basenames below are
 # ever joined to it - nothing from the request path reaches the filesystem.
 AVATAR_PAGE_DIR = os.path.expanduser("~/.config/asuna/avatar")
+
+
+def _clip_url(clip_id):
+    """The reply's voice clip URL, or None.
+
+    A reaction is optional by design: an unknown tag, a missing clip file or a
+    reply with no tag at all just means this reply is text only. Never raises.
+    """
+    return f"/api/clip/{clip_id}" if clip_id is not None else None
 
 
 class CompanionHandler(BaseHTTPRequestHandler):
@@ -249,7 +258,7 @@ class CompanionHandler(BaseHTTPRequestHandler):
 
         # --- the avatar page (public shell) and its VRM (private) ----------
         # The page, bundle and styles are public: they are code with no
-        # private data, and the page fetches the model and audio with the
+        # private data, and the page fetches the model and clips with the
         # bearer token its host injects. The VRM itself is the user's model
         # and needs a token, like every other private route.
         if path == "/call":
@@ -319,15 +328,22 @@ class CompanionHandler(BaseHTTPRequestHandler):
             self.wfile.write(payload)
             return
 
-        if path.startswith("/api/audio/"):
+        if path.startswith("/api/clip/"):
+            # Asuna's authentic voice line for one reply. Private: the clips
+            # are part of her voice, and the id is validated before anything
+            # touches the filesystem (clip_path only ever joins a filename
+            # from the committed index).
             if not self.check_auth():
                 return
-            filename = os.path.basename(path)
-            if not re.match(r'^[0-9a-f-]+\.mp3$', filename):
+            clip_id = path[len("/api/clip/"):]
+            if not CLIP_ID_RE.fullmatch(clip_id):
                 self.send_error(400)
                 return
-            audio_path = os.path.join(ASUNA_AUDIO_DIR, filename)
-            self.send_file(audio_path, "audio/mpeg")
+            clip = clip_path(clip_id)
+            if clip is None:
+                self.send_error(404)
+                return
+            self.send_file(clip, "audio/wav")
             return
 
         if path.startswith("/api/screenshot/"):
@@ -504,10 +520,6 @@ class CompanionHandler(BaseHTTPRequestHandler):
             self.handle_elevate()
             return
 
-        if path == "/api/speak-local":
-            self.handle_speak_local()
-            return
-
         if path == "/api/internal/restart":
             self.handle_internal_restart()
             return
@@ -601,20 +613,18 @@ class CompanionHandler(BaseHTTPRequestHandler):
         token = session_tokens.create()
         self.send_json(200, {"token": token, "expires_in": SESSION_TTL})
 
-    def _reply_media(self, response_text, image_path, sent_file, tier, source):
+    def _reply_media(self, image_path, sent_file):
         """Shared shaping of a final assistant reply into the media URLs the
-        web UI expects: TTS audio for remote callers, the (optional) screenshot
-        to re-serve, and the staged-file download payload."""
-        audio_url = None
-        if source == "remote" and response_text:
-            audio_path = generate_tts(response_text)
-            audio_url = f"/api/audio/{os.path.basename(audio_path)}" if audio_path else None
+        web UI expects: the (optional) screenshot to re-serve and the
+        staged-file download payload. The voice is not media here - it is the
+        clip URL the reply carries (see _clip_url).
+        """
         image_url = f"/api/screenshot/{os.path.basename(image_path)}" if image_path else None
         file_payload = (
             {"url": f"/api/files/{sent_file['id']}/{sent_file['filename']}", "filename": sent_file["filename"]}
             if sent_file else None
         )
-        return audio_url, image_url, file_payload
+        return image_url, file_payload
 
     def handle_permission(self):
         """The user's answer to an OpenCode permission prompt.
@@ -686,7 +696,8 @@ class CompanionHandler(BaseHTTPRequestHandler):
                         source=source, voice_filename=turn.voice_filename,
                         call_id=turn.call_id, interrupted=True)
             _clear_turn(tier, turn)
-            self.send_json(200, {"text": response_text, "tier": tier, "interrupted": True})
+            self.send_json(200, {"text": response_text, "tier": tier,
+                                 "clip": None, "interrupted": True})
             return
 
         if not response_text.strip() and reply == "reject":
@@ -696,6 +707,12 @@ class CompanionHandler(BaseHTTPRequestHandler):
             # that" beats a bare "(no response)" — the user gets told what
             # happened instead of staring at a placeholder.
             response_text = "You rejected that, so I didn't do it."
+
+        # The trailing reaction marker is voice control, not reply text. This
+        # reply resolved outside process_message, so strip it here too - the
+        # vault log and the payload both get the clean line - and keep the
+        # clip id for the payload.
+        response_text, clip_id = extract_reaction(response_text)
 
         message = turn.message or ""
         log_request(message, response_text, tier, tool_used, source=source,
@@ -711,13 +728,12 @@ class CompanionHandler(BaseHTTPRequestHandler):
             if capture_error:
                 print(f"WARNING: view_screen display capture failed: {capture_error}", flush=True)
 
-        audio_url, image_url, file_payload = self._reply_media(
-            response_text, display_image_path, sent_file_ref, tier, source)
+        image_url, file_payload = self._reply_media(display_image_path, sent_file_ref)
         self.send_json(200, {
             "text": response_text,
             "tier": tier,
             "image": image_url,
-            "audio": audio_url,
+            "clip": _clip_url(clip_id),
             "file": file_payload,
             "question_required": False,
         })
@@ -826,11 +842,15 @@ class CompanionHandler(BaseHTTPRequestHandler):
                         source=source, voice_filename=turn.voice_filename,
                         call_id=turn.call_id, interrupted=True)
             _clear_turn(tier, turn)
-            self.send_json(200, {"text": response_text, "tier": tier, "interrupted": True})
+            self.send_json(200, {"text": response_text, "tier": tier,
+                                 "clip": None, "interrupted": True})
             return
 
         # The reply to the original message finally landed — log it exactly as
         # process_message would have if there'd been no question in between.
+        # Same reaction strip as the permission path: this reply resolved
+        # outside process_message.
+        response_text, clip_id = extract_reaction(response_text)
         message = turn.message or ""
         log_request(message, response_text, tier, tool_used, source=source,
                      sent_file=sent_file_ref, voice_filename=turn.voice_filename,
@@ -845,15 +865,13 @@ class CompanionHandler(BaseHTTPRequestHandler):
             if capture_error:
                 print(f"WARNING: view_screen display capture failed: {capture_error}", flush=True)
 
-        audio_url, image_url, file_payload = self._reply_media(
-            response_text, display_image_path, sent_file_ref, tier, source
-        )
+        image_url, file_payload = self._reply_media(display_image_path, sent_file_ref)
 
         _clear_turn(tier, turn)
 
         self.send_json(200, {
-            "text": response_text, "audio": audio_url, "tier": tier, "image": image_url,
-            "file": file_payload, "question_required": False,
+            "text": response_text, "clip": _clip_url(clip_id), "tier": tier,
+            "image": image_url, "file": file_payload, "question_required": False,
         })
 
     def handle_text(self):
@@ -976,7 +994,7 @@ class CompanionHandler(BaseHTTPRequestHandler):
             self.send_json(403, {"error": tier_error})
             return
 
-        response_text, tool_used, confirm_required, action, image_path, sent_file, question_payload = process_message(
+        response_text, tool_used, confirm_required, action, image_path, sent_file, question_payload, clip_id = process_message(
             message, tier, source, confirm=confirm, user_image_paths=user_image_paths,
             text_attachments=text_attachments,
         )
@@ -998,13 +1016,11 @@ class CompanionHandler(BaseHTTPRequestHandler):
             })
             return
 
-        audio_url, image_url, file_payload = self._reply_media(
-            response_text, image_path, sent_file, tier, source
-        )
+        image_url, file_payload = self._reply_media(image_path, sent_file)
 
         self.send_json(200, {
-            "text": response_text, "audio": audio_url, "tier": tier, "image": image_url,
-            "file": file_payload,
+            "text": response_text, "clip": _clip_url(clip_id), "tier": tier,
+            "image": image_url, "file": file_payload,
             # Non-fatal per-file rejections (unsupported type, too large,
             # not UTF-8, conversion failure, etc.) — surfaced alongside a
             # normal 200 response so the UI can show a small warning
@@ -1061,8 +1077,8 @@ class CompanionHandler(BaseHTTPRequestHandler):
         tmp.close()
 
         # Preserve the user's voice message so it can be replayed in chat for
-        # up to a day. Lives in ASUNA_VOICE_DIR (swept at midnight, not the
-        # 1-hour TTS dir) so the bubble survives until then. If we can't
+        # up to a day. Lives in ASUNA_VOICE_DIR (swept at midnight) so the
+        # bubble survives until then. If we can't
         # store it, the turn still proceeds — the UI just renders text.
         voice_filename = None
         try:
@@ -1103,7 +1119,7 @@ class CompanionHandler(BaseHTTPRequestHandler):
             self.send_json(200, {
                 "transcript": "",
                 "text": None,
-                "audio": None,
+                "clip": None,
                 "voice": None,
                 "tier": tier,
                 "blank": True,
@@ -1114,7 +1130,7 @@ class CompanionHandler(BaseHTTPRequestHandler):
             self.send_json(403, {"error": tier_error, "transcript": transcript})
             return
 
-        response_text, tool_used, confirm_required, action, image_path, sent_file, question_payload = process_message(
+        response_text, tool_used, confirm_required, action, image_path, sent_file, question_payload, clip_id = process_message(
             transcript, tier, source, confirm=False, voice_filename=voice_filename,
             call_id=call_id,
         )
@@ -1130,14 +1146,12 @@ class CompanionHandler(BaseHTTPRequestHandler):
             })
             return
 
-        audio_url, image_url, file_payload = self._reply_media(
-            response_text, image_path, sent_file, tier, source
-        )
+        image_url, file_payload = self._reply_media(image_path, sent_file)
 
         self.send_json(200, {
             "transcript": transcript,
             "text": response_text,
-            "audio": audio_url,
+            "clip": _clip_url(clip_id),
             "voice": f"/api/voice/{voice_filename}" if voice_filename else None,
             "confirm_required": confirm_required,
             "action": action,
@@ -1154,8 +1168,8 @@ class CompanionHandler(BaseHTTPRequestHandler):
         it — /api/voice would transcribe and then run the model, which is
         exactly what we're trying to avoid mid-prompt.
 
-        Local-only like speak-local: it ingests raw microphone audio, so it
-        is not exposed to remote (phone) callers.
+        Local-only like the internal endpoints: it ingests raw microphone
+        audio, so it is not exposed to remote (phone) callers.
         """
         if self.get_source() != "local":
             self.send_json(403, {"error": "local only"})
@@ -1195,24 +1209,6 @@ class CompanionHandler(BaseHTTPRequestHandler):
                 os.unlink(tmp.name)
             except OSError:
                 pass
-
-    def handle_speak_local(self):
-        """Local-only: speak text directly through this machine's speakers.
-        Used by asuna.sh instead of round-tripping an audio file."""
-        if self.get_source() != "local":
-            self.send_json(403, {"error": "local only"})
-            return
-        try:
-            body = json.loads(self.read_body())
-        except (json.JSONDecodeError, ValueError):
-            self.send_json(400, {"error": "invalid JSON"})
-            return
-        text = body.get("text", "").strip()
-        if not text:
-            self.send_json(400, {"error": "empty text"})
-            return
-        ok = speak_locally(text)
-        self.send_json(200, {"spoken": ok})
 
     def handle_internal_restart(self):
         """Restart the asuna-companion daemon itself. Deliberately gated on
@@ -1495,7 +1491,7 @@ class CompanionHandler(BaseHTTPRequestHandler):
             self.send_json(403, {"ok": False, "error": tier_error})
             return
 
-        response_text, tool_used, confirm_required, action, image_path, sent_file, question_payload = process_message(
+        response_text, tool_used, confirm_required, action, image_path, sent_file, question_payload, clip_id = process_message(
             message, tier, source, confirm=False, user_image_paths=user_image_paths,
             text_attachments=text_attachments,
         )
@@ -1511,12 +1507,10 @@ class CompanionHandler(BaseHTTPRequestHandler):
             })
             return
 
-        audio_url, image_url, file_payload = self._reply_media(
-            response_text, image_path, sent_file, tier, source
-        )
+        image_url, file_payload = self._reply_media(image_path, sent_file)
 
         self.send_json(200, {
-            "ok": True, "text": response_text, "audio": audio_url, "tier": tier,
+            "ok": True, "text": response_text, "clip": _clip_url(clip_id), "tier": tier,
             "image": image_url, "file": file_payload, "filename": filename,
         })
 

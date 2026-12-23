@@ -61,7 +61,6 @@ declared = asuna_nix.read_text() if asuna_nix.is_file() else ""
 for target in (
     ".local/bin/asuna-companion",
     ".local/bin/asuna-textify.py",
-    ".local/bin/asuna-rvc-server",
     ".config/asuna/asuna-companion.html",
     ".config/asuna/persona.md",
     ".config/asuna/AGENTS.md",
@@ -71,8 +70,8 @@ for target in (
     ".config/asuna/avatar/avatar.js",
     ".config/asuna/avatar/avatar.css",
     ".config/asuna/avatar/asuna.vrm",
+    ".config/asuna/voices",
     ".local/lib/asuna/asuna_companion",
-    ".local/lib/asuna/asuna_rvc",
 ):
     check(f'home.file."{target}"' in declared,
           f"deployment target {target} is still declared")

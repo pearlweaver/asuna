@@ -17,7 +17,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PKG="$HERE/../daemon/asuna_companion"
 
-for module in config auth sessions uploads speech transfer drive system \
+for module in config clips auth sessions uploads speech transfer drive system \
               history reminders turns conversation web main; do
   file="$PKG/$module.py"
   [ -f "$file" ] || continue

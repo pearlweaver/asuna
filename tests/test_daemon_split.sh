@@ -48,7 +48,8 @@ EXPECTED = {
     "auth": ["SessionTokenStore", "LOCAL_TOKEN"],
     "sessions": ["SessionManager", "session_mgr"],
     "uploads": ["build_opencode_body", "attachment_manifest_line", "decode_upload_images"],
-    "speech": ["speech_text", "generate_tts", "speak_locally"],
+    "speech": ["transcribe_audio", "clean_transcript"],
+    "clips": ["extract_reaction", "resolve", "CLIPS"],
     "transfer": ["resolve_send_file", "stage_file_for_sending"],
     "drive": ["drive_list", "drive_save_upload", "_drive_resolve"],
     "system": ["execute_system_action", "resolve_app_target", "capture_screenshot"],
@@ -66,6 +67,7 @@ ALLOWED_IMPORTS = {
     # R7: read_persona/_persona_marker stayed in sessions; uploads imports them.
     "uploads": ["config", "sessions"],
     "speech": ["config"],
+    "clips": ["config"],
     "transfer": ["config"],
     # R4: the plan listed only config, but drive's add-to-chat extension check
     # reads the upload extension tables, and uploads is extracted before drive
@@ -83,13 +85,13 @@ ALLOWED_IMPORTS = {
     # session_mgr singleton that sessions.py owns, so conversation -> sessions
     # is a downward edge.
     "conversation": [
-        "config", "turns", "uploads", "speech", "reminders", "system",
+        "config", "turns", "uploads", "clips", "reminders", "system",
         "history", "sessions",
     ],
     # web is the top of the graph: the handler routes into every domain module.
     "web": [
         "auth", "config", "conversation", "drive", "history", "reminders",
-        "speech", "system", "transfer", "turns", "uploads",
+        "clips", "speech", "system", "transfer", "turns", "uploads",
     ],
     # main only wires the handler to the server and loads the tokens.
     "main": ["auth", "config", "web"],

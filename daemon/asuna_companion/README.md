@@ -10,12 +10,13 @@ package has no aggregate API of its own.
 
 | Module | Owns |
 |---|---|
-| `config` | Every env-derived constant, path and default (`PORT`, model, voice, vault, files dirs, OpenCode ports/auth, timeout knobs) |
+| `config` | Every env-derived constant, path and default (`PORT`, model, clips dir, vault, files dirs, OpenCode ports/auth, timeout knobs) |
 | `auth` | Secret loading, mutable token globals, SIGHUP reload, `SessionTokenStore` |
 | `sessions` | `SessionManager`, server spawn/health, per-tier session cache |
 | `turns` | `_Turn`, turn registry, worker/await/finalize, question and permission polling and auto-dismiss, interrupt, `_parse_message_response`, `run_opencode_turn` |
 | `uploads` | Image, text and document decoding, extension tables, `format_text_attachments`, `attachment_manifest_line`, `build_opencode_body` |
-| `speech` | `speech_text` and its markdown helpers, TTS transport, `speak_locally`, `transcribe_audio` |
+| `clips` | The recorded voice catalog: index loading/validation, reaction-tag map, `resolve`, `clip_path`, `extract_reaction` |
+| `speech` | `transcribe_audio` and the whisper transcript cleaning |
 | `transfer` | `send_file` search/staging/list, the last-staged tracker |
 | `drive` | Every `drive_*` helper and the exclusion boundary |
 | `system` | Screen lock/screenshot, desktop-file resolution, system actions, scoped commands, service helpers |

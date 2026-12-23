@@ -45,167 +45,11 @@ let
       (builtins.readFile ../ui/asuna-companion.js) ]
     (builtins.readFile ../ui/asuna-companion.html);
 
-  # === Warm TTS environment ===
-  #
-  # piper-tts is a buildPythonApplication that nixpkgs keeps OUT of
-  # python3Packages, so python3.withPackages cannot be used and its own
-  # .piper-wrapped script hardcodes an 88-entry addsitedir list that
-  # propagatedBuildInputs alone does not reproduce (16 direct entries, 89
-  # effective). The two lists are NOT nested — diffed against the real store
-  # paths, the CLOSURE is the side that carries the -dev variants: this
-  # recursion yields torch-2.13.0-dev, grpcio-1.83.1-dev and python3-3.14.7,
-  # while the wrapper carries the PLAIN torch-2.13.0 and grpcio-1.83.1 and has
-  # no -dev entry at all (python3-3.14.7 appears there only on the shebang
-  # line). So 89 = 88 - 2 plain + 3 closure-only: a 2-for-2 substitution plus
-  # one. Merging the RECURSIVE closure with buildEnv yields a single
-  # site-packages containing piper, onnxruntime, flask and numpy — verified by
-  # running piper.http_server against it. See spec section 5.2.
-  #
-  # The recursion is deliberate rather than `lib.flatten (map ...)` at depth 1:
-  # piper's direct inputs include onnxruntime and flask, but those in turn pull
-  # numpy, werkzeug, protobuf and so on, and piper.http_server imports them at
-  # module scope. Depth 1 builds an env that ImportErrors on the first missing
-  # transitive, which is a runtime failure, not a build one — the exact failure
-  # mode the import check further down exists to prevent.
-  piperClosure = p: [ p ] ++ lib.concatMap piperClosure (p.propagatedBuildInputs or [ ]);
-
-  # The site-packages directory is named after the interpreter, so the unit's
-  # PYTHONPATH must be named the same way. Deriving it here — rather than
-  # writing "python3.14" into the ExecStart string — is what makes a future
-  # nixpkgs bump to python 3.15 a no-op instead of a ModuleNotFoundError
-  # crash-loop behind a green test suite.
-  #
-  # Is pkgs.python3 the RIGHT python to derive from, or must it come from
-  # piper-tts itself? Answer: pkgs.python3 is correct today, and this is not
-  # luck — piper-tts is built by the same pkgs set's buildPythonApplication, so
-  # the interpreter we exec and the interpreter its packages were built against
-  # are the same one. piper-tts exposes no `python`/`pythonPath` attribute in
-  # this nixpkgs (checked: only pythonImportsCheck / overridePythonAttrs /
-  # dontWrapPythonPrograms), so there is no attr to read it from anyway.
-  # If someone ever overrides piper-tts to a pinned older python, this
-  # derivation starts lying — which is precisely what the import check below
-  # turns from a silent restart loop into a build failure.
-  asunaTtsSite = "python${lib.versions.majorMinor pkgs.python3.version}";
-
-  # Dropped from the closure because piper.http_server never imports them.
-  # Traced from the actual source, not guessed: `python -m piper.http_server`
-  # pulls flask (http_server) + numpy and onnxruntime (voice) + piper's own
-  # modules. Everything below is either the training stack (piper ships a
-  # `train` subpackage), a language-specific phonemizer for a voice we do not
-  # use, or a CLI-argument library used only by the training entrypoints.
-  #
-  # This narrows the MERGED site-packages — the thing PYTHONPATH actually points
-  # at — from 190 entries to 166, and removes the shadowing risk of torch and
-  # librosa sitting on the same sys.path as onnxruntime.
-  #
-  # It does NOT shrink the store closure. Traced: piper-tts's own runtime
-  # references already reach torch-2.13.0, so torch stays a download however
-  # this list is filtered (275 paths / ~50 GiB before and after). The value
-  # here is a correct PYTHONPATH, not a smaller closure.
-  #
-  # THIS LIST IS VOICE-SPECIFIC. It is sized for cfg.voice_model =
-  # en_US-libritts_r-medium, whose phonemizer path is espeak and whose
-  # phonemize_japanese.py / phonemize_chinese.py are never reached. Switching
-  # cfg.voice_model to a Japanese or Chinese voice needs these back:
-  #   * phonemize_japanese.py imports pyopenjtalk (function-local) and
-  #     g2pw_onnx.py imports transformers — and transformers is NOT in this
-  #     closure at all, so such a voice fails at synthesis time.
-  #   * phonemize_chinese.py has its own dependency set.
-  # Those imports are function-local, so the build-time import check further
-  # down does NOT catch them — `import piper.http_server` succeeds with the
-  # list exactly as it is today, and only a real /synthesize with the new
-  # voice would fail. Re-widen the list and re-run the live check before
-  # changing cfg.voice_model. Verified working for the configured voice.
-  #
-  # What the import check DOES guarantee, precisely: this is a name-membership
-  # filter, so a name here that matches nothing in the closure excludes nothing
-  # and the build still passes. A stale entry is therefore silent. The check
-  # catches the opposite failure — over-narrowing (piper needs something we
-  # removed) and a python-version split — and nothing else.
-  asunaTtsExcluded = [
-    "torch"
-    "lightning"
-    "pytorch-lightning"
-    "torchmetrics"
-    "tensorboard"
-    "tensorboardx"
-    "pysilero-vad"
-    "librosa"
-    "pyopenjtalk-plus"
-    "jsonargparse"
-    "docstring-parser"
-    "typeshed-client"
-  ];
-
-  asunaTtsEnvRaw = pkgs.buildEnv {
-    name = "asuna-tts-env";
-    paths = lib.filter
-      (p: !(builtins.elem (lib.getName p) asunaTtsExcluded))
-      (lib.unique (piperClosure pkgs.piper-tts));
-  };
-
-  # The exclusion list above is a hand-maintained allow/deny boundary, and a
-  # denylist in an allowlist-shaped system is exactly the shape this repo
-  # rejects elsewhere. So close the loop at BUILD time: actually import the
-  # module we are going to run, with the PYTHONPATH the unit will use. If a
-  # nixpkgs bump makes piper want a package we excluded — or moves python and
-  # splits the site-packages path — this fails loudly at `rebuild-home`, not
-  # silently as an asuna-tts restart loop with a green test suite.
-  asunaTtsEnv = pkgs.runCommand "asuna-tts-env" { } ''
-    site="${asunaTtsEnvRaw}/lib/${asunaTtsSite}/site-packages"
-    if [ ! -d "$site" ]; then
-      echo "asuna-tts: no site-packages at $site" >&2
-      echo "  (derived python version: ${asunaTtsSite})" >&2
-      ls -1 "${asunaTtsEnvRaw}/lib" >&2 || true
-      exit 1
-    fi
-    PYTHONPATH="$site" ${pkgs.python3}/bin/python3 -c 'import piper.http_server' \
-      || { echo "asuna-tts: piper.http_server is not importable from the merged env" >&2; exit 1; }
-    cp -r ${asunaTtsEnvRaw}/. $out
-  '';
-
-  # Not a NixOS port collision risk — this is a home-manager user unit bound
-  # to loopback, and the daemon's own port is 8443.
-  asunaTtsPort = 5066;
-
-  # RVC conversion is the second warm stage: piper speaks (5066), this turns
-  # the WAV into Asuna's voice (5067). Loopback only, like the TTS unit.
-  asunaRvcPort = 5067;
-
-  # The Python environment for the RVC inference service. Every package here
-  # is present in nixpkgs for python314: torch, faiss, transformers, librosa,
-  # soundfile, numpy, pyworld, torchcrepe, praat-parselmouth, av,
-  # ffmpeg-python, scipy. nixpkgs owns the versions.
-  #
-  # python314, the same interpreter family the daemon runs on: the service
-  # speaks HTTP to the daemon and never imports daemon code, but keeping one
-  # Python version avoids a second interpreter in the closure. (On 3.11 this
-  # env hit two nixpkgs bugs - a broken sphinx in torch's closure and
-  # sniffio's curio test - both absent on 3.14.)
-  asunaRvcPython = pkgs.python314.withPackages (ps: [
-    ps.torch
-    ps.faiss
-    ps.transformers
-    ps.librosa
-    ps.soundfile
-    ps.numpy
-    ps.pyworld
-    ps.torchcrepe
-    ps.praat-parselmouth
-    ps.av
-    ps.ffmpeg-python
-    ps.scipy
-  ]);
-
-  # Named after the interpreter, like asunaTtsSite above, so a nixpkgs bump
-  # to python 3.15 does not leave a stale "python3.14" in PYTHONPATH.
-  asunaRvcSite = "python${lib.versions.majorMinor pkgs.python314.version}";
 in {
   home.sessionPath = [ "${config.home.homeDirectory}/.local/bin" ];
 
   home.packages = with pkgs; [
     whisper-cpp
-    piper-tts
     fuzzel
     wyoming-openwakeword
     # asuna-companion is invoked via its #!/usr/bin/env python3 shebang,
@@ -594,7 +438,6 @@ in {
       ASUNA_PERSONA="${cfg.persona_prompt}"
       ASUNA_MODEL="${cfg.opencode_model}"
       ASUNA_VAULT="${cfg.vault_path}"
-      ASUNA_VOICE="${cfg.voice_model}"
       ASUNA_WHISPER_MODEL="${cfg.whisper_model}"
       ASUNA_WHISPER_LANG="${cfg.whisper_lang}"
       ASUNA_IDLE_MINUTES=${toString cfg.session_idle_timeout_minutes}
@@ -943,6 +786,16 @@ in {
     source = ../asuna_yuuki.vrm;
   };
 
+  # === Authentic voice clips ===
+  #
+  # The 330 recorded WAVs and the English-translation index the reaction
+  # tags resolve against. The daemon reads the index from ASUNA_CLIPS_DIR
+  # and serves one clip per reply at /api/clip/<id> (bearer auth).
+  home.file.".config/asuna/voices" = {
+    recursive = true;
+    source = ../assets/voices/asuna;
+  };
+
   # === T1 OpenCode server (restricted — Obsidian MCP only, no shell) ===
   home.file.".local/bin/asuna-t1-server" = {
     force = true;
@@ -1065,21 +918,13 @@ in {
 
   # === Companion web API service ===
   #
-  # The tts unit is pulled in with Wants, NOT the stronger coupling below.
-  # If piper is broken the daemon must still boot and answer text — it
-  # degrades to audio:null for that turn. A hard coupling would let a dead
-  # synthesis unit stop the whole assistant from starting.
-  #
-  # (This rationale lives ABOVE the attribute for a reason:
-  # tests/test_tts_warm.sh brace-matches this block as raw text, comments
-  # included, and greps it for the coupling keyword. Naming that keyword in a
-  # comment *inside* the block makes the "does not hard-depend" assertion
-  # fail. It did. Move it back in here and the suite goes red again.)
+  # The only speech service left is the daemon itself: whisper-cpp for STT is
+  # invoked from here, and the reply voice is the deployed clip catalog (no
+  # warm synthesis units any more).
   systemd.user.services.asuna-companion = {
     Unit = {
       Description = "${cfg.assistant_name} companion web API";
-      Wants = [ "asuna-tts.service" "asuna-rvc.service" ];
-      After = [ "pipewire.service" "asuna-t1.service" "asuna-tts.service" "asuna-rvc.service" ];
+      After = [ "asuna-t1.service" ];
     };
     Service = {
       Type = "simple";
@@ -1093,18 +938,10 @@ in {
         "ASUNA_VAULT=${cfg.vault_path}"
         "ASUNA_WHISPER_MODEL=${cfg.whisper_model}"
         "ASUNA_WHISPER_LANG=${cfg.whisper_lang}"
-        "ASUNA_AUDIO_DIR=%h/.local/share/asuna-audio"
         "ASUNA_VOICE_DIR=%h/.local/share/asuna-voice"
+        "ASUNA_CLIPS_DIR=${cfg.clips_dir}"
         "ASUNA_VRM=${cfg.vrm_model}"
         "ASUNA_COMPANION_PORT=8443"
-        "ASUNA_TTS_URL=http://127.0.0.1:${toString asunaTtsPort}/synthesize"
-        "ASUNA_RVC_ENABLED=${if cfg.rvc_enabled then "1" else "0"}"
-        "ASUNA_RVC_URL=${cfg.rvc_url}"
-        "ASUNA_RVC_TIMEOUT=${toString cfg.rvc_timeout_seconds}"
-        # ASUNA_VOICE was present in asuna.env but NOT here, so the daemon has
-        # been silently falling back to its hardcoded default. asuna.env is read
-        # only by asuna.sh; the unit's Environment is what the daemon reads.
-        "ASUNA_VOICE=${cfg.voice_model}"
         "ASUNA_TURN_TIMEOUT=${toString cfg.turn_timeout_seconds}"
         "ASUNA_PERMISSION_TIMEOUT=${toString cfg.permission_timeout_seconds}"
         "ASUNA_OPENCODE_PASSWORD=${cfg.opencode_password}"
@@ -1114,105 +951,6 @@ in {
         "ASUNA_FS_READ_EXCLUDE=${lib.concatStringsSep ":" cfg.fs_read_exclude_paths}"
       ];
       ExecStart = "%h/.local/bin/asuna-companion";
-      Restart = "on-failure";
-      RestartSec = 5;
-    };
-    Install.WantedBy = [ "default.target" ];
-  };
-
-  # === Warm speech synthesis service ===
-  #
-  # The voice model is loaded ONCE here and stays resident, instead of being
-  # re-loaded by a fresh `piper` process on every turn (~2.3 s per reply).
-  # piper.http_server is Flask's development server — adequate because this
-  # binds 127.0.0.1, serves one user, and the daemon serialises synthesis to a
-  # single worker. It would not be acceptable on a shared interface.
-  #
-  # The .onnx itself is NOT Nix-managed: it is a download, not a build, and
-  # lives in ~/.local/share/piper-tts/voices/. Hence the literal path with %h
-  # rather than a ${pkgs...} reference — the unit reads the file the user
-  # already has, and fails loudly if it is missing instead of quietly
-  # substituting an empty voice.
-  systemd.user.services.asuna-tts = {
-    Unit = {
-      Description = "${cfg.assistant_name} speech synthesis";
-    };
-    Service = {
-      Type = "simple";
-      Environment = [ "PYTHONPATH=${asunaTtsEnv}/lib/${asunaTtsSite}/site-packages" ];
-      ExecStart = "${pkgs.python3}/bin/python3 -m piper.http_server --host 127.0.0.1 --port ${toString asunaTtsPort} -m %h/.local/share/piper-tts/voices/${cfg.voice_model}.onnx --length-scale 1.1";
-      Restart = "on-failure";
-      RestartSec = 5;
-    };
-    Install.WantedBy = [ "default.target" ];
-  };
-
-  # === RVC voice conversion ===
-  #
-  # The warm service that turns piper's WAV into Asuna's voice. The module is
-  # deployed under ~/.local/lib/asuna (the server puts that on PYTHONPATH) and
-  # the entrypoint under ~/.local/bin, like the daemon.
-  home.file.".local/lib/asuna/asuna_rvc" = {
-    force = true;
-    source = ../tools/asuna_rvc;
-    recursive = true;
-  };
-
-  home.file.".local/bin/asuna-rvc-server" = {
-    force = true;
-    source = ../tools/asuna-rvc-server.py;
-    executable = true;
-  };
-
-  # The .pth and the FAISS index are user data shipped inside YuukiAsuna.zip,
-  # not build products. Unzip on activation only when either file is missing
-  # (idempotent), ignoring __MACOSX/ metadata, and never delete the archive.
-  # -n, never -o: the file that is still there must not be overwritten by the
-  # archive just because its sibling is missing.
-  home.activation.asuna-rvc-model = lib.mkAfter ''
-    rvc_models="${dirOf cfg.rvc_model}"
-    if [ ! -f "${cfg.rvc_model}" ] || [ ! -f "${cfg.rvc_index}" ]; then
-      mkdir -p "$rvc_models"
-      ${pkgs.unzip}/bin/unzip -n -q "${../YuukiAsuna.zip}" -x '__MACOSX/*' -d "$rvc_models"
-    fi
-  '';
-
-  # === Warm RVC conversion service ===
-  #
-  # piper (asuna-tts) synthesises the sentence; this second warm stage
-  # converts it to Asuna's voice. Loading HuBERT, net_g, the FAISS index and
-  # rmvpe costs seconds to tens of seconds, so it happens once here, not per
-  # turn. The model itself is user data (see the activation above); the
-  # HuBERT/rmvpe assets are downloaded by the server on first start.
-  #
-  # The companion WANTS this unit (never Requires): a dead RVC service must
-  # degrade to piper audio, not stop the assistant from answering.
-  systemd.user.services.asuna-rvc = {
-    Unit = {
-      Description = "${cfg.assistant_name} RVC voice conversion";
-      # An offline first boot fails while the HuBERT/rmvpe assets cannot be
-      # downloaded; without a start limit systemd would restart it forever.
-      # Park in `failed` after a few tries instead.
-      StartLimitIntervalSec = 300;
-      StartLimitBurst = 5;
-    };
-    Service = {
-      Type = "simple";
-      Environment = [
-        "PYTHONDONTWRITEBYTECODE=1"
-        "PYTHONPATH=${asunaRvcPython}/lib/${asunaRvcSite}/site-packages:${config.home.homeDirectory}/.local/lib/asuna"
-        "ASUNA_RVC_MODEL=${cfg.rvc_model}"
-        "ASUNA_RVC_INDEX=${cfg.rvc_index}"
-        "ASUNA_RVC_ASSETS=${cfg.rvc_assets}"
-        "ASUNA_RVC_F0_METHOD=${cfg.rvc_f0_method}"
-        "ASUNA_RVC_INDEX_RATE=${toString cfg.rvc_index_rate}"
-        "ASUNA_RVC_PROTECT=${toString cfg.rvc_protect}"
-        "ASUNA_RVC_PITCH=${toString cfg.rvc_pitch}"
-      ];
-      # The interpreter is explicit: the deployed script's shebang is
-      # /usr/bin/env python3, which in a user unit is the system python, not
-      # the 3.11 environment torch/faiss were built against.
-      ExecStart = "${asunaRvcPython}/bin/python3 %h/.local/bin/asuna-rvc-server --host 127.0.0.1 --port ${toString asunaRvcPort}";
       Restart = "on-failure";
       RestartSec = 5;
     };
@@ -1239,10 +977,10 @@ in {
 
   # === Reminder checker ===
   # Scans Reminders.md every 5 min and fires anything due — unprompted, no
-  # active conversation needed. Calls asuna-companion's local speak endpoint
-  # for TTS plus notify-send, so it depends on the companion daemon being up
-  # (not a hard dependency — if the daemon's down the checker just logs a
-  # warning and the desktop notification still fires).
+  # active conversation needed. Fires a desktop notification (notify-send)
+  # and shares Reminders.md with the companion daemon, so it is ordered
+  # after it (not a hard dependency: a stopped daemon still lets the
+  # notification fire).
   home.file.".local/bin/asuna-reminder-check" = {
     force = true;
     source = ../tools/asuna-reminder-check.py;

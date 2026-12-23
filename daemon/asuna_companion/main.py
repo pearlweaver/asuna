@@ -2,9 +2,9 @@
 
 `main` loads the secret tokens (importing the package has no side effects;
 SIGHUP re-reads them), starts the background sweeps that keep the on-disk
-audio/screenshot/voice caches bounded, and serves the HTTP handler on a
-threaded server. `cleanup_old_files` and `daily_voice_purge` are the sweep
-bodies; both run as daemon threads for the life of the process.
+screenshot/voice caches bounded, and serves the HTTP handler on a threaded
+server. `cleanup_old_files` and `daily_voice_purge` are the sweep bodies; both
+run as daemon threads for the life of the process.
 """
 import os
 import signal
@@ -17,7 +17,6 @@ from . import auth
 from .config import (
     GATE_PASSWORD,
     HOST,
-    ASUNA_AUDIO_DIR,
     ASUNA_FILES_DIR,
     ASUNA_SCREENSHOT_DIR,
     ASUNA_SENT_FILES_DIR,
@@ -81,11 +80,10 @@ def main():
     auth.load_tokens()
     signal.signal(signal.SIGHUP, lambda *_: auth.load_tokens())
 
-    os.makedirs(ASUNA_AUDIO_DIR, exist_ok=True)
     os.makedirs(ASUNA_SCREENSHOT_DIR, exist_ok=True)
     os.makedirs(ASUNA_FILES_DIR, exist_ok=True)
     # ASUNA_SENT_FILES_DIR is deliberately NOT swept by cleanup_old_files
-    # the way screenshots/audio are — a file Asuna sent should stay
+    # the way screenshots are — a file Asuna sent should stay
     # downloadable for as long as it appears in History (days/weeks), not
     # vanish after 15 minutes like a screenshot.
     os.makedirs(ASUNA_SENT_FILES_DIR, exist_ok=True)
@@ -94,12 +92,9 @@ def main():
         print("FATAL: ASUNA_GATE_PASSWORD not set. Exiting.", flush=True)
         return
 
-    threading.Thread(
-        target=cleanup_old_files, args=(ASUNA_AUDIO_DIR, 3600), daemon=True
-    ).start()
-    # Screenshots are more sensitive than TTS audio (a live picture of the
-    # desktop) — kept for a shorter window, just long enough to view/replay
-    # in the chat before being wiped.
+    # Screenshots are sensitive (a live picture of the desktop) — kept for a
+    # short window, just long enough to view/replay in the chat before being
+    # wiped.
     threading.Thread(
         target=cleanup_old_files, args=(ASUNA_SCREENSHOT_DIR, 900), daemon=True
     ).start()

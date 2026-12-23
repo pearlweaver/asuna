@@ -107,8 +107,8 @@ transcribe_file() {
 #
 # Two jobs, both awkward in bash so they live in python:
 #   * prompt  — render a question (and its options) or a permission request as
-#               speakable prose. The daemon's speech_text already handles code
-#               blocks/symbols, but these payloads are structured, not prose.
+#               plain prose the user can read (and that a notification can
+#               carry) — these payloads are structured, not prose.
 #   * resolve — map a spoken answer onto an option when the user used a
 #               shortcut ("option two", "the second one", "beta"), otherwise
 #               pass their words through as free text so nothing is ever lost.
@@ -223,16 +223,21 @@ else:
 ' "$1"
 }
 
-# Ask the daemon to speak text through THIS machine's speakers directly,
-# rather than fetching an audio file and playing it ourselves — the daemon
-# already has piper wired up, no need to duplicate that here.
-speak_via_daemon() {
-  local text="$1"
-  curl -sf --connect-timeout 3 -m 60 -X POST "$DAEMON/api/speak-local" \
-    -H "Content-Type: application/json" \
-    -H "Authorization: Bearer $LOCAL_TOKEN" \
-    -d "$(python3 -c "import json,sys; print(json.dumps({'text': sys.argv[1]}))" "$text")" \
-    >/dev/null || log "WARNING: speak-local request failed"
+# Play a reply's authentic voice clip through THIS machine's speakers. The
+# voice is a fixed catalog of recorded reactions now: the daemon may attach
+# one clip path to a reply (the model's trailing reaction tag), and there is
+# no text-to-speech any more - anything without a clip is text only.
+play_clip() {
+  local clip="$1"
+  [ -n "$clip" ] || return 0
+  local wav="/tmp/$ASUNA_NAME-clip.wav"
+  if curl -sf --connect-timeout 3 -m 60 \
+      -H "Authorization: Bearer $LOCAL_TOKEN" "$DAEMON$clip" -o "$wav"; then
+    pw-play "$wav" >/dev/null 2>&1 || log "WARNING: could not play the clip"
+    rm -f "$wav"
+  else
+    log "WARNING: clip fetch failed"
+  fi
 }
 
 send_text() {
@@ -348,7 +353,9 @@ main() {
       local spoken_prompt
       spoken_prompt="$(echo "$result" | voice_prompt)"
       log "Asking: $spoken_prompt"
-      speak_via_daemon "$spoken_prompt"
+      # No TTS to read the prompt aloud any more; a notification at least
+      # puts it in front of the user while the voice loop waits.
+      notify -u low "$ASUNA_NAME" "$spoken_prompt"
 
       # Longer window than the opener — answering a question properly takes
       # more than five seconds.
@@ -382,7 +389,6 @@ main() {
         if [ "$blocked" != "question" ]; then
           local held="That was a permission prompt, and I'm not deciding that for you. Nothing was allowed."
           log "Missed answer on a permission prompt - leaving it undecided."
-          speak_via_daemon "$held"
           notify -u low "$ASUNA_NAME" "$held"
           echo "$held"
           return 0
@@ -396,7 +402,6 @@ main() {
         if [ "$nudged" = 1 ]; then
           local miss="I didn't catch that."
           log "Already nudged once - ending the turn rather than asking again."
-          speak_via_daemon "$miss"
           notify -u low "$ASUNA_NAME" "$miss"
           echo "$miss"
           return 0
@@ -445,7 +450,7 @@ main() {
     log "Response: $response"
 
     echo "$response"
-    speak_via_daemon "$response"
+    play_clip "$(echo "$result" | python3 -c "import sys,json; print(json.load(sys.stdin).get('clip') or '')")"
     notify -u low "$ASUNA_NAME" "$response"
     return 0
   fi
@@ -501,7 +506,6 @@ main() {
   response="$(echo "$result" | python3 -c "import sys,json; print(json.load(sys.stdin).get('text',''))")"
 
   echo "$response"
-  speak_via_daemon "$response"
   notify -u low "$ASUNA_NAME" "$response"
 }
 

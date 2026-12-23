@@ -185,7 +185,7 @@ PROCESSED = []
 
 def fake_process(message, tier, source, **kwargs):
     PROCESSED.append(dict(message=message, tier=tier, source=source, **kwargs))
-    return ("reply", False, False, None, None, None, None)
+    return ("reply", False, False, None, None, None, None, None)
 
 
 class FakeHandler:
@@ -213,11 +213,12 @@ class FakeHandler:
         return (self._tier, self._tier_error)
 
     def _reply_media(self, *args):
-        return (None, None, None)
+        return (None, None)
 
 
 HANDLER = {"os": os, "re": re, "tempfile": tempfile, "uuid": uuid,
            "ASUNA_VOICE_DIR": VOICE_DIR,
+           "_clip_url": lambda clip_id: f"/api/clip/{clip_id}" if clip_id is not None else None,
            "transcribe_audio": TRANS.get("transcribe_audio"),
            "process_message": fake_process}
 hv_src = method("CompanionHandler", "handle_voice")
@@ -241,7 +242,7 @@ if have_hv and have_trans and have_clean and have_mp:
     h, err = run_voice(voice_body())
     check("a blank clip runs without error", err is None, err)
     check("a blank clip returns the blank payload",
-          h.sent == [(200, {"transcript": "", "text": None, "audio": None,
+          h.sent == [(200, {"transcript": "", "text": None, "clip": None,
                             "voice": None, "tier": 1, "blank": True})], h.sent)
     check("a blank clip never reaches process_message", PROCESSED == [], PROCESSED)
     check("a blank clip deletes the stored voice copy",
@@ -407,6 +408,7 @@ PROCESS = {
     "attachment_manifest_line": lambda text, atts: text,
     "_delete_paths": lambda paths: None,
     "_permission_payload": lambda permission, tier: {},
+    "extract_reaction": lambda text: (text, None),
 }
 process_src = top(ast.FunctionDef, "process_message")
 have_pm = check("conversation.py defines process_message", process_src is not None)

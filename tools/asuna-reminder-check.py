@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """
 asuna-reminder-check — scans Reminders.md for due reminders and fires them
-UNPROMPTED (no active conversation needed): voice via the daemon's local
-speak endpoint + a desktop notification.
+UNPROMPTED (no active conversation needed) as desktop notifications.
 
 Runs on a systemd timer (every 5 min) — standalone from asuna.sh and the
 daemon's request/response cycle, since nothing "requests" a reminder firing.
@@ -12,10 +11,9 @@ Delivery rules:
 - Missed = the daemon/timer couldn't have run on time (machine was
   asleep/off through the due time) — different, honest framing, not just
   "reminder for X" repeated.
-- If a group has <=3 reminders due in the same tick, each is spoken +
-  notified individually, staggered a few seconds apart so they don't
-  overlap into a wall of noise.
-- If a group has >3, they're summarized into ONE spoken/notified message
+- If a group has <=3 reminders due in the same tick, each is notified
+  individually, staggered a few seconds apart so they don't pile up.
+- If a group has >3, they're summarized into ONE notification
   ("5 reminders are due — X, Y, Z, and 2 more") rather than firing five
   separate interruptions back to back.
 - Missed group fires before on-time group if both are non-empty in the
@@ -28,11 +26,14 @@ Delivery rules:
   being marked [x]; it never enters the missed group and is never GC'd.
   The recurrence arithmetic lives here, not in Asuna — the LLM only ever
   writes the token and a first occurrence.
+
+There is no spoken reminder: Asuna's voice is a fixed catalog of recorded
+reactions to her own replies, not arbitrary text, so a reminder is only a
+notification.
 """
 
 import calendar
 import fcntl
-import json
 import os
 import re
 import subprocess
@@ -62,15 +63,6 @@ def load_env():
 ENV = load_env()
 ASUNA_NAME = ENV.get("ASUNA_NAME", "Asuna")
 ASUNA_VAULT = ENV.get("ASUNA_VAULT", os.path.expanduser("~/Documents/Obsidian/Asuna"))
-COMPANION_PORT = ENV.get("ASUNA_COMPANION_PORT", "8443")
-DAEMON = f"http://127.0.0.1:{COMPANION_PORT}"
-
-LOCAL_TOKEN_FILE = os.path.expanduser("~/.config/asuna/secrets/local-token")
-if os.path.exists(LOCAL_TOKEN_FILE):
-    with open(LOCAL_TOKEN_FILE) as f:
-        LOCAL_TOKEN = f.read().strip()
-else:
-    LOCAL_TOKEN = "local-only-no-remote-exposure"
 
 REMINDERS_FILE = os.path.join(ASUNA_VAULT, "Reminders.md")
 LOCK_FILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "asuna", "reminder-check.lock")
@@ -120,20 +112,6 @@ def notify(title, body):
         log(f"WARNING: notify-send failed: {e}")
 
 
-def speak(text):
-    try:
-        subprocess.run(
-            ["curl", "-sf", "--connect-timeout", "3", "-m", "60",
-             "-X", "POST", f"{DAEMON}/api/speak-local",
-             "-H", "Content-Type: application/json",
-             "-H", f"Authorization: Bearer {LOCAL_TOKEN}",
-             "-d", json.dumps({"text": text})],
-            timeout=65, capture_output=True
-        )
-    except Exception as e:
-        log(f"WARNING: speak-local call failed: {e}")
-
-
 def parse_ts(ts):
     try:
         return datetime.fromisoformat(ts).timestamp()
@@ -142,8 +120,8 @@ def parse_ts(ts):
 
 
 def deliver_group(items, missed):
-    """items: list of (due_ts, rid, text, overdue_min). Speaks/notifies
-    either individually (<=3) or as one summary (>3). Returns list of
+    """items: list of (due_ts, rid, text, overdue_min). Notifies either
+    individually (<=3) or as one summary (>3). Returns list of
     (rid, delivered_iso, missed) for the caller to mark in the file."""
     if not items:
         return []
@@ -154,17 +132,14 @@ def deliver_group(items, missed):
     if len(items) <= MAX_INDIVIDUAL:
         for i, (due_ts, rid, text, overdue_min) in enumerate(items):
             if missed:
-                spoken = f"Hey — I missed this earlier while you were away, but you'd asked me to remind you: {text}"
                 title = f"{ASUNA_NAME} (missed reminder)"
                 body = f"You asked to be reminded of this at {due_ts} — I couldn't reach you then: {text}"
             else:
-                spoken = f"Hey, reminder: {text}"
                 title = ASUNA_NAME
                 body = text
 
             log(f"Firing reminder {rid} ({'missed' if missed else 'on-time'}): {text}")
             notify(title, body)
-            speak(spoken)
             delivered.append((rid, now_iso, missed))
 
             if i < len(items) - 1:
@@ -176,23 +151,14 @@ def deliver_group(items, missed):
         count = len(items)
 
         if missed:
-            spoken = (
-                f"Hey — while you were away I missed {count} reminders. "
-                f"{summary_list}, and {remaining} more."
-            )
             title = f"{ASUNA_NAME} (missed {count} reminders)"
             body = f"{summary_list}, and {remaining} more."
         else:
-            spoken = (
-                f"You've got {count} reminders due right now — "
-                f"{summary_list}, and {remaining} more."
-            )
             title = f"{ASUNA_NAME} ({count} reminders due)"
             body = f"{summary_list}, and {remaining} more."
 
         log(f"Firing summary for {count} {'missed' if missed else 'on-time'} reminders.")
         notify(title, body)
-        speak(spoken)
 
         for (_, rid, _, _) in items:
             delivered.append((rid, now_iso, missed))
@@ -263,7 +229,7 @@ def _next_occurrence(due_dt, token, now_dt):
 def main():
     os.makedirs(os.path.dirname(LOCK_FILE), exist_ok=True)
 
-    # Simple lock file so overlapping ticks (slow TTS + next 5-min fire)
+    # Simple lock file so overlapping ticks (slow notification + next 5-min fire)
     # can't double-process. Not using flock module to keep this dependency-
     # free; PID-check is good enough for a 5-minute-interval job.
     if os.path.exists(LOCK_FILE):
@@ -340,7 +306,7 @@ def _run():
         # in original order. All inside the lock so a concurrent daemon
         # create/cancel can't interleave with this rewrite. Delivered stamps
         # use this tick's now_iso (delivery itself happens below, after the
-        # lock is released — never hold the flock across TTS/sleeps).
+        # lock is released — never hold the flock across notifications/sleeps).
         new_lines: list[str | None] = [None] * len(lines)
         for idx, line in kept_lines:
             new_lines[idx] = line

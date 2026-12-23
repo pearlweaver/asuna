@@ -13,6 +13,7 @@ import list but nothing here uses them, so they are not imported.
 """
 import re
 
+from .clips import extract_reaction
 from .config import SERVER_PORT_T1, SERVER_PORT_T2
 from .history import log_memory_mismatch, log_request
 from .sessions import session_mgr
@@ -66,7 +67,9 @@ def process_message(message, tier, source, confirm=False, user_image_paths=None,
     logging. Returns (response_text, tool_used, confirm_required,
     confirm_action, image_path, sent_file_ref) plus a 7th element: None for a
     normal reply, or a {"question_required": True, "request_id": ...,
-    "questions": [...]} payload when the model paused for input. image_path is
+    "questions": [...]} payload when the model paused for input, plus an 8th:
+    the clip id of the trailing [[reaction:tag]] the model chose (already
+    stripped from response_text), or None. image_path is
     None except for two cases —
     a screen-vision request (captured screenshot sent alongside the model's
     description), or when the model used the view_screen MCP tool (whose
@@ -129,7 +132,7 @@ def process_message(message, tier, source, confirm=False, user_image_paths=None,
                 log_request(message, capture_error, tier, False, source=source,
                             call_id=call_id)
                 _delete_paths(user_image_paths)
-                return capture_error, False, False, None, None, None, None
+                return capture_error, False, False, None, None, None, None, None
 
     attach_paths = user_image_paths if user_image_paths else ([vision_image_path] if vision_image_path else None)
 
@@ -137,13 +140,13 @@ def process_message(message, tier, source, confirm=False, user_image_paths=None,
         _delete_paths(user_image_paths)
         return (
             "About to execute a potentially destructive action. Confirm?",
-            False, True, message, None, None, None
+            False, True, message, None, None, None, None
         )
 
     sid = session_mgr.get_session(tier)
     if not sid:
         _delete_paths(user_image_paths)
-        return "OpenCode server unavailable.", False, False, None, None, None, None
+        return "OpenCode server unavailable.", False, False, None, None, None, None, None
 
     port = SERVER_PORT_T1 if tier == 1 else SERVER_PORT_T2
     outcome = run_opencode_turn(
@@ -170,7 +173,7 @@ def process_message(message, tier, source, confirm=False, user_image_paths=None,
         # the same turn then continues on to its final reply.
         return (
             None, False, False, None, None, None,
-            _permission_payload(outcome["permission"], tier),
+            _permission_payload(outcome["permission"], tier), None,
         )
 
     if outcome["kind"] == "question":
@@ -183,7 +186,7 @@ def process_message(message, tier, source, confirm=False, user_image_paths=None,
             None, False, False, None, None, None,
             {"question_required": True,
              "request_id": outcome["request_id"],
-             "questions": outcome["questions"]},
+             "questions": outcome["questions"]}, None,
         )
 
     response_text, tool_used, obsidian_write, view_screen_used, sent_file_ref = outcome["reply"]
@@ -198,7 +201,13 @@ def process_message(message, tier, source, confirm=False, user_image_paths=None,
         log_request(log_message, response_text, tier, False, source=source,
                     voice_filename=voice_filename, call_id=call_id,
                     interrupted=True)
-        return response_text, False, False, None, None, None, None
+        return response_text, False, False, None, None, None, None, None
+
+    # The trailing [[reaction:tag]] is a voice control marker, not part of the
+    # reply: strip it BEFORE it is logged or returned, and hand the clip id to
+    # the caller so its payload can point at /api/clip/<id>. An unknown tag is
+    # stripped too, with no clip - a tag never fails the turn.
+    response_text, clip_id = extract_reaction(response_text)
 
     log_request(log_message, response_text, tier, tool_used, source=source,
                  sent_file=sent_file_ref, voice_filename=voice_filename,
@@ -227,4 +236,4 @@ def process_message(message, tier, source, confirm=False, user_image_paths=None,
     # image_path returned to the caller is the CAPTURED screenshot (which
     # the web UI re-serves via /api/screenshot); user uploads are instead
     # echoed client-side from their data URLs, so nothing to re-serve.
-    return response_text, tool_used, False, None, display_image_path, sent_file_ref, None
+    return response_text, tool_used, False, None, display_image_path, sent_file_ref, None, clip_id
