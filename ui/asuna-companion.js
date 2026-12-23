@@ -4731,6 +4731,13 @@
 
         clearVoiceDraft();
 
+        // A blank turn is nothing said: the daemon answers `blank: true`
+        // instead of running a fake exchange. Discard it silently - no user
+        // voice bubble, no reply bubble, no speech - and since the draft was
+        // just cleared there is nothing left behind either. (Call mode does
+        // the same through its own entry; see createCallTranscript.)
+        if (data.blank === true) return;
+
         // The user's turn renders as a voice message (audio bubble); the
         // transcript stays as a faint hint under the wave.
         let voiceEntry = null;

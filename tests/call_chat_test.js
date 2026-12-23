@@ -55,7 +55,6 @@ function makeEl(tag) {
     parentNode: null,
     className: "",
     dataset: {},
-    open: false,
     _text: "",
     appendChild(child) {
       child.parentNode = this;
@@ -72,6 +71,16 @@ function makeEl(tag) {
     set textContent(v) { this._text = String(v); this.children = []; },
     get textContent() { return this._text; },
   };
+  // `open` is tracked rather than a plain field: a <details> that forgot to
+  // stay collapsed only shows up as a WRITE of true, and asserting the stub's
+  // default would pass no matter what the implementation did.
+  let open = false;
+  const openWrites = [];
+  Object.defineProperty(el, "open", {
+    get: () => open,
+    set: (value) => { openWrites.push(value); open = value; },
+  });
+  el.openWrites = openWrites;
   return el;
 }
 const doc = { createElement: makeEl };
@@ -129,6 +138,7 @@ run("one entry per call", () => {
   t("the details is a details", details.tagName, "DETAILS");
   t("the details carries the call id", details.dataset.callId, "call-test-0001");
   t("the details starts collapsed", details.open, false);
+  t("nothing ever forces it open", details.openWrites.includes(true), false);
   t("a live call shows in progress and its start time",
     summaryOf(entry), "Voice call · in progress · 12:34");
 
@@ -150,6 +160,8 @@ run("blank replies", () => {
   const entry = delivered[0];
   call.heard("something");
   const before = linesOf(entry).length;
+  t("an empty transcript appends nothing", call.heard(""), null);
+  t("... and the line count is unchanged", linesOf(entry).length, before);
   t("a blank reply appends no line", call.reply({ blank: true, transcript: "", text: null }), null);
   t("... so the transcript is unchanged", linesOf(entry).length, before);
 
@@ -221,6 +233,13 @@ run("wiring", () => {
     /addVoiceUserMessageEntry\s*\(/.test(controllerSrc), false);
   t("call replies no longer use the normal reply renderer",
     /renderReplyResult\s*\(/.test(controllerSrc), false);
+
+  // The composer's own voice path gets the same blank-turn rule as calls:
+  // the daemon's `blank: true` answer is discarded before any bubble or
+  // speech can be rendered for it.
+  const voiceSrc = blockOf(source, "async function sendVoiceDraft(") || "";
+  t("the composer voice path discards a blank turn",
+    /if \(data\.blank === true\) return;/.test(voiceSrc), true);
 });
 
 // --- report --------------------------------------------------------------
