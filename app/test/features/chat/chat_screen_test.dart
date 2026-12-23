@@ -126,13 +126,19 @@ class _FakeChatController extends ChangeNotifier implements ChatController {
   }
 
   @override
-  void appendCallTurn({
-    required int tier,
-    String? userText,
-    String? userVoiceUrl,
-    String? replyText,
-    String? replyAudioUrl,
+  String startCallEntry({required int tier, required String callId}) =>
+      'call-$callId';
+
+  @override
+  void appendCallLine(
+    String entryId, {
+    required MessageRole role,
+    required String text,
+    bool interrupted = false,
   }) {}
+
+  @override
+  void finishCallEntry(String entryId) {}
 }
 
 class _FakeRecorder implements VoiceRecorder {

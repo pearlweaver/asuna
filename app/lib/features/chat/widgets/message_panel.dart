@@ -47,6 +47,13 @@ class MessagePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final call = message.call;
+    if (call != null) {
+      return _CallEntryPanel(
+        key: ValueKey('call-entry-${call.callId}'),
+        entry: call,
+      );
+    }
     final sao = context.sao;
     final user = message.role == MessageRole.user;
 
@@ -202,6 +209,94 @@ class MessagePanel extends StatelessWidget {
     final h = local.hour.toString().padLeft(2, '0');
     final m = local.minute.toString().padLeft(2, '0');
     return '$h:$m';
+  }
+}
+
+/// One whole call as a single panel: the summary header, expandable to the
+/// plain-text transcript.
+///
+/// Deliberately not a bubble per turn: no waveform, no play button, no outbox
+/// chip - the call already played its audio; this is the record of it.
+class _CallEntryPanel extends StatefulWidget {
+  const _CallEntryPanel({super.key, required this.entry});
+
+  final CallEntry entry;
+
+  @override
+  State<_CallEntryPanel> createState() => _CallEntryPanelState();
+}
+
+class _CallEntryPanelState extends State<_CallEntryPanel> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final sao = context.sao;
+    final entry = widget.entry;
+    return SaoPanel(
+      padding: const EdgeInsets.all(10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          GestureDetector(
+            key: const ValueKey('call-entry-summary'),
+            behavior: HitTestBehavior.opaque,
+            onTap: entry.lines.isEmpty
+                ? null
+                : () => setState(() => _expanded = !_expanded),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    entry.summary,
+                    style: TextStyle(
+                      fontFamily: 'SAOUI',
+                      fontSize: 11,
+                      letterSpacing: 1,
+                      color: sao.text,
+                    ),
+                  ),
+                ),
+                if (entry.lines.isNotEmpty)
+                  Text(
+                    _expanded ? '−' : '+',
+                    style: TextStyle(
+                      fontFamily: 'SAOUI',
+                      fontSize: 12,
+                      color: sao.muted,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (_expanded && entry.lines.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Container(height: 1, color: sao.hairline),
+            const SizedBox(height: 8),
+            Column(
+              key: const ValueKey('call-entry-transcript'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 4,
+              children: [
+                for (var i = 0; i < entry.lines.length; i++)
+                  Text(
+                    entry.lines[i].rendered,
+                    key: ValueKey('call-entry-line-$i'),
+                    style: TextStyle(
+                      fontFamily: 'SAOUI',
+                      fontSize: 12,
+                      height: 1.35,
+                      color: entry.lines[i].role == MessageRole.user
+                          ? sao.muted
+                          : sao.text,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }
 

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
+import 'package:uuid/uuid.dart';
 
 import 'package:asuna/core/api/api_client.dart';
 import 'package:asuna/core/api/api_exception.dart';
@@ -13,6 +14,7 @@ import 'package:asuna/core/auth/auth_controller.dart';
 import 'package:asuna/core/voice/voice_recorder.dart';
 import 'package:asuna/data/models/turn_outcome.dart';
 import 'package:asuna/features/chat/chat_controller.dart';
+import 'package:asuna/features/chat/chat_message.dart';
 
 import 'avatar_webview.dart';
 import 'turn_detector.dart';
@@ -121,6 +123,15 @@ class CallController extends ChangeNotifier {
   String? _lastUserText;
   bool _muted = false;
 
+  final Uuid _uuid = const Uuid();
+
+  /// The id shared by every turn of this call (sent as the multipart
+  /// `call_id` so the daemon groups the call in the vault).
+  String? _callId;
+
+  /// The one chat entry that stands for this call, if one was created.
+  String? _callEntryId;
+
   /// The call's turn detector: one per call, calibrated once from the room's
   /// noise at the start (the web keeps one detector per call too).
   final TurnDetector _detector = TurnDetector();
@@ -183,6 +194,8 @@ class CallController extends ChangeNotifier {
   Future<void> start({required int tier}) async {
     if (_state != CallState.idle || _disposed) return;
     _tier = tier;
+    _callId = _uuid.v4();
+    _callEntryId = _chat.startCallEntry(tier: tier, callId: _callId!);
     _avatarSub ??= _avatar.messages.listen(handleAvatarMessage);
     if (tier == 2 && !_auth.state.elevated) {
       _transition(CallState.pausedElevation);
@@ -296,6 +309,7 @@ class CallController extends ChangeNotifier {
     _avatar.stop();
     await _fallbackPlayer.stop();
     _pendingSpeak = null;
+    _finalizeCallEntry();
     _transition(CallState.ended);
     // Not awaited: the call is already over for the user, and an
     // unreachable daemon must not keep the screen open.
@@ -441,6 +455,7 @@ class CallController extends ChangeNotifier {
       final form = FormData.fromMap({
         'audio': await MultipartFile.fromFile(path, filename: p.basename(path)),
         'tier': '$_tier',
+        'call_id': ?_callId,
       });
       final body = await _api.postMultipart(
         Api.voice,
@@ -491,21 +506,25 @@ class CallController extends ChangeNotifier {
   void _handlePayload(Map<String, dynamic> body, {required bool fromVoice}) {
     if (_disposed || _state == CallState.ended) return;
 
+    if (body['blank'] == true) {
+      // Nothing was heard: not a turn. Nothing lands in the chat, nothing is
+      // spoken - the mic just opens again.
+      _prompt = null;
+      unawaited(_arm());
+      return;
+    }
+
     final transcript = body['transcript'];
     if (transcript is String) _lastTranscript = transcript;
 
     if (fromVoice) {
-      // The user's side lands in that tier's chat exactly once, as soon as
-      // the upload succeeded - the same moment the web appends its bubble.
+      // The user's side lands in the call entry exactly once, as soon as the
+      // upload succeeded.
       final text = transcript is String && transcript.isNotEmpty
           ? transcript
           : 'Voice message';
       _lastUserText = text;
-      _chat.appendCallTurn(
-        tier: _tier,
-        userText: text,
-        userVoiceUrl: body['voice'] as String?,
-      );
+      _appendCallLine(MessageRole.user, text);
     }
 
     switch (parseTurnOutcome(body)) {
@@ -534,19 +553,42 @@ class CallController extends ChangeNotifier {
       case TurnReply(:final text, :final audio):
         _finishReply(text, audio);
       case TurnInterrupted(:final text):
-        _finishReply(text, null);
+        _finishReply(text, null, interrupted: true);
     }
   }
 
-  void _finishReply(String text, String? audio) {
+  void _finishReply(String text, String? audio, {bool interrupted = false}) {
     _prompt = null;
     _lastReply = text;
-    _chat.appendCallTurn(
-      tier: _tier,
-      replyText: text,
-      replyAudioUrl: audio,
-    );
+    if (text.isNotEmpty || interrupted) {
+      _appendCallLine(MessageRole.assistant, text, interrupted: interrupted);
+    }
     _speak(audio);
+  }
+
+  /// Adds one line to this call's chat entry, when the call has one.
+  void _appendCallLine(
+    MessageRole role,
+    String text, {
+    bool interrupted = false,
+  }) {
+    final entryId = _callEntryId;
+    if (entryId == null) return;
+    _chat.appendCallLine(
+      entryId,
+      role: role,
+      text: text,
+      interrupted: interrupted,
+    );
+  }
+
+  /// Settles the call's chat entry: stamped with its end, or dropped when the
+  /// call produced no line at all.
+  void _finalizeCallEntry() {
+    final entryId = _callEntryId;
+    if (entryId == null) return;
+    _callEntryId = null;
+    _chat.finishCallEntry(entryId);
   }
 
   void _onTurnError(ApiException error) {
@@ -554,6 +596,7 @@ class CallController extends ChangeNotifier {
     if (error.statusCode == 401) {
       // The session is gone: end the call (no interrupt - the turn already
       // failed) and let auth surface the gate again.
+      _finalizeCallEntry();
       _transition(CallState.ended);
       _auth.handleUnauthorized();
       return;
@@ -644,7 +687,9 @@ class CallController extends ChangeNotifier {
     if (_disposed) return;
     _disposed = true;
     // Behave like a hang-up: a disposed controller must not leave the mic
-    // recording, the speaker playing or the daemon working on a turn.
+    // recording, the speaker playing, the chat entry open or the daemon
+    // working on a turn.
+    _finalizeCallEntry();
     final running = _state == CallState.thinking;
     _state = CallState.ended;
     _cancel?.cancel();

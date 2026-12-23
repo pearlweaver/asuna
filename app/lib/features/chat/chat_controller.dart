@@ -171,43 +171,65 @@ class ChatController extends ChangeNotifier {
     await _queue.enqueue(item);
   }
 
-  /// Appends one side - or both - of a call turn to [tier]'s transcript.
+  /// Starts the single transcript entry that stands for one voice call.
   ///
-  /// Call mode already talked to the daemon over its own requests (the
-  /// WebView page owns playback and the call controller owns the prompts), so
-  /// this writes the bubbles directly: no outbox item, no queue events. The
-  /// user side lands when the upload succeeds, the reply side when the final
-  /// answer arrives - exactly once each.
-  void appendCallTurn({
-    required int tier,
-    String? userText,
-    String? userVoiceUrl,
-    String? replyText,
-    String? replyAudioUrl,
-  }) {
+  /// Call mode already talks to the daemon over its own requests (the avatar
+  /// page owns playback and the call controller owns the prompts), so this
+  /// writes the entry directly: no outbox item, no queue events. The entry is
+  /// appended when the call starts, grows one line per turn through
+  /// [appendCallLine] and is settled by [finishCallEntry]. Returns the entry's
+  /// message id.
+  String startCallEntry({required int tier, required String callId}) {
+    final id = 'call-$callId';
     final at = _clock.now();
-    if (userText != null) {
-      _append(
-        ChatMessage(
-          id: _uuid.v4(),
-          role: MessageRole.user,
-          text: userText,
-          tier: tier,
-          at: at,
-          voiceUrl: userVoiceUrl,
+    _append(
+      ChatMessage(
+        id: id,
+        role: MessageRole.assistant,
+        text: '',
+        tier: tier,
+        at: at,
+        call: CallEntry(callId: callId, startedAt: at),
+      ),
+    );
+    _publish();
+    return id;
+  }
+
+  /// Adds one spoken line to the call entry [entryId].
+  void appendCallLine(
+    String entryId, {
+    required MessageRole role,
+    required String text,
+    bool interrupted = false,
+  }) {
+    final found = _update(entryId, (message) {
+      final call = message.call;
+      if (call == null) return message;
+      return message.copyWith(
+        call: call.copyWith(
+          lines: [
+            ...call.lines,
+            CallLine(role: role, text: text, interrupted: interrupted),
+          ],
         ),
       );
-    }
-    if (replyText != null) {
-      _append(
-        ChatMessage(
-          id: _uuid.v4(),
-          role: MessageRole.assistant,
-          text: replyText,
-          tier: tier,
-          at: at,
-          audioUrl: replyAudioUrl,
-        ),
+    });
+    if (found) _publish();
+  }
+
+  /// Finalizes the call entry [entryId]: stamps its end, and drops it when no
+  /// line ever landed (a call with nothing said is not a conversation).
+  void finishCallEntry(String entryId) {
+    final message = _find(entryId);
+    final call = message?.call;
+    if (call == null) return;
+    if (call.isEmpty) {
+      _remove(entryId);
+    } else {
+      _update(
+        entryId,
+        (message) => message.copyWith(call: call.copyWith(endedAt: _clock.now())),
       );
     }
     _publish();

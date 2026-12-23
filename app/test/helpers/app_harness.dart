@@ -29,6 +29,7 @@ import 'package:asuna/data/repositories/history_repository.dart';
 import 'package:asuna/data/repositories/reminders_repository.dart';
 import 'package:asuna/features/actions/actions_providers.dart';
 import 'package:asuna/features/chat/chat_controller.dart';
+import 'package:asuna/features/chat/chat_message.dart';
 import 'package:asuna/features/chat/chat_screen.dart';
 import 'package:asuna/features/drive/drive_providers.dart';
 import 'package:asuna/features/history/history_providers.dart';
@@ -160,13 +161,19 @@ class HarnessChatController extends ChangeNotifier implements ChatController {
   Future<void> dismiss(String itemId) async {}
 
   @override
-  void appendCallTurn({
-    required int tier,
-    String? userText,
-    String? userVoiceUrl,
-    String? replyText,
-    String? replyAudioUrl,
+  String startCallEntry({required int tier, required String callId}) =>
+      'call-$callId';
+
+  @override
+  void appendCallLine(
+    String entryId, {
+    required MessageRole role,
+    required String text,
+    bool interrupted = false,
   }) {}
+
+  @override
+  void finishCallEntry(String entryId) {}
 }
 
 /// The reachability seam with a switchable answer.

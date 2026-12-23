@@ -30,6 +30,90 @@ enum MessageStatus {
   interrupted,
 }
 
+/// One spoken line of a call's transcript.
+class CallLine {
+  const CallLine({
+    required this.role,
+    required this.text,
+    this.interrupted = false,
+  });
+
+  /// Who spoke: [MessageRole.user] is `You`, [MessageRole.assistant] `Asuna`.
+  final MessageRole role;
+
+  /// What was said (the partial reply for an interrupted turn).
+  final String text;
+
+  /// The turn was stopped before it finished; the line is marked.
+  final bool interrupted;
+
+  /// The line as plain text: `You: hello`, `Asuna: hi [interrupted]`.
+  String get rendered {
+    final label = role == MessageRole.user ? 'You' : 'Asuna';
+    final body = [
+      if (text.isNotEmpty) text,
+      if (interrupted) '[interrupted]',
+    ].join(' ');
+    return '$label: $body';
+  }
+}
+
+/// The chat entry that stands for one whole voice call.
+///
+/// A call is one conversation, not a pile of voice bubbles: the entry is
+/// appended when the call starts, grows one [CallLine] per spoken turn and is
+/// finalized (with its end time) on hang-up. [summary] is the collapsed
+/// header; the lines are the expandable transcript.
+class CallEntry {
+  const CallEntry({
+    required this.callId,
+    required this.startedAt,
+    this.endedAt,
+    this.lines = const [],
+  });
+
+  /// The id shared with the daemon (the vault groups the call's turns by it).
+  final String callId;
+
+  /// When the call began: the summary's hour and the duration's origin.
+  final DateTime startedAt;
+
+  /// When the call was hung up; null while it runs.
+  final DateTime? endedAt;
+
+  /// The spoken turns, in order.
+  final List<CallLine> lines;
+
+  bool get ended => endedAt != null;
+
+  bool get isEmpty => lines.isEmpty;
+
+  /// How long the call lasted; zero while it is still running.
+  Duration get duration => (endedAt ?? startedAt).difference(startedAt);
+
+  /// `Voice call · 4 min · 14:32`: the collapsed header.
+  String get summary {
+    final local = startedAt.toLocal();
+    final h = local.hour.toString().padLeft(2, '0');
+    final m = local.minute.toString().padLeft(2, '0');
+    return 'Voice call · ${_durationLabel(duration)} · $h:$m';
+  }
+
+  CallEntry copyWith({DateTime? endedAt, List<CallLine>? lines}) => CallEntry(
+    callId: callId,
+    startedAt: startedAt,
+    endedAt: endedAt ?? this.endedAt,
+    lines: lines ?? this.lines,
+  );
+}
+
+/// `42 s` under a minute, `4 min` from then on.
+String _durationLabel(Duration duration) {
+  final seconds = duration.inSeconds < 0 ? 0 : duration.inSeconds;
+  if (seconds < 60) return '$seconds s';
+  return '${Duration(seconds: seconds).inMinutes} min';
+}
+
 /// One immutable message in a tier's chat transcript.
 ///
 /// [id] is the identity the controller tracks a message by: a [SendItem]
@@ -47,6 +131,7 @@ class ChatMessage {
     this.audioUrl,
     this.file,
     this.voiceUrl,
+    this.call,
   });
 
   final String id;
@@ -68,6 +153,9 @@ class ChatMessage {
   /// The assistant's spoken version of this reply, when the daemon made one.
   final String? voiceUrl;
 
+  /// Set when this message is a whole call's entry instead of a bubble.
+  final CallEntry? call;
+
   ChatMessage copyWith({
     String? id,
     MessageRole? role,
@@ -79,6 +167,7 @@ class ChatMessage {
     Object? audioUrl = _unset,
     Object? file = _unset,
     Object? voiceUrl = _unset,
+    Object? call = _unset,
   }) {
     return ChatMessage(
       id: id ?? this.id,
@@ -97,6 +186,7 @@ class ChatMessage {
       voiceUrl: identical(voiceUrl, _unset)
           ? this.voiceUrl
           : voiceUrl as String?,
+      call: identical(call, _unset) ? this.call : call as CallEntry?,
     );
   }
 }

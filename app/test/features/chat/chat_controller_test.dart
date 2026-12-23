@@ -117,27 +117,52 @@ void main() {
     'tier': 1,
   };
 
-  test('appendCallTurn writes each side once, to the call tier only', () {
-    controller.appendCallTurn(
-      tier: 2,
-      userText: 'hello',
-      userVoiceUrl: '/api/voice/u.m4a',
-    );
-    controller.appendCallTurn(
-      tier: 2,
-      replyText: 'hi',
-      replyAudioUrl: '/api/audio/a.mp3',
+  test('a call entry collects its lines and finalises in place', () {
+    final entryId = controller.startCallEntry(tier: 2, callId: 'call-1234');
+    controller.appendCallLine(entryId, role: MessageRole.user, text: 'hello');
+    controller.appendCallLine(
+      entryId,
+      role: MessageRole.assistant,
+      text: 'hi',
+      interrupted: true,
     );
 
-    final tier2 = messages(2);
-    expect(tier2, hasLength(2));
-    expect(tier2[0].role, MessageRole.user);
-    expect(tier2[0].text, 'hello');
-    expect(tier2[0].voiceUrl, '/api/voice/u.m4a');
-    expect(tier2[1].role, MessageRole.assistant);
-    expect(tier2[1].text, 'hi');
-    expect(tier2[1].audioUrl, '/api/audio/a.mp3');
+    expect(messages(1), isEmpty, reason: 'the call stays on its own tier');
+    final entry = messages(2).single.call!;
+    expect(entry.callId, 'call-1234');
+    expect(entry.endedAt, isNull);
+    expect(entry.lines.map((line) => line.rendered), [
+      'You: hello',
+      'Asuna: hi [interrupted]',
+    ]);
+
+    controller.finishCallEntry(entryId);
+    expect(messages(2).single.call!.endedAt, isNotNull);
+  });
+
+  test('finishing an empty call entry drops it', () {
+    final entryId = controller.startCallEntry(tier: 1, callId: 'call-5678');
+    expect(messages(1), hasLength(1));
+
+    controller.finishCallEntry(entryId);
+
     expect(messages(1), isEmpty);
+  });
+
+  test('a call summary shows its duration and start hour', () {
+    final entry = CallEntry(
+      callId: 'call-9012',
+      startedAt: DateTime(2026, 12, 21, 10, 5),
+      endedAt: DateTime(2026, 12, 21, 10, 9, 30),
+    );
+    expect(entry.summary, 'Voice call · 4 min · 10:05');
+
+    final short = CallEntry(
+      callId: 'call-3456',
+      startedAt: DateTime(2026, 12, 21, 10, 5),
+      endedAt: DateTime(2026, 12, 21, 10, 5, 42),
+    );
+    expect(short.summary, 'Voice call · 42 s · 10:05');
   });
 
   test('a reply appends an assistant message to the right tier', () async {

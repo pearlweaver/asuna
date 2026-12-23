@@ -613,24 +613,154 @@ void main() {
 
   // --- chat and playback ---------------------------------------------------
 
-  test('a turn appends exactly one user message and one reply', () async {
+  /// Every call transcript line across the tier-1 chat, in order.
+  List<CallLine> callLines() => chat.state
+      .messagesFor(1)
+      .where((message) => message.call != null)
+      .expand((message) => message.call!.lines)
+      .toList();
+
+  test('several turns land in one call entry with no voice bubbles', () async {
     await call.start(tier: 1);
-    mockVoice();
-    await speakOneUtterance();
-    await waitFor(
-      () => chat.state.messagesFor(1).length == 2,
-      reason: 'the turn to land in the chat',
+    // http_mock_adapter builds its reply when the route is registered, so the
+    // second turn gets its own registration (reset drops the first route).
+    adapter.onPost(
+      '/api/voice',
+      data: Matchers.any,
+      (server) => server.reply(200, {
+        'transcript': 'hello there',
+        'text': 'Hi! How can I help?',
+        'audio': null,
+        'voice': '/api/voice/user.m4a',
+        'tier': 1,
+      }),
     );
 
+    await speakOneUtterance();
+    await waitFor(
+      () => callLines().length == 2,
+      reason: 'the first transcript pair',
+    );
+    await waitFor(() => call.state == CallState.listening);
+    await pump(); // let the re-arm's recorder.start() settle
+
+    adapter.reset();
+    adapter.onPost(
+      '/api/voice',
+      data: Matchers.any,
+      (server) => server.reply(200, {
+        'transcript': 'thanks',
+        'text': 'Anytime.',
+        'audio': null,
+        'voice': '/api/voice/user2.m4a',
+        'tier': 1,
+      }),
+    );
+    await feed(0.2, 8);
+    await feed(0, 25);
+    await waitFor(
+      () => callLines().length == 4,
+      reason: 'the second transcript pair',
+    );
+    await call.hangUp();
+
     final messages = chat.state.messagesFor(1);
-    expect(messages, hasLength(2));
-    expect(messages[0].role, MessageRole.user);
-    expect(messages[0].text, 'hello there');
-    expect(messages[0].voiceUrl, '/api/voice/user.m4a');
-    expect(messages[1].role, MessageRole.assistant);
-    expect(messages[1].text, 'Hi! How can I help?');
-    expect(messages[1].audioUrl, '/api/audio/reply.mp3');
+    expect(messages, hasLength(1), reason: 'one entry for the whole call');
+    final entry = messages.single.call!;
+    expect(entry.endedAt, isNotNull, reason: 'finalized on hang-up');
+    expect(entry.lines.map((line) => line.rendered), [
+      'You: hello there',
+      'Asuna: Hi! How can I help?',
+      'You: thanks',
+      'Asuna: Anytime.',
+    ]);
+    expect(
+      messages.where((message) => message.voiceUrl != null),
+      isEmpty,
+      reason: 'no per-turn voice bubble',
+    );
     expect(chat.state.messagesFor(2), isEmpty);
+
+    // Every upload of the call carried the same call id.
+    final ids = <String>{};
+    for (final request in requests.calls.where(
+      (request) => request.path == '/api/voice',
+    )) {
+      final form = request.data as FormData;
+      ids.add(form.fields.singleWhere((field) => field.key == 'call_id').value);
+    }
+    expect(ids, hasLength(1));
+    expect(ids.single, matches(RegExp(r'^[A-Za-z0-9-]{4,64}$')));
+  });
+
+  test('a blank response re-arms without a chat line or speech', () async {
+    await call.start(tier: 1);
+    adapter.onPost(
+      '/api/voice',
+      data: Matchers.any,
+      (server) => server.reply(200, {
+        'transcript': '',
+        'text': null,
+        'audio': null,
+        'voice': null,
+        'tier': 1,
+        'blank': true,
+      }),
+    );
+
+    await speakOneUtterance();
+    await waitFor(
+      () => call.state == CallState.listening,
+      reason: 'the blank response to re-arm the mic',
+    );
+    await pump();
+
+    expect(callLines(), isEmpty, reason: 'nothing lands in the chat');
+    expect(
+      avatar.commands.where((command) => command.startsWith('play:')),
+      isEmpty,
+      reason: 'nothing is spoken',
+    );
+    expect(tts.clips, isEmpty);
+
+    // The empty entry does not outlive the call.
+    await call.hangUp();
+    expect(chat.state.messagesFor(1), isEmpty);
+  });
+
+  test('an interrupted reply keeps its partial text and is marked', () async {
+    await call.start(tier: 1);
+    adapter.onPost(
+      '/api/voice',
+      data: Matchers.any,
+      (server) => server.reply(200, {
+        'transcript': 'tell me a story',
+        'text': 'Once upon a',
+        'tier': 1,
+        'interrupted': true,
+      }),
+    );
+
+    await speakOneUtterance();
+    await waitFor(
+      () => callLines().length == 2,
+      reason: 'the interrupted turn to land',
+    );
+
+    final line = callLines().last;
+    expect(line.role, MessageRole.assistant);
+    expect(line.text, 'Once upon a');
+    expect(line.interrupted, isTrue);
+    expect(line.rendered, 'Asuna: Once upon a [interrupted]');
+  });
+
+  test('a call with no lines is removed from the chat on hang-up', () async {
+    await call.start(tier: 1);
+    expect(chat.state.messagesFor(1), hasLength(1), reason: 'entry at start');
+
+    await call.hangUp();
+
+    expect(chat.state.messagesFor(1), isEmpty);
   });
 
   test('calibration happens once per call, not per turn', () async {
