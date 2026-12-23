@@ -77,6 +77,10 @@ class _CallScreenState extends ConsumerState<CallScreen>
         avatar: avatar,
         fallbackPlayer: ref.read(clipPlayerProvider),
         backgroundService: ref.read(callBackgroundServiceProvider),
+        notifier: ref.read(replyNotifierProvider),
+        // The root tracks the app's lifecycle even while this route is open;
+        // the foreground service keeps the call running in the background.
+        isVisible: () => ref.read(appResumedProvider),
       );
       final platform = ref.read(callPlatformProvider);
       _platform = platform;

@@ -12,6 +12,7 @@ import 'package:asuna/core/api/api_exception.dart';
 import 'package:asuna/core/api/endpoints.dart';
 import 'package:asuna/core/audio/clip_player.dart';
 import 'package:asuna/core/auth/auth_controller.dart';
+import 'package:asuna/core/notifications/notification_service.dart';
 import 'package:asuna/core/voice/voice_recorder.dart';
 import 'package:asuna/data/models/turn_outcome.dart';
 import 'package:asuna/features/chat/chat_controller.dart';
@@ -107,8 +108,12 @@ class CallController extends ChangeNotifier {
     required this._fallbackPlayer,
     this._sampleInterval = const Duration(milliseconds: 50),
     CallBackgroundService? backgroundService,
+    ReplyNotifier? notifier,
+    bool Function()? isVisible,
   }) : _backgroundService =
-           backgroundService ?? const UnavailableCallBackgroundService();
+           backgroundService ?? const UnavailableCallBackgroundService(),
+       _notifier = notifier ?? const _SilentReplyNotifier(),
+       _isVisible = isVisible ?? _alwaysVisible;
 
   final ApiClient _api;
   final AuthController _auth;
@@ -117,6 +122,13 @@ class CallController extends ChangeNotifier {
   final CallAvatar _avatar;
   final ClipPlayer _fallbackPlayer;
   final Duration _sampleInterval;
+
+  /// Raises a local notification for replies and prompts that land while the
+  /// app is not in front.
+  final ReplyNotifier _notifier;
+
+  /// Whether the call UI is actually visible to the user.
+  final bool Function() _isVisible;
 
   /// The Android foreground service, when the platform has one: while it
   /// runs, backgrounding the app does not pause the call's microphone.
@@ -666,27 +678,33 @@ class CallController extends ChangeNotifier {
 
     switch (parseTurnOutcome(body)) {
       case TurnQuestion(:final requestId, :final questions):
-        _prompt = CallQuestionPrompt(
+        final prompt = CallQuestionPrompt(
           requestId: requestId,
           questions: questions,
         );
+        _prompt = prompt;
         _transition(CallState.thinking);
+        unawaited(_notifyPrompt(prompt));
       case TurnPermission(
         :final requestId,
         :final permission,
         :final patterns,
         :final command,
       ):
-        _prompt = CallPermissionPrompt(
+        final prompt = CallPermissionPrompt(
           requestId: requestId,
           permission: permission,
           patterns: patterns,
           command: command,
         );
+        _prompt = prompt;
         _transition(CallState.thinking);
+        unawaited(_notifyPrompt(prompt));
       case TurnConfirm(:final text, :final action):
-        _prompt = CallConfirmPrompt(text: text, action: action);
+        final prompt = CallConfirmPrompt(text: text, action: action);
+        _prompt = prompt;
         _transition(CallState.thinking);
+        unawaited(_notifyPrompt(prompt));
       case TurnReply(:final text, :final clip):
         _finishReply(text, clip);
       case TurnInterrupted(:final text):
@@ -705,7 +723,35 @@ class CallController extends ChangeNotifier {
     if (text.isNotEmpty || interrupted) {
       _appendCallLine(MessageRole.assistant, text, interrupted: interrupted);
     }
+    // The screen shows the reply while it is visible; in the background (the
+    // foreground service keeps the call running) the notification is the only
+    // way to see it.
+    if (text.trim().isNotEmpty && !_isVisible()) {
+      unawaited(_notifier.notifyReply(text));
+    }
     _speakClip(clip);
+  }
+
+  /// Notifies about a prompt the call is parked on, with an action hint.
+  Future<void> _notifyPrompt(CallPrompt prompt) {
+    if (_isVisible()) return Future.value();
+    final (text, hint) = switch (prompt) {
+      CallQuestionPrompt(:final questions) => (
+        questions.isEmpty ? 'Asuna has a question' : questions.first.question,
+        'Open Asuna to answer',
+      ),
+      CallPermissionPrompt(:final permission, :final command) => (
+        command == null || command.isEmpty
+            ? 'Asuna needs permission: $permission'
+            : 'Asuna needs permission: $permission · $command',
+        'Open Asuna to allow or reject',
+      ),
+      CallConfirmPrompt(:final text) => (
+        text.isEmpty ? 'Asuna needs confirmation' : text,
+        'Open Asuna to confirm or cancel',
+      ),
+    };
+    return _notifier.notifyPrompt(text, hint: hint);
   }
 
   /// Adds one line to this call's chat entry, when the call has one.
@@ -864,6 +910,8 @@ class CallController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  static bool _alwaysVisible() => true;
+
   @override
   void dispose() {
     if (_disposed) return;
@@ -892,4 +940,15 @@ class CallController extends ChangeNotifier {
     if (running) unawaited(_interrupt());
     super.dispose();
   }
+}
+
+/// The default notifier for a call built without one (tests, previews).
+class _SilentReplyNotifier implements ReplyNotifier {
+  const _SilentReplyNotifier();
+
+  @override
+  Future<void> notifyReply(String text) async {}
+
+  @override
+  Future<void> notifyPrompt(String text, {required String hint}) async {}
 }

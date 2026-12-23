@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:asuna/core/clock.dart';
 import 'package:asuna/core/notifications/flutter_notification_backend.dart';
@@ -8,15 +9,19 @@ import 'package:asuna/data/models/reminders.dart';
 
 /// The narrow seam for consumers that only need to raise reply notifications.
 ///
-/// The chat controller depends on this, not on [NotificationService].
+/// The chat and call controllers depend on this, not on [NotificationService].
 abstract interface class ReplyNotifier {
+  /// Asuna answered.
   Future<void> notifyReply(String text);
+
+  /// The turn is parked on a prompt the user has to act on; [hint] says how.
+  Future<void> notifyPrompt(String text, {required String hint});
 }
 
-/// A [ReplyNotifier] that drops replies while notifications are disabled.
+/// A [ReplyNotifier] that drops notifications while they are disabled.
 ///
 /// [enabled] is read at notify time, so flipping the setting takes effect
-/// immediately without rebuilding the chat controller.
+/// immediately without rebuilding the controllers.
 class GatedReplyNotifier implements ReplyNotifier {
   GatedReplyNotifier({required this.inner, required this.enabled});
 
@@ -27,6 +32,12 @@ class GatedReplyNotifier implements ReplyNotifier {
   Future<void> notifyReply(String text) async {
     if (!enabled()) return;
     await inner.notifyReply(text);
+  }
+
+  @override
+  Future<void> notifyPrompt(String text, {required String hint}) async {
+    if (!enabled()) return;
+    await inner.notifyPrompt(text, hint: hint);
   }
 }
 
@@ -46,16 +57,23 @@ class NotificationService implements ReplyNotifier {
   /// Payload prefix marking a notification as a reminder.
   static const reminderPayloadPrefix = 'reminder:';
 
-  /// Reminder ids are 4 hex chars, so they fit in 16 bits; the reply
-  /// notification uses the next id to never collide with one.
+  /// Reminder ids are 4 hex chars, so they fit in 16 bits; the reply and
+  /// prompt notifications use the next ids to never collide with one.
   static const _replyId = 0x10000;
+  static const _promptId = 0x10001;
 
   static const _title = 'Asuna';
-  static const _replyMaxLength = 120;
+
+  /// A notification body is a glance, not the message: one line, capped.
+  static const _replyMaxLength = 180;
 
   final NotificationBackend _backend;
   final Clock _clock;
   Timer? _timer;
+
+  /// The body of the last notification raised: a repeated identical text is
+  /// coalesced instead of alerting again (a call can repeat the same line).
+  String? _lastBody;
 
   /// The notification id for a reminder: its hex id as an integer.
   static int notificationIdFor(String reminderId) =>
@@ -103,13 +121,40 @@ class NotificationService implements ReplyNotifier {
   }
 
   @override
-  Future<void> notifyReply(String text) => _backend.show(
-    id: _replyId,
-    title: _title,
-    body: text.length <= _replyMaxLength
-        ? text
-        : text.substring(0, _replyMaxLength),
-  );
+  Future<void> notifyReply(String text) async {
+    final body = _notificationText(text);
+    if (body.isEmpty) return;
+    await _notify(id: _replyId, body: body);
+  }
+
+  @override
+  Future<void> notifyPrompt(String text, {required String hint}) {
+    final body = _notificationText(text);
+    return _notify(
+      id: _promptId,
+      body: body.isEmpty ? hint : '$body · $hint',
+    );
+  }
+
+  /// Shows one notification, dropping consecutive identical bodies and
+  /// swallowing platform errors: notifications are best effort and a missing
+  /// permission or plugin must never take the conversation down with them.
+  Future<void> _notify({required int id, required String body}) async {
+    if (body == _lastBody) return;
+    try {
+      await _backend.show(id: id, title: _title, body: body);
+      _lastBody = body;
+    } catch (error) {
+      debugPrint('[notifications] dropped: $error');
+    }
+  }
+
+  /// Collapses [text] to a single line and caps it at [_replyMaxLength].
+  static String _notificationText(String text) {
+    final line = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (line.length <= _replyMaxLength) return line;
+    return '${line.substring(0, _replyMaxLength - 1)}…';
+  }
 
   void _armNext(List<({DateTime due, Reminder reminder})> upcoming) {
     _timer?.cancel();

@@ -86,6 +86,18 @@ final chatVisibleProvider = Provider<bool>((ref) {
       shell.destination == Destination.chat;
 });
 
+/// The reply notifications shared by chat and call, gated by the setting.
+///
+/// The gate reads the setting at notify time, so toggling it applies to the
+/// next reply without rebuilding anything.
+final replyNotifierProvider = Provider<ReplyNotifier>((ref) {
+  return GatedReplyNotifier(
+    inner: ref.watch(notificationServiceProvider),
+    enabled: () =>
+        ref.read(settingsRepositoryProvider).current.notificationsEnabled,
+  );
+});
+
 /// The foreground service that keeps a call alive while the app is in the
 /// background (Android only; elsewhere it reports itself unavailable and the
 /// call falls back to pausing).
@@ -147,12 +159,7 @@ List<Override> appOverrides({
       final chat = ChatController(
         queue: ref.watch(sendQueueProvider),
         history: ref.watch(historyRepositoryProvider),
-        notifier: GatedReplyNotifier(
-          inner: ref.watch(notificationServiceProvider),
-          // Read at notify time: a toggle applies to the next reply.
-          enabled: () =>
-              ref.read(settingsRepositoryProvider).current.notificationsEnabled,
-        ),
+        notifier: ref.watch(replyNotifierProvider),
         clock: const SystemClock(),
         // Only a reply that lands while chat is actually on screen (app
         // resumed, no gate) is already seen.

@@ -46,8 +46,18 @@ class _History implements HistoryReader {
 }
 
 class _Notifier implements ReplyNotifier {
+  final List<String> replies = [];
+  final List<String> prompts = [];
+
   @override
-  Future<void> notifyReply(String text) async {}
+  Future<void> notifyReply(String text) async {
+    replies.add(text);
+  }
+
+  @override
+  Future<void> notifyPrompt(String text, {required String hint}) async {
+    prompts.add('$text · $hint');
+  }
 }
 
 class _NoLocalToken implements LocalTokenSource {
@@ -243,6 +253,8 @@ void main() {
   late _FakeAvatar avatar;
   late _FakeClipPlayer clips;
   late _FakeCallService service;
+  late _Notifier notifier;
+  late bool visible;
   late CallController call;
   late Directory tempDir;
 
@@ -285,6 +297,8 @@ void main() {
     avatar = _FakeAvatar();
     clips = _FakeClipPlayer();
     service = _FakeCallService();
+    notifier = _Notifier();
+    visible = true;
     call = CallController(
       api: ApiClient(dio: dio),
       auth: auth,
@@ -293,6 +307,8 @@ void main() {
       avatar: avatar,
       fallbackPlayer: clips,
       backgroundService: service,
+      notifier: notifier,
+      isVisible: () => visible,
     );
   });
 
@@ -797,6 +813,8 @@ void main() {
       }),
     );
 
+    // Unfocused on purpose: not even then is a blank turn worth alerting.
+    visible = false;
     await speakOneUtterance();
     await waitFor(
       () => call.state == CallState.listening,
@@ -805,6 +823,7 @@ void main() {
     await pump();
 
     expect(callLines(), isEmpty, reason: 'nothing lands in the chat');
+    expect(notifier.replies, isEmpty, reason: 'nothing to notify');
     expect(
       avatar.commands.where((command) => command.startsWith('play:')),
       isEmpty,
@@ -815,6 +834,57 @@ void main() {
     // The empty entry does not outlive the call.
     await call.hangUp();
     expect(chat.state.messagesFor(1), isEmpty);
+  });
+
+  // --- notifications -------------------------------------------------------
+
+  test('a call reply notifies once while the app is in the background',
+      () async {
+    await call.start(tier: 1);
+    mockVoice();
+
+    visible = false;
+    await speakOneUtterance();
+    await waitFor(() => call.lastReply != null, reason: 'the reply');
+
+    expect(notifier.replies, ['Hi! How can I help?']);
+  });
+
+  test('a call reply stays silent while the app is in front', () async {
+    await call.start(tier: 1);
+    mockVoice();
+
+    await speakOneUtterance();
+    await waitFor(() => call.lastReply != null, reason: 'the reply');
+
+    expect(notifier.replies, isEmpty);
+  });
+
+  test('a call prompt notifies with an action hint in the background',
+      () async {
+    await call.start(tier: 1);
+    mockVoice(200, {
+      'transcript': 'ask me',
+      'question_required': true,
+      'request_id': 'que_1',
+      'questions': [
+        {
+          'key': 'k',
+          'question': 'Which?',
+          'description': '',
+          'multiple': false,
+          'custom': false,
+          'options': <Object>[],
+        },
+      ],
+      'tier': 1,
+    });
+
+    visible = false;
+    await speakOneUtterance();
+    await waitFor(() => call.prompt != null, reason: 'the question card');
+
+    expect(notifier.prompts, ['Which? · Open Asuna to answer']);
   });
 
   test('an interrupted reply keeps its partial text and is marked', () async {

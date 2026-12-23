@@ -25,8 +25,10 @@ class _Backend implements NotificationBackend {
   final scheduledPayloads = <int, String>{};
   final shown = <String>[];
   final shownTitles = <String>[];
+  final shownIds = <int>[];
   final cancelled = <int>[];
   final extras = <PendingNotification>[];
+  bool failShows = false;
 
   @override
   Future<void> init() async {}
@@ -50,8 +52,10 @@ class _Backend implements NotificationBackend {
     required String body,
     String? payload,
   }) async {
+    if (failShows) throw StateError('notifications unavailable');
     shown.add(body);
     shownTitles.add(title);
+    shownIds.add(id);
   }
 
   @override
@@ -157,20 +161,69 @@ void main() {
   });
 
   test(
-    'reply notifications are titled Asuna and capped at 120 chars',
+    'reply notifications are titled Asuna, one line, capped at 180 chars',
     () async {
       final backend = _Backend();
       final s = NotificationService(backend: backend, clock: _Clock());
       final ReplyNotifier notifier = s;
 
-      await notifier.notifyReply('x' * 200);
+      await notifier.notifyReply('first line\n\nsecond   line');
       expect(backend.shownTitles.single, 'Asuna');
-      expect(backend.shown.single, hasLength(120));
+      expect(backend.shown.single, 'first line second line');
+
+      await notifier.notifyReply('x' * 200);
+      expect(backend.shown.last, hasLength(180));
+      expect(backend.shown.last.endsWith('…'), isTrue);
 
       await notifier.notifyReply('short');
       expect(backend.shown.last, 'short');
     },
   );
+
+  test('blank replies never notify', () async {
+    final backend = _Backend();
+    final notifier = NotificationService(backend: backend, clock: _Clock());
+
+    await notifier.notifyReply('');
+    await notifier.notifyReply('  \n\t ');
+    expect(backend.shown, isEmpty);
+  });
+
+  test('consecutive identical replies notify once', () async {
+    final backend = _Backend();
+    final notifier = NotificationService(backend: backend, clock: _Clock());
+
+    await notifier.notifyReply('Mm.');
+    await notifier.notifyReply('Mm.');
+    expect(backend.shown, ['Mm.']);
+
+    await notifier.notifyReply('Sure.');
+    await notifier.notifyReply('Mm.');
+    expect(backend.shown, ['Mm.', 'Sure.', 'Mm.']);
+  });
+
+  test('prompt notifications carry the text and the action hint', () async {
+    final backend = _Backend();
+    final notifier = NotificationService(backend: backend, clock: _Clock());
+
+    await notifier.notifyPrompt('Which file?', hint: 'Open Asuna to answer');
+
+    expect(backend.shown.single, 'Which file? · Open Asuna to answer');
+    expect(
+      backend.shownIds.single,
+      isNot(NotificationService.notificationIdFor('aa')),
+      reason: 'a prompt never collides with a reminder',
+    );
+  });
+
+  test('a failing notification backend never throws', () async {
+    final backend = _Backend()..failShows = true;
+    final notifier = NotificationService(backend: backend, clock: _Clock());
+
+    await notifier.notifyReply('still fine');
+    await notifier.notifyPrompt('hint', hint: 'Open Asuna to answer');
+    expect(backend.shown, isEmpty);
+  });
 
   test('the notifications toggle gates reply notifications', () async {
     final backend = _Backend();

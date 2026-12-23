@@ -348,6 +348,7 @@ class ChatController extends ChangeNotifier {
       case PromptRaised(:final prompt):
         _prompt = prompt;
         _publish();
+        if (!_isVisible()) unawaited(_notifyPrompt(prompt));
       case PromptCleared():
         _prompt = null;
         _publish();
@@ -421,7 +422,33 @@ class ChatController extends ChangeNotifier {
       );
       _publish();
     }
-    if (!_isVisible()) unawaited(_notifier.notifyReply(reply.text));
+    if (reply.text.trim().isNotEmpty && !_isVisible()) {
+      unawaited(_notifier.notifyReply(reply.text));
+    }
+  }
+
+  /// Notifies about a prompt with a short hint on how to act on it.
+  ///
+  /// A prompt blocks the turn, so it matters even more than a reply when the
+  /// user is not looking at the app.
+  Future<void> _notifyPrompt(PromptState prompt) {
+    final (text, hint) = switch (prompt) {
+      QuestionPrompt(:final questions) => (
+        questions.isEmpty ? 'Asuna has a question' : questions.first.question,
+        'Open Asuna to answer',
+      ),
+      PermissionPrompt(:final permission, :final command) => (
+        command == null || command.isEmpty
+            ? 'Asuna needs permission: $permission'
+            : 'Asuna needs permission: $permission · $command',
+        'Open Asuna to allow or reject',
+      ),
+      ConfirmPrompt(:final text) => (
+        text.isEmpty ? 'Asuna needs confirmation' : text,
+        'Open Asuna to confirm or cancel',
+      ),
+    };
+    return _notifier.notifyPrompt(text, hint: hint);
   }
 
   // --- transcript plumbing ------------------------------------------------

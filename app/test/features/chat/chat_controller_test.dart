@@ -51,10 +51,16 @@ class _History implements HistoryReader {
 /// Fake of the narrow [ReplyNotifier] seam (R7).
 class _Notifier implements ReplyNotifier {
   final List<String> replies = [];
+  final List<String> prompts = [];
 
   @override
   Future<void> notifyReply(String text) async {
     replies.add(text);
+  }
+
+  @override
+  Future<void> notifyPrompt(String text, {required String hint}) async {
+    prompts.add('$text · $hint');
   }
 }
 
@@ -361,6 +367,8 @@ void main() {
       }),
     );
 
+    // Even while the app is unfocused, a blank turn is not worth alerting.
+    visible = false;
     await controller.sendVoice(file.path);
     await waitIdle();
 
@@ -393,6 +401,49 @@ void main() {
       expect(notifier.replies, ['first']);
     },
   );
+
+  test('a reply with no text never notifies', () async {
+    adapter.onPost(
+      '/api/text',
+      data: {'message': 'draw it', 'tier': 1},
+      (s) => s.reply(200, {'text': '', 'image': '/api/image/1', 'tier': 1}),
+    );
+
+    visible = false;
+    await controller.sendText('draw it');
+    await waitIdle();
+
+    expect(notifier.replies, isEmpty);
+  });
+
+  test('a prompt notifies with an action hint while not visible', () async {
+    adapter.onPost(
+      '/api/text',
+      data: {'message': 'ask me', 'tier': 1},
+      (s) => s.reply(200, questionPayload()),
+    );
+
+    visible = false;
+    await controller.sendText('ask me');
+    await waitIdle();
+
+    expect(controller.state.prompt, isA<QuestionPrompt>());
+    expect(notifier.prompts, ['Q? · Open Asuna to answer']);
+  });
+
+  test('a prompt stays silent while visible', () async {
+    adapter.onPost(
+      '/api/text',
+      data: {'message': 'ask me', 'tier': 1},
+      (s) => s.reply(200, questionPayload()),
+    );
+
+    await controller.sendText('ask me');
+    await waitIdle();
+
+    expect(controller.state.prompt, isA<QuestionPrompt>());
+    expect(notifier.prompts, isEmpty);
+  });
 
   test(
     'interrupt clears the prompt and marks in-flight messages interrupted',
