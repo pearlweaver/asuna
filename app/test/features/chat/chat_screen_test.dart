@@ -154,7 +154,7 @@ class _FakeRecorder implements VoiceRecorder {
   bool get isSupported => supported;
 
   @override
-  Future<void> start() async {
+  Future<void> start({bool requestAudioFocus = true}) async {
     starts++;
     final error = startError;
     if (error != null) throw error;

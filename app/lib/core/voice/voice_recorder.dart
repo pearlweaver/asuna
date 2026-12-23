@@ -9,7 +9,11 @@ abstract class VoiceRecorder {
   bool get isSupported;
 
   /// Starts a new recording session.
-  Future<void> start();
+  ///
+  /// [requestAudioFocus] is false when the caller already owns the audio
+  /// session (a call): a recorder that requests focus again would interrupt
+  /// the very session it records for.
+  Future<void> start({bool requestAudioFocus = true});
 
   /// Stops the session and returns the recorded file path, if any.
   Future<String?> stop();
@@ -46,7 +50,7 @@ class UnsupportedVoiceRecorder implements VoiceRecorder {
   bool get isSupported => false;
 
   @override
-  Future<void> start() async {}
+  Future<void> start({bool requestAudioFocus = true}) async {}
 
   @override
   Future<String?> stop() async => null;

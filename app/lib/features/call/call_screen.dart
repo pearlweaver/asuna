@@ -80,14 +80,27 @@ class _CallScreenState extends ConsumerState<CallScreen>
       final platform = ref.read(callPlatformProvider);
       _platform = platform;
       unawaited(platform.acquireWakeLock());
-      unawaited(platform.beginAudioSession());
       _platformStarted = true;
       _interruptions = platform.interruptions.listen(
         (_) => _call.onAudioInterruption(),
       );
-      unawaited(_call.start(tier: ref.read(selectedTierProvider)));
+      unawaited(_beginCall(ref.read(selectedTierProvider)));
     }
     _call.addListener(_onCallChanged);
+  }
+
+  /// Starts the call once its audio session is configured and active: the
+  /// greeting clip and the microphone must join the call's session instead of
+  /// racing it for focus.
+  Future<void> _beginCall(int tier) async {
+    final platform = _platform;
+    await platform?.beginAudioSession();
+    if (!mounted) {
+      // The route closed while the session was coming up: release it.
+      await platform?.endAudioSession();
+      return;
+    }
+    await _call.start(tier: tier);
   }
 
   /// The live avatar host: a WebView on Android, a no-op elsewhere.

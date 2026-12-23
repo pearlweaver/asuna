@@ -79,6 +79,9 @@ class _FakeRecorder implements VoiceRecorder {
   bool denyPermission = false;
   String? nextPath = '/tmp/utterance.m4a';
 
+  /// What each [start] asked of the recorder's audio focus.
+  final List<bool> focusRequests = [];
+
   /// Holds [start] open, like a permission dialog waiting on the user.
   Completer<void>? startGate;
 
@@ -86,8 +89,9 @@ class _FakeRecorder implements VoiceRecorder {
   bool get isSupported => true;
 
   @override
-  Future<void> start() async {
+  Future<void> start({bool requestAudioFocus = true}) async {
     startCalls++;
+    focusRequests.add(requestAudioFocus);
     final gate = startGate;
     if (gate != null) await gate.future;
     if (denyPermission) throw const MicrophonePermissionDenied();
@@ -1009,12 +1013,56 @@ void main() {
     expect(call.state, CallState.listening);
   });
 
-  test('an audio interruption ends the call', () async {
+  test('an audio interruption ends the call once our clip is over', () async {
     await call.start(tier: 1);
+    clips.finish(); // the greeting has ended: nothing of ours is playing
+    await pump();
+
     call.onAudioInterruption();
     await pump();
     expect(call.state, CallState.ended);
     expect(call.endReason, 'audio focus lost or interrupted');
+  });
+
+  test('an interruption while our own clip plays does not end the call',
+      () async {
+    await call.start(tier: 1);
+    // The greeting is still playing (the fake holds its future open).
+    expect(clips.clips, ['/api/clip/tag/greeting']);
+
+    call.onAudioInterruption();
+    await pump();
+    expect(call.state, isNot(CallState.ended));
+    expect(call.endReason, isNull);
+
+    // Once it is over, the next interruption is real and does end the call.
+    clips.finish();
+    await pump();
+    call.onAudioInterruption();
+    await pump();
+    expect(call.state, CallState.ended);
+  });
+
+  test('an interruption while the reply clip plays does not end the call',
+      () async {
+    await call.start(tier: 1);
+    clips.finish(); // greeting
+    await pump();
+    mockVoice();
+    await speakOneUtterance();
+    await waitFor(() => call.state == CallState.speaking);
+
+    call.onAudioInterruption();
+    await pump();
+    expect(call.state, CallState.speaking);
+    expect(call.endReason, isNull);
+  });
+
+  test('the call recorder never requests audio focus itself', () async {
+    await call.start(tier: 1);
+    // The call's audio session owns focus; a second request from the
+    // recorder would interrupt it from inside the app.
+    expect(recorder.focusRequests, [false]);
   });
 
   test('disposing an active call releases the mic and the speaker', () async {

@@ -19,6 +19,15 @@ class RecordVoiceRecorder implements VoiceRecorder {
   /// Encoder for the captured file.
   static const RecordConfig config = RecordConfig(encoder: AudioEncoder.aacLc);
 
+  /// Capture inside a call: the call's audio session owns the audio focus,
+  /// so the recorder must not request it. `record` requests `AUDIOFOCUS_GAIN`
+  /// whenever its interruption mode is not `none`, which makes the call's own
+  /// session see a focus loss (and a call screen ends on that).
+  static const RecordConfig callConfig = RecordConfig(
+    encoder: AudioEncoder.aacLc,
+    audioInterruption: AudioInterruptionMode.none,
+  );
+
   final AudioRecorder Function() _createRecorder;
 
   /// Asks the platform for the microphone; defaults to the plugin's runtime
@@ -39,14 +48,17 @@ class RecordVoiceRecorder implements VoiceRecorder {
   }
 
   @override
-  Future<void> start() async {
+  Future<void> start({bool requestAudioFocus = true}) async {
     if (!await _ensurePermission()) {
       throw const MicrophonePermissionDenied();
     }
     final dir = await getTemporaryDirectory();
     final path =
         '${dir.path}/voice-${DateTime.now().millisecondsSinceEpoch}.m4a';
-    await _recorderInstance.start(config, path: path);
+    await _recorderInstance.start(
+      requestAudioFocus ? config : callConfig,
+      path: path,
+    );
   }
 
   @override

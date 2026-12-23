@@ -160,6 +160,11 @@ class CallController extends ChangeNotifier {
   ({String id, String clip})? _pendingClip;
   int _clipSeq = 0;
 
+  /// The latest event clip (greeting/farewell) and whether it still plays:
+  /// a stale completion must not clear a newer clip's flag.
+  int _eventClipSeq = 0;
+  bool _eventClipPlaying = false;
+
   /// Whether the call's farewell clip was already sent: the end can run from
   /// hang-up, a 401 or dispose, and it must be said once, not restarted.
   bool _farewellPlayed = false;
@@ -359,8 +364,22 @@ class CallController extends ChangeNotifier {
 
   /// Audio focus was lost or an interruption arrived (a phone call, another
   /// app taking the audio session).
-  void onAudioInterruption() =>
-      unawaited(hangUp(reason: 'audio focus lost or interrupted'));
+  ///
+  /// The event says focus changed, not who changed it: the call's own clip
+  /// playback and mic capture touch focus too. While one of the call's clips
+  /// is playing the event is treated as our own audio and ignored - a
+  /// greeting starting must never end the call it greets.
+  void onAudioInterruption() {
+    if (_ownAudioPlaying) {
+      debugPrint('[call] interruption ignored: our own clip is playing');
+      return;
+    }
+    unawaited(hangUp(reason: 'audio focus lost or interrupted'));
+  }
+
+  /// Whether the call itself is producing audio right now: one of its voice
+  /// lines through the clip player, or a reply clip through the avatar.
+  bool get _ownAudioPlaying => _eventClipPlaying || _pendingClip != null;
 
   /// Handles one decoded message from the avatar page.
   void handleAvatarMessage(Map<String, dynamic> message) {
@@ -424,7 +443,9 @@ class CallController extends ChangeNotifier {
     if (_recording || _disposed) return;
     _requestingMic = true;
     try {
-      await _recorder.start();
+      // The call's audio session owns focus; the recorder requesting it
+      // again would interrupt that session from inside our own app.
+      await _recorder.start(requestAudioFocus: false);
     } catch (error) {
       _requestingMic = false;
       _fail(error.toString());
@@ -664,10 +685,15 @@ class CallController extends ChangeNotifier {
   /// the farewell when it closes. Fire and forget: the call loop never waits
   /// on audio, and a failed clip is silence, not a call failure.
   void _playEventClip(String tag) {
+    final seq = ++_eventClipSeq;
+    _eventClipPlaying = true;
     unawaited(
       _fallbackPlayer
           .playClip('/api/clip/tag/$tag')
-          .catchError((Object _) {}),
+          .catchError((Object _) {})
+          .whenComplete(() {
+            if (seq == _eventClipSeq) _eventClipPlaying = false;
+          }),
     );
   }
 
