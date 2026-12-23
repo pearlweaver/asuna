@@ -498,6 +498,14 @@ in {
   # (daemon/asuna_companion/system.py, capture_screenshot(), already used by
   # the tier0 screenshot command);
   # this script only exposes it as a tool the model can call. ===
+  # The shared MCP plugin API every server imports (mcp/asuna_mcp_kit.py),
+  # deployed beside the wrappers so `from asuna_mcp_kit import ...` resolves
+  # from the same directory they run in. See mcp/README.md for the recipe.
+  home.file.".local/bin/asuna_mcp_kit.py" = {
+    force = true;
+    source = ../mcp/asuna_mcp_kit.py;
+  };
+
   home.file.".local/bin/asuna-view-screen-mcp-impl.py" = {
     force = true;
     source = ../mcp/asuna-view-screen-mcp.py;
@@ -978,6 +986,45 @@ in {
     Unit.Description = "${cfg.assistant_name} daily memory promotion timer";
     Timer = {
       OnCalendar = "daily";
+      Persistent = true;
+    };
+    Install.WantedBy = [ "timers.target" ];
+  };
+
+  # === Morning greeting ===
+  # Delivers Asuna's ~07:30 greeting: what was in progress, what waits on the
+  # user, the news only if the tier's model may search the web, and memory
+  # highlights. The greeting is one normal daemon turn (Tier 2 when elevated
+  # for web search, else Tier 1); the prompt and the catch-up policy live in
+  # daemon/asuna_companion/morning.py, tested by tests/test_morning.sh.
+  home.file.".local/bin/asuna-morning" = {
+    force = true;
+    source = ../tools/asuna-morning.py;
+    executable = true;
+  };
+
+  systemd.user.services.asuna-morning = {
+    Unit = {
+      Description = "${cfg.assistant_name} morning greeting";
+      After = [ "asuna-companion.service" ];
+    };
+    Service = {
+      Type = "oneshot";
+      ExecStart = "%h/.local/bin/asuna-morning";
+      # The daemon may be down or still starting (and the machine may have
+      # just booted): retry until the greeting is actually delivered instead
+      # of losing the day. The job stamps only a successful delivery.
+      Restart = "on-failure";
+      RestartSec = "10min";
+    };
+  };
+
+  systemd.user.timers.asuna-morning = {
+    Unit.Description = "${cfg.assistant_name} morning greeting timer";
+    Timer = {
+      OnCalendar = "*-*-* 07:30:00";
+      # A machine that was off at 07:30 runs the job on its next boot; the
+      # job then frames the greeting as the catch-up delivery.
       Persistent = true;
     };
     Install.WantedBy = [ "timers.target" ];
