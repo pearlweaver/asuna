@@ -645,7 +645,7 @@
     // history, without attaching a listener per bubble. A tap on the play
     // button itself shouldn't also toggle the row it just revealed.
     output.addEventListener("click", (e) => {
-      if (e.target.closest(".replay-btn") || e.target.closest(".copy-btn") || e.target.closest(".entry-image")) return;
+      if (e.target.closest(".copy-btn") || e.target.closest(".entry-image")) return;
       const entry = e.target.closest(".entry");
       if (!entry || !output.contains(entry)) return;
       const wasVisible = entry.classList.contains("meta-visible");
@@ -921,7 +921,7 @@
     // A detached scratch element mirrors the exact DOM shape `output` would
     // have gotten, so building an entry doesn't need two code paths — the
     // caller always gets back the real, live `<div class="entry ...">` node
-    // (for addCopyButton/addReplayButton to attach to), and afterwards it's
+    // (for addCopyButton to attach to), and afterwards it's
     // either already in the live page or copied into storage as HTML.
     const backgroundScratch = document.createElement("div");
 
@@ -1125,18 +1125,15 @@
       return entry;
     }
 
-    // Renders a final assistant reply payload (the shape every reply-path
-    // endpoint returns) as either an image bubble, a sent-file bubble, or a
-    // plain text bubble with optional TTS audio. Shared by submitText /
-    // sendVoiceDraft and the /api/question answering flow so the question
-    // round-trip's resolution renders identically to a normal reply.
     // Renders a finished turn's reply. This is the ONE place every completed
     // turn ends up (plain text, question round-trips, voice, drive), so it's
     // also where the in-flight Stop button gets taken back off the message.
-    // `options.silentAudio` keeps the reply audio out of #responseAudio: call
-    // mode plays it through the avatar page instead (which moves the mouth),
-    // and it must not also play from the chat's own <audio>.
-    function renderReplyResult(data, requestTier, options) {
+    //
+    // There is no reply audio element any more: the daemon's authentic voice
+    // is a `clip` path (or null), fetched and played by playClip(). The old
+    // replay buttons are gone too - a reply's voice is the clip, and a failed
+    // clip is silent while the text still shows.
+    function renderReplyResult(data, requestTier) {
       clearStopButton(requestTier);
       if (data.image) {
         return addImageEntry("Asuna", data.image, data.text || "", requestTier);
@@ -1145,10 +1142,7 @@
         return addSentFileEntry(data.file, data.text || "", requestTier);
       }
       const entry = addEntry("asuna", "Asuna", data.text || "(no response)", requestTier);
-      if (data.audio && !(options && options.silentAudio) && isViewingTierChat(requestTier)) {
-        playAudio(data.audio);
-        addReplayButton(entry, data.audio);
-      }
+      if (data.clip && isViewingTierChat(requestTier)) playClip(data.clip);
       return entry;
     }
 
@@ -2722,19 +2716,7 @@
       });
     }
 
-    function addReplayButton(entry, audioValue) {
-      const meta = entry.querySelector(".entry-meta");
-      if (!meta) return;
-      const btn = document.createElement("button");
-      btn.className = "btn-icon btn-icon-20 replay-btn";
-      btn.setAttribute("aria-label", "Play voice reply");
-      btn.title = "Play";
-      btn.innerHTML = '<svg viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" width="14" height="14"><path d="M6.5 4.5v13l11-6.5-11-6.5z"/></svg>';
-      btn.addEventListener("click", () => playAudio(audioValue));
-      meta.appendChild(btn);
-    }
-
-    // A HOLLOW square, not a filled one: it sits beside replay/copy/retry in the
+    // A HOLLOW square, not a filled one: it sits beside copy/retry in the
     // message's action row, and a solid block at the same optical weight read as
     // the loudest thing in the row when "stop" is a quiet, temporary affordance.
     // Stroked rather than filled, so it shares its weight with the mic's stop
@@ -2954,25 +2936,66 @@
       });
     }
 
-    // ---------- Audio playback ----------
-    const responseAudio = document.getElementById("responseAudio");
+    // ---------- Clip playback ----------
+    // The daemon's authentic voice: a reply carries `clip` ("/api/clip/<id>")
+    // or null, and the endpoint requires the bearer token - so a clip is
+    // fetched like the user's own voice recordings, never handed to a bare
+    // <audio src>. One player for the page: a reply clip and a call clip are
+    // the same sound, and two at once would talk over each other.
+    const clipAudio = new Audio();
+    let clipObjectUrl = null;
+    let clipFinish = null;
 
-    function playAudio(value) {
-      if (!value) return;
-      if (value.startsWith("http") || value.startsWith("/")) {
-        // Fetch with auth headers since audio GET requires authentication
-        const url = value.startsWith("http") ? value : CONFIG.ENDPOINT + value;
-        fetch(url, { headers: { Authorization: "Bearer " + authToken } })
-          .then(r => r.blob())
-          .then(blob => {
-            responseAudio.src = URL.createObjectURL(blob);
-            responseAudio.play().catch(() => { });
-          })
-          .catch(() => { });
-      } else {
-        responseAudio.src = "data:audio/mp3;base64," + value;
-        responseAudio.play().catch(() => { });
+    // Stops the clip and settles whatever playClip() promise is outstanding,
+    // so a caller waiting on "the reply is over" (the call) is released
+    // instead of hanging in speaking forever.
+    function stopClip() {
+      try { clipAudio.pause(); } catch (e) { /* nothing playing */ }
+      if (clipObjectUrl) {
+        URL.revokeObjectURL(clipObjectUrl);
+        clipObjectUrl = null;
       }
+      if (clipFinish) {
+        const finish = clipFinish;
+        clipFinish = null;
+        finish();
+      }
+    }
+
+    // Fetches a reply clip with the session token and plays it once. Resolves
+    // when it ends, fails, or is stopped; a failure is silent on purpose - the
+    // reply text is already on screen, so a missing voice must not become an
+    // error bubble.
+    function playClip(path) {
+      if (!path) return Promise.resolve();
+      stopClip();
+      const url = /^https?:/.test(path) ? path : CONFIG.ENDPOINT + path;
+      return new Promise((resolve) => {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          clipAudio.onended = null;
+          clipAudio.onerror = null;
+          if (clipFinish === done) clipFinish = null;
+          resolve();
+        };
+        clipFinish = done;
+        fetch(url, { headers: { Authorization: "Bearer " + authToken } })
+          .then((res) => {
+            if (!res.ok) throw new Error("clip fetch failed");
+            return res.blob();
+          })
+          .then((blob) => {
+            if (settled) return;
+            clipObjectUrl = URL.createObjectURL(blob);
+            clipAudio.onended = done;
+            clipAudio.onerror = done;
+            clipAudio.src = clipObjectUrl;
+            clipAudio.play().catch(done);
+          })
+          .catch(done);
+      });
     }
 
     // ---------- Text send ----------
@@ -4643,8 +4666,10 @@
       }).catch(() => {});
     }
 
-    // Plays a voice audio element, pausing any other playback (draft,
-    // chat bubbles, or a TTS reply) so only one sound is audible.
+    // Plays a voice audio element, pausing any other playback (draft or a
+    // chat bubble) so only one sound is audible. The reply clip is the one
+    // exception it silences outright: a voice message the user chose to play
+    // wins over a reply that is still talking.
     function playVoiceAudio(audio, playBtn) {
       if (!audio) return;
       if (audio.paused) {
@@ -4652,7 +4677,7 @@
           activeVoiceAudio.pause();
           if (activeVoiceAudio.playBtn) activeVoiceAudio.playBtn.innerHTML = VOICE_ICONS.play;
         }
-        if (responseAudio && !responseAudio.paused) responseAudio.pause();
+        stopClip();
         activeVoiceAudio = audio;
         if (playBtn) playBtn.innerHTML = VOICE_ICONS.pause;
         audio.play().catch(() => { if (playBtn) playBtn.innerHTML = VOICE_ICONS.play; });
@@ -7192,8 +7217,9 @@
     // ---------- Hands-free call mode ----------
     // A call is one long hands-free loop: the mic is listened to
     // continuously, a turn detector slices it into utterances, each utterance
-    // is one /api/voice round-trip, and the reply is spoken by the avatar
-    // page. The decisions - when a turn starts/ends/is discarded, what the
+    // is one /api/voice round-trip, and the reply's authentic clip is played
+    // by the companion's clip player while the text shows in the popup. The
+    // decisions - when a turn starts/ends/is discarded, what the
     // call may do next, what shape a payload is - are pure functions kept
     // together between the markers below so tests/call_turn_test.js can eval
     // them in node without a DOM. The browser wiring after them only moves
@@ -7321,14 +7347,14 @@
         }
         if (routed.kind === "question") return settle("thinking", [{ type: "show-question", payload }]);
         if (routed.kind === "permission") return settle("thinking", [{ type: "show-permission", payload }]);
-        return settle("speaking", [
-          {
-            type: "speak",
-            audio: (payload && payload.audio) || null,
-            text: (payload && payload.text) || "",
-            payload: payload || {},
-          },
-        ]);
+        // The reply is always shown. Its voice is the daemon's authentic clip,
+        // or nothing: with a clip the call stays speaking until playback ends
+        // (tap stops it); without one there is no reason to hold the mic.
+        const text = (payload && payload.text) || "";
+        const clip = (payload && payload.clip) || null;
+        const speak = { type: "speak", clip, text, payload: payload || {} };
+        if (!clip) return settle("listening", [speak, { type: "arm-mic" }]);
+        return settle("speaking", [speak]);
       }
 
       function reduce(event) {
@@ -7345,7 +7371,9 @@
             return settle("ended", [{ type: "close-view" }]);
           case "speech-start":
             if (state !== "listening") return settle(state);
-            return settle("recording", [{ type: "record-start" }]);
+            // A new turn dismisses the previous reply popup; it is the
+            // user's turn again.
+            return settle("recording", [{ type: "clear-reply" }, { type: "record-start" }]);
           case "utterance":
             if (state !== "recording") return settle(state);
             return settle("uploading", [{ type: "record-stop" }, { type: "upload" }]);
@@ -7367,7 +7395,8 @@
             }
             if (event.status === 401) {
               return settle("ended", [
-                { type: "disarm-mic" }, { type: "avatar-stop" }, { type: "relock" }, { type: "close-view" },
+                { type: "disarm-mic" }, { type: "avatar-stop" }, { type: "stop-clip" },
+                { type: "relock" }, { type: "close-view" },
               ]);
             }
             return settle("error", [{ type: "show-error", message: event.message || "Something went wrong." }]);
@@ -7376,17 +7405,18 @@
             if (state !== "speaking") return settle(state);
             return settle("listening", [{ type: "arm-mic" }]);
           case "playback-error":
+            // A clip that cannot play is a silent reply, not a stuck call:
+            // the text is already on the popup, so listen again.
             if (state !== "speaking") return settle(state);
-            return settle("speaking", [{ type: "fallback-audio" }]);
+            return settle("listening", [{ type: "arm-mic" }]);
           case "tap":
             if (state !== "speaking") return settle(state);
-            // Stopping a reply stops BOTH speakers: the avatar, and the
-            // #responseAudio fallback it may be playing through. Order
-            // matters - nothing may re-arm the mic until both are silent,
+            // Stopping a reply silences BOTH the clip and the avatar, and in
+            // that order - nothing may re-arm the mic until both are quiet,
             // or the call hears her own voice and re-triggers on it.
             return settle("listening", [
               { type: "avatar-stop" },
-              { type: "stop-fallback-audio" },
+              { type: "stop-clip" },
               { type: "arm-mic" },
             ]);
           case "begin-listen":
@@ -7403,7 +7433,8 @@
             if (CALL_RUNNING_STATES.includes(state)) effects.push({ type: "interrupt" });
             effects.push(
               { type: "abort-request" }, { type: "record-discard" }, { type: "avatar-stop" },
-              { type: "disarm-mic" }, { type: "release-wake-lock" }, { type: "close-view" },
+              { type: "stop-clip" }, { type: "disarm-mic" }, { type: "release-wake-lock" },
+              { type: "close-view" },
             );
             return settle("ended", effects);
           }
@@ -7631,6 +7662,19 @@
       };
     }
 
+    // Writes a reply into the call popup over the avatar. textContent only:
+    // the reply is model output and must never become markup. The element's
+    // .call-reply class is what caps and scrolls it, so fitting is CSS's job,
+    // not a slice of the text here. Injected element so the node harness can
+    // drive this exact function without a DOM.
+    function renderCallReply(el, text) {
+      if (!el) return "";
+      const said = text == null ? "" : String(text);
+      el.textContent = said;
+      if ("hidden" in el) el.hidden = !said;
+      return said;
+    }
+
     // Node extraction hook - tests/call_turn_test.js and tests/call_chat_test.js
     // eval this block with a stub `window` and take the decisions from here, so
     // the tests exercise the shipped code instead of a copy of it.
@@ -7643,6 +7687,7 @@
     window.callStateLabel = callStateLabel;
     window.callButtonHome = callButtonHome;
     window.callElevationLostEvent = callElevationLostEvent;
+    window.renderCallReply = renderCallReply;
     // [call-pure-end]
 
     // ---- the call view's DOM ----
@@ -7666,7 +7711,6 @@
     // The avatar iframe outlives every call, so its handshake state does too:
     // a second call must not wait for a "ready" the page already sent.
     let callAvatarReady = false;
-    let callAvatarFailed = false;
 
     // ---- wake lock ----
     // The screen must stay awake through a call; unsupported browsers simply
@@ -7705,8 +7749,8 @@
         frameWindow.postMessage({ type: "asuna-avatar", method, args: args || [] }, location.origin);
       } catch (e) {
         // An opaque origin (file://) has no valid targetOrigin to post to.
-        // The avatar simply never loads there, and replies fall back to
-        // #responseAudio - the call keeps working.
+        // The avatar simply never loads there; the call still works, because
+        // reply audio is the clip player's.
         return false;
       }
       return true;
@@ -7727,24 +7771,14 @@
         return;
       }
       if (message.type === "model-error") {
-        // The page could not load the VRM; the call keeps working and its
-        // next reply falls back to #responseAudio.
-        callAvatarFailed = true;
+        // The page could not load the VRM; the call keeps working - the
+        // avatar is the picture, not the voice.
         return;
       }
-      if (message.type === "model-loaded") {
-        // A retry succeeded (a new call re-sends the token), so the next
-        // reply must go to the avatar again instead of the fallback speaker.
-        callAvatarFailed = false;
-        return;
-      }
-      if (call) call.onAvatarMessage(message);
+      if (message.type === "model-loaded") return;
+      // Anything else (playback-ended/playback-error) is no longer part of
+      // the call's flow: reply audio is the clip player's, not the avatar's.
     });
-
-    // #responseAudio is the fallback speaker when the avatar cannot play.
-    // "ended"/"error" is what tells the call it may listen again.
-    responseAudio.addEventListener("ended", () => { if (call) call.dispatch({ type: "fallback-ended" }); });
-    responseAudio.addEventListener("error", () => { if (call) call.dispatch({ type: "fallback-ended" }); });
 
     function setCallTierBadge(tier) {
       callTierEl.textContent = callTierLabel(tier);
@@ -7760,7 +7794,7 @@
       callElevateEl.hidden = true;
       callElevateEl.textContent = "";
       callCaptionEl.textContent = "";
-      callReplyEl.textContent = "";
+      renderCallReply(callReplyEl, "");
       callStateEl.textContent = "Paused";
       callStateEl.dataset.state = "idle";
       callMuteBtn.classList.remove("is-muted");
@@ -7882,21 +7916,20 @@
             // reply is a line in it, and the normal bubble renderer is
             // deliberately not used here.
             transcript.reply(effect.payload);
-            speak(effect.audio, effect.text);
+            speak(effect.clip, effect.text);
             break;
-          case "fallback-audio":
-            if (pendingSpeak && pendingSpeak.audio) playAudio(pendingSpeak.audio);
-            else dispatch({ type: "fallback-ended" });
+          case "clear-reply":
+            renderCallReply(callReplyEl, "");
             break;
           case "avatar-stop":
             callAvatarSend("stop");
             callAvatarSend("setState", ["idle"]);
             break;
-          case "stop-fallback-audio":
-            // The fallback speaker is the same reply, one layer down. Stop it
-            // too, or the mic we are about to re-arm records her own voice.
-            try { responseAudio.pause(); } catch (e) { /* not playing */ }
+          case "stop-clip":
+            // The clip is the reply's voice. Stop it before the mic is armed,
+            // or the call records her own voice and re-triggers on it.
             pendingSpeak = null;
+            stopClip();
             break;
           case "abort-request":
             if (abortController) {
@@ -8080,18 +8113,20 @@
       }
 
       // --- speaking ---
-      function speak(audio, text) {
-        callReplyEl.textContent = text || "";
-        if (!audio) {
+      // The reply popup shows the text; the clip, when there is one, is the
+      // voice. It plays once and the promise settles on end, failure or stop -
+      // then the call may listen again. No clip means the machine already
+      // went back to listening, so there is nothing to wait for here.
+      function speak(clip, text) {
+        renderCallReply(callReplyEl, text);
+        if (!clip) return;
+        const id = ++speakSeq;
+        pendingSpeak = { id };
+        playClip(clip).then(() => {
+          if (!pendingSpeak || pendingSpeak.id !== id) return;
+          pendingSpeak = null;
           dispatch({ type: "playback-ended" });
-          return;
-        }
-        pendingSpeak = { id: "call-" + (++speakSeq), audio };
-        // The send can refuse (no iframe window, or an opaque origin where
-        // postMessage has no valid target): the reply must still be heard, or
-        // the call sits in "speaking" with no audio at all.
-        if (callAvatarReady && !callAvatarFailed && callAvatarSend("play", [audio, pendingSpeak.id])) return;
-        playAudio(audio);
+        });
       }
 
       // --- elevation row ---
@@ -8214,7 +8249,7 @@
           abortController = null;
         }
         pendingSpeak = null;
-        try { responseAudio.pause(); } catch (e) { /* not playing */ }
+        stopClip();
         if (micStream) {
           micStream.getTracks().forEach((track) => track.stop());
           micStream = null;
@@ -8242,16 +8277,6 @@
       };
       api.toggleMute = () => { muted = !muted; applyMute(); };
       api.onAvatarReady = () => { renderState(); };
-      api.onAvatarMessage = (message) => {
-        if (message.type === "playback-ended") {
-          if (pendingSpeak && message.id === pendingSpeak.id) {
-            pendingSpeak = null;
-            dispatch({ type: "playback-ended" });
-          }
-        } else if (message.type === "playback-error") {
-          if (pendingSpeak && message.id === pendingSpeak.id) dispatch({ type: "playback-error" });
-        }
-      };
       api.begin = (tier, elevated) => {
         setCallTierBadge(tier);
         // The iframe may already have completed its handshake in an earlier
@@ -8297,6 +8322,13 @@
     callBtn.addEventListener("click", startCall);
     callHangupBtn.addEventListener("click", () => { if (call) call.dispatch({ type: "hangup" }); });
     callTapBtn.addEventListener("click", () => { if (call) call.dispatch({ type: "tap" }); });
+    // The popup is a message bubble, not a panel: tapping it dismisses it,
+    // and while she is still speaking that tap is also the "stop her"
+    // gesture - the machine ignores a tap in any other state.
+    callReplyEl.addEventListener("click", () => {
+      renderCallReply(callReplyEl, "");
+      if (call) call.dispatch({ type: "tap" });
+    });
     callMuteBtn.addEventListener("click", () => { if (call) call.toggleMute(); });
 
     // ---------- Deferred init ----------

@@ -43,6 +43,7 @@ const {
   callStateLabel,
   callButtonHome,
   callElevationLostEvent,
+  renderCallReply,
 } = windowStub;
 
 const results = [];
@@ -179,7 +180,7 @@ function toSpeaking() {
   m.reduce({ type: "start", tier: 1, elevated: true });
   m.reduce({ type: "speech-start" });
   m.reduce({ type: "utterance" });
-  m.reduce({ type: "reply", payload: { text: "hi", audio: "/api/audio/a.mp3" } });
+  m.reduce({ type: "reply", payload: { text: "hi", clip: "/api/clip/7" } });
   return m;
 }
 
@@ -191,7 +192,46 @@ run("speaking blocks listening", () => {
     [blocked.state, types(blocked.effects)], ["speaking", []]);
   const tapped = m.reduce({ type: "tap" });
   t("tapping the avatar stops the reply and listens again",
-    [tapped.state, types(tapped.effects)], ["listening", ["avatar-stop", "stop-fallback-audio", "arm-mic"]]);
+    [tapped.state, types(tapped.effects)], ["listening", ["avatar-stop", "stop-clip", "arm-mic"]]);
+});
+
+// --- clips are the only reply audio --------------------------------------
+run("clips", () => {
+  const m = createCallMachine();
+  m.reduce({ type: "start", tier: 1, elevated: true });
+  m.reduce({ type: "speech-start" });
+  m.reduce({ type: "utterance" });
+  const reply = m.reduce({ type: "reply", payload: { text: "hi", clip: "/api/clip/7" } });
+  t("a reply with a clip stays speaking and plays the clip once",
+    [reply.state, reply.effects.filter((e) => e.type === "speak").map((e) => e.clip)],
+    ["speaking", ["/api/clip/7"]]);
+  t("the reply text is shown even with a clip",
+    reply.effects.filter((e) => e.type === "speak").map((e) => e.text), ["hi"]);
+  const ended = m.reduce({ type: "playback-ended" });
+  t("the clip ending re-arms the mic", [ended.state, types(ended.effects)], ["listening", ["arm-mic"]]);
+
+  const silent = createCallMachine();
+  silent.reduce({ type: "start", tier: 1, elevated: true });
+  silent.reduce({ type: "speech-start" });
+  silent.reduce({ type: "utterance" });
+  const quiet = silent.reduce({ type: "reply", payload: { text: "no voice", clip: null } });
+  t("a reply without a clip re-arms immediately",
+    [quiet.state, types(quiet.effects)], ["listening", ["speak", "arm-mic"]]);
+
+  const failing = toSpeaking();
+  const failed = failing.reduce({ type: "playback-error" });
+  t("a clip that cannot play does not trap the call in speaking",
+    [failed.state, types(failed.effects)], ["listening", ["arm-mic"]]);
+});
+
+run("tap during clip playback", () => {
+  const m = toSpeaking();
+  const tapped = m.reduce({ type: "tap" });
+  t("tap stops the clip and re-arms",
+    [tapped.state, types(tapped.effects)], ["listening", ["avatar-stop", "stop-clip", "arm-mic"]]);
+  const effectSrc = blockOf(source, "function runEffect(") || "";
+  t("the stop-clip effect stops the clip player",
+    /case "stop-clip":[\s\S]*?stopClip\(\)/.test(effectSrc), true);
 });
 
 run("401", () => {
@@ -227,7 +267,7 @@ run("routing", () => {
   t("a confirm payload routes to the confirm card",
     classifyCallPayload({ confirm_required: true, action: "rm -rf /", text: "Sure?" }).kind, "confirm");
   t("a plain payload routes to the reply",
-    classifyCallPayload({ text: "hi", audio: "/a.mp3" }).kind, "reply");
+    classifyCallPayload({ text: "hi", clip: "/api/clip/7" }).kind, "reply");
   t("confirm carries the original action",
     classifyCallPayload({ confirm_required: true, action: "rm -rf /" }).action, "rm -rf /");
 
@@ -244,8 +284,8 @@ run("routing", () => {
   const c = m.reduce({ type: "prompt-answered", payload: { confirm_required: true, action: "x", text: "Sure?" } });
   t("a confirm from the prompt flow shows the confirm card",
     [c.state, types(c.effects)], ["thinking", ["show-confirm"]]);
-  const r = m.reduce({ type: "prompt-answered", payload: { text: "done", audio: "/a.mp3" } });
-  t("the final reply speaks", [r.state, types(r.effects)], ["speaking", ["speak"]]);
+  const r = m.reduce({ type: "prompt-answered", payload: { text: "done", clip: "/api/clip/8" } });
+  t("the final reply speaks its clip", [r.state, types(r.effects)], ["speaking", ["speak"]]);
 });
 
 // --- labels ---------------------------------------------------------------
@@ -276,18 +316,57 @@ function blockOf(src, signature) {
   return lines.slice(start, end + 1).join("\n");
 }
 
-run("fix 1: tap stops fallback playback", () => {
-  const m = toSpeaking();
-  const fallback = m.reduce({ type: "playback-error" });
-  t("a playback error keeps the call speaking on the fallback speaker",
-    [fallback.state, types(fallback.effects)], ["speaking", ["fallback-audio"]]);
-  const tapped = m.reduce({ type: "tap" });
-  t("tap stops the fallback speaker before re-arming the mic",
-    types(tapped.effects), ["avatar-stop", "stop-fallback-audio", "arm-mic"]);
+// --- reply audio: clips only, never the old #responseAudio -----------------
+run("reply audio", () => {
+  const replySrc = blockOf(source, "function renderReplyResult(") || "";
+  t("renderReplyResult never touches #responseAudio",
+    /responseAudio/.test(replySrc), false);
+  t("renderReplyResult never adds a replay button",
+    /addReplayButton|replay-btn/.test(replySrc), false);
+  t("renderReplyResult has no data.audio branch",
+    /data\.audio/.test(replySrc), false);
+  t("renderReplyResult plays the authentic clip instead",
+    /data\.clip/.test(replySrc) && /playClip\(/.test(replySrc), true);
 
-  const effectSrc = blockOf(source, "function runEffect(");
-  t("the stop-fallback-audio effect pauses #responseAudio",
-    /case "stop-fallback-audio":[\s\S]*?responseAudio\.pause\(\)/.test(effectSrc || ""), true);
+  const clipSrc = blockOf(source, "function playClip(") || "";
+  t("the clip is fetched with the bearer token",
+    /Authorization: "Bearer " \+ authToken/.test(clipSrc), true);
+  t("the clip fetch ignores failures silently",
+    /catch\(done\)|\.catch\(/.test(clipSrc), true);
+
+  const html = fs.readFileSync(path.join(__dirname, "..", "ui", "asuna-companion.html"), "utf8");
+  t("the old reply-audio element is gone from the page",
+    /responseAudio/.test(source) || /responseAudio/.test(html), false);
+});
+
+// --- the call reply popup -------------------------------------------------
+run("reply popup", () => {
+  const el = { textContent: "", hidden: true, innerHTML: "" };
+  const said = renderCallReply(el, "<b>hi</b>");
+  t("the popup gets the reply as plain text", [said, el.textContent], ["<b>hi</b>", "<b>hi</b>"]);
+  t("the popup is shown", el.hidden, false);
+  t("the popup is never written as markup", el.innerHTML, "");
+  renderCallReply(el, "");
+  t("an empty reply hides the popup", [el.textContent, el.hidden], ["", true]);
+
+  const html = fs.readFileSync(path.join(__dirname, "..", "ui", "asuna-companion.html"), "utf8");
+  const stageStart = html.indexOf('class="call-avatar-stage"');
+  const stageEnd = html.indexOf('class="call-bottom"');
+  const stage = stageStart === -1 || stageEnd === -1 ? "" : html.slice(stageStart, stageEnd);
+  const popupTag = (stage.match(/<div[^>]*id="callReply"[^>]*>/) || [""])[0];
+  t("the popup lives over the avatar stage", popupTag !== "", true);
+  t("the popup carries the capping class", /class="[^"]*\bcall-reply\b/.test(popupTag), true);
+  t("the popup is not in the bottom bar", /id="callReply"/.test(stage), true);
+
+  const css = fs.readFileSync(path.join(__dirname, "..", "ui", "asuna-companion.css"), "utf8");
+  const rule = blockOf(css, ".call-reply {") || "";
+  t("the popup is anchored low and centred over the stage",
+    [/position: absolute/.test(rule), /left: 50%/.test(rule), /bottom: 18%/.test(rule),
+      /translateX\(-50%\)/.test(rule)], [true, true, true, true]);
+  t("the popup is fitted to its text, not the screen",
+    [/max-width: min\(560px, 86vw\)/.test(rule), /max-height: 30vh/.test(rule),
+      /overflow-y: auto/.test(rule), /overflow-wrap: anywhere/.test(rule)],
+    [true, true, true, true]);
 });
 
 run("fix 2: the Call button stays reachable while Tier 2 is locked", () => {

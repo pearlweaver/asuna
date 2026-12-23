@@ -869,14 +869,13 @@
   <div class="sheet-overlay" id="sidebarOverlay" hidden></div>
   <nav class="sheet" id="sidebarSheet" role="dialog" aria-modal="true" aria-label="Navigation" hidden></nav>
 
-  <audio id="responseAudio" hidden></audio>
-
   <!-- Hands-free call mode. A full-screen layer of its own rather than part of
        the chat layout: while a call is up the chat behind it is still where
        turns are delivered, but nothing in it is interactive. The avatar page
-       (served by the daemon at /call) does the talking and the lip sync; this
-       layer does the listening, the prompt cards and the controls. Hidden by
-       default, and closed by the call state machine on hang-up or re-lock. -->
+       (served by the daemon at /call) is the picture; the reply's authentic
+       clip is played by the companion's clip player and shown as a popup over
+       the lower part of the stage. Hidden by default, and closed by the call
+       state machine on hang-up or re-lock. -->
   <section id="callView" class="call-view" hidden aria-label="Call with Asuna">
     <div class="call-topbar">
       <span id="callState" class="call-state" data-state="idle" role="status" aria-live="polite">Paused</span>
@@ -884,8 +883,6 @@
     </div>
 
     <div class="call-avatar-stage">
-      <!-- allow="autoplay" so the page can start reply audio without a fresh
-           user gesture for every turn. -->
       <iframe id="callAvatarFrame" class="call-avatar-frame" src="/call" title="Asuna avatar"
         allow="autoplay"></iframe>
       <!-- A real button over the iframe: taps inside an iframe never reach the
@@ -893,12 +890,16 @@
            be a layer of our own. Transparent - the avatar is the whole
            visual. -->
       <button id="callTap" class="call-avatar-tap" type="button" aria-label="Stop the reply"></button>
+      <!-- The reply popup: plain text, anchored low and centred, capped and
+           scrollable by .call-reply so it can never become a full-screen
+           panel over her. Written with textContent only (renderCallReply),
+           replaced on the next reply, dismissed on tap or on the next turn. -->
+      <div id="callReply" class="call-reply" aria-live="polite" hidden></div>
     </div>
 
     <div class="call-bottom">
       <div class="call-captions">
         <div id="callCaption" class="call-caption" aria-live="polite"></div>
-        <div id="callReply" class="call-reply"></div>
       </div>
       <div id="callPrompt" class="call-prompt"></div>
       <div id="callElevate" class="call-elevate" hidden></div>

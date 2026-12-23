@@ -174,6 +174,15 @@ run("blank replies", () => {
     [blank.state, blank.effects.map((effect) => effect.type)], ["listening", ["arm-mic"]]);
 });
 
+// --- 3b. the clip path never leaks into the transcript -------------------
+run("clips stay out of the transcript", () => {
+  const { call, delivered } = makeCall();
+  call.heard("say something");
+  call.reply({ text: "spoken", clip: "/api/clip/3" });
+  t("the transcript records the reply text, not the clip path",
+    linesOf(delivered[0]), ["You: say something", "Asuna: spoken"]);
+});
+
 // --- 4. interrupted replies ----------------------------------------------
 run("interrupted replies", () => {
   const { call, delivered } = makeCall();

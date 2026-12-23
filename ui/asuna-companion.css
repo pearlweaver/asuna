@@ -5261,13 +5261,32 @@
       color: var(--muted-foreground);
     }
 
+    /* The reply popup, over the LOWER part of the avatar stage: horizontally
+       centred and anchored 18% up from the stage's bottom, so her head and
+       torso stay clear. It is a message bubble fitted to its text - a short
+       reply is a small chip, a long one wraps at min(560px, 86vw) and scrolls
+       inside 30vh. Never a full-screen panel. */
     .call-reply {
+      position: absolute;
+      left: 50%;
+      bottom: 18%;
+      transform: translateX(-50%);
+      width: max-content;
+      max-width: min(560px, 86vw);
       max-height: 30vh;
       overflow-y: auto;
+      padding: var(--space-5) var(--space-6);
+      background: var(--popover);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-lg);
       font-family: var(--font-text);
       font-size: var(--text-lg);
       line-height: 1.45;
-      color: var(--foreground);
+      color: var(--popover-foreground);
+      text-align: left;
+      overflow-wrap: anywhere;
+      cursor: pointer;
     }
 
     .call-prompt {
