@@ -2,6 +2,8 @@
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http_mock_adapter/http_mock_adapter.dart';
@@ -319,6 +321,28 @@ void main() {
     // The API graph was rebuilt and the startup sequence ran again.
     expect(apiBuilds, greaterThan(buildsBefore));
     expect(healthCalls, greaterThan(healthBefore));
+  });
+
+  testWidgets('the app sets light status bar icons and never inherits the '
+      'yellow-underlined fallback text style', (tester) async {
+    adapter.onGet(RegExp('.*'), (s) => s.reply(200, <String, dynamic>{}));
+    adapter.onGet('/api/health', (s) => s.reply(200, {'status': 'ok'}));
+    await store.write('t');
+    await pumpApp(tester);
+    await pumpFor(tester, const Duration(milliseconds: 400));
+
+    final region = tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(
+      find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+    );
+    expect(region.value.statusBarIconBrightness, Brightness.light);
+    expect(region.value.statusBarBrightness, Brightness.dark);
+    expect(region.value.systemNavigationBarIconBrightness, Brightness.light);
+
+    // The T1 badge uses a hand-written TextStyle outside any Material; before
+    // the app-wide DefaultTextStyle it kept MaterialApp's yellow double
+    // underline. The amber border is the badge's own, intentional styling.
+    final badge = tester.renderObject<RenderParagraph>(find.text('T1'));
+    expect(badge.text.style?.decoration, isNot(TextDecoration.underline));
   });
 
   testWidgets('backgrounding pauses the queue and resuming drains it', (

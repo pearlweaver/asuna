@@ -68,11 +68,9 @@ abstract final class AvatarBridge {
   /// The JavaScript channel the page posts its events to.
   static const String channel = 'AsunaHost';
 
-  static String setToken(String token) =>
-      '$api.setToken(${jsonEncode(token)})';
+  static String setToken(String token) => '$api.setToken(${jsonEncode(token)})';
 
-  static String setState(String state) =>
-      '$api.setState(${jsonEncode(state)})';
+  static String setState(String state) => '$api.setState(${jsonEncode(state)})';
 
   static String play(String clipPath, String id) =>
       '$api.play(${jsonEncode(clipPath)}, ${jsonEncode(id)})';
@@ -98,6 +96,10 @@ abstract final class AvatarBridge {
 /// built; commands sent before that are dropped (the call only sends after the
 /// page reported `ready`, which implies an attached controller). [runJavaScript]
 /// is a test seam that replaces the real controller.
+///
+/// Token delivery is idempotent and page-scoped: [setToken] remembers the
+/// token, [pageFinished] retries it once the page script exists, and
+/// [pageStarted] forgets the delivered one so a reload gets it again.
 class WebViewAvatar implements CallAvatar {
   WebViewAvatar({this._runJavaScript});
 
@@ -114,6 +116,10 @@ class WebViewAvatar implements CallAvatar {
 
   WebViewController? _controller;
 
+  /// The last token handed over, and the last one actually sent to this page.
+  String? _token;
+  String? _deliveredToken;
+
   @override
   Stream<Map<String, dynamic>> get messages => _messages.stream;
 
@@ -122,6 +128,14 @@ class WebViewAvatar implements CallAvatar {
 
   /// Whether a controller is attached (or a test runner was injected).
   bool get isAttached => _controller != null || _runJavaScript != null;
+
+  /// Called when a new page starts loading: the next page needs the token
+  /// again.
+  void pageStarted() => _deliveredToken = null;
+
+  /// Called when the page finished loading: the page's script exists now, so
+  /// a token that was set earlier can finally be delivered.
+  void pageFinished() => _flushToken();
 
   /// Decodes one `AsunaHost` channel message onto [messages].
   void handlePlatformMessage(JavaScriptMessage message) {
@@ -142,14 +156,33 @@ class WebViewAvatar implements CallAvatar {
       return;
     }
     final controller = _controller;
-    if (controller != null) unawaited(controller.runJavaScript(script));
+    if (controller == null) return;
+    unawaited(
+      controller.runJavaScript(script).catchError((Object error) {
+        debugPrint('[call/avatar] JavaScript failed: $error');
+      }),
+    );
+  }
+
+  /// Sends the token at most once per page, and only when a page is there to
+  /// receive it.
+  void _flushToken() {
+    final token = _token;
+    if (token == null || token.isEmpty) return;
+    if (token == _deliveredToken || !isAttached) return;
+    _deliveredToken = token;
+    _send(AvatarBridge.setToken(token));
   }
 
   @override
-  void setToken(String token) => _send(AvatarBridge.setToken(token));
+  void setToken(String token) {
+    _token = token;
+    _flushToken();
+  }
 
   @override
-  void setState(String state) => _send(AvatarBridge.setState(state));
+  void setState(String state) =>
+      _send(AvatarBridge.setState(state));
 
   @override
   void play(String clipPath, String id) =>
@@ -197,6 +230,10 @@ class _AvatarWebViewState extends State<AvatarWebView> {
     super.initState();
     final base = avatarBaseUrl(widget.serverUrl);
     final origin = Uri.tryParse(base)?.origin;
+    final validOrigin = origin != null && origin != 'null';
+    // The daemon serves the page from its origin root; joining on the origin
+    // (never `base + '/' + path`) is what keeps `/call` from becoming `//call`.
+    final callUri = Uri.parse('${validOrigin ? origin : base}/call');
     final controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..addJavaScriptChannel(
@@ -207,28 +244,67 @@ class _AvatarWebViewState extends State<AvatarWebView> {
         NavigationDelegate(
           onNavigationRequest: (request) {
             final target = Uri.tryParse(request.url);
-            final sameOrigin = target != null && target.origin == origin;
+            final sameOrigin =
+                validOrigin && target != null && target.origin == origin;
+            if (!sameOrigin) {
+              debugPrint(
+                '[call/avatar] blocked navigation to ${request.url} '
+                '(allowed origin: $origin)',
+              );
+            }
             return sameOrigin
                 ? NavigationDecision.navigate
                 : NavigationDecision.prevent;
           },
+          onPageStarted: (url) {
+            debugPrint('[call/avatar] page started: $url');
+            widget.avatar.pageStarted();
+          },
+          onPageFinished: (url) {
+            debugPrint('[call/avatar] page finished: $url');
+            widget.avatar.pageFinished();
+          },
+          onHttpError: (error) {
+            final status = error.response?.statusCode;
+            final uri = error.request?.uri;
+            debugPrint('[call/avatar] HTTP $status: $uri');
+            if (status != null &&
+                status >= 400 &&
+                uri.toString() == callUri.toString()) {
+              widget.avatar.handlePageError('HTTP $status loading /call');
+            }
+          },
           onWebResourceError: (error) {
             if (error.isForMainFrame == false) return;
+            debugPrint(
+              '[call/avatar] page error: ${error.description} '
+              '(code ${error.errorCode})',
+            );
             widget.avatar.handlePageError(error.description);
           },
         ),
-      )
-      ..loadRequest(Uri.parse('$base/call'));
+      );
 
+    // Must be set before any media plays; the Android implementation is the
+    // only place this setting exists.
     final platform = controller.platform;
     if (platform is AndroidWebViewController) {
       unawaited(platform.setMediaPlaybackRequiresUserGesture(false));
     }
+
+    // Attach before loading: the page posts `ready` as soon as its script
+    // runs, and a token sent before the controller is attached would be lost.
     widget.avatar.attach(controller);
     _controller = controller;
+
+    if (!validOrigin) {
+      debugPrint('[call/avatar] invalid server URL: ${widget.serverUrl}');
+      widget.avatar.handlePageError('invalid server URL: ${widget.serverUrl}');
+      return;
+    }
+    unawaited(controller.loadRequest(callUri));
   }
 
   @override
-  Widget build(BuildContext context) =>
-      WebViewWidget(controller: _controller);
+  Widget build(BuildContext context) => WebViewWidget(controller: _controller);
 }

@@ -178,6 +178,8 @@ void main() {
     // Wide layout carries the file's size and modified stamp.
     expect(find.text('12B'), findsOneWidget);
     expect(find.text('12-21 09:05'), findsOneWidget);
+    // The drive is rooted at $HOME, so the root crumb says Home, not "/".
+    expect(find.text('Home'), findsOneWidget);
     expect(find.byKey(const ValueKey('drive-crumb-root')), findsOneWidget);
     expect(find.byKey(const ValueKey('drive-crumb-0')), findsNothing);
 
@@ -187,6 +189,7 @@ void main() {
     expect(repo.listRequests, ['', 'docs']);
     expect(find.text('inner.txt'), findsOneWidget);
     expect(find.text('notes.txt'), findsNothing);
+    expect(find.text('Home'), findsOneWidget);
     expect(find.byKey(const ValueKey('drive-crumb-0')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('drive-crumb-root')));

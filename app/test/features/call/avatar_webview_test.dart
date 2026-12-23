@@ -121,5 +121,43 @@ void main() {
         {'type': 'ready'},
       ]);
     });
+
+    test('a page error is reported as a page-error message', () async {
+      final avatar = WebViewAvatar(runJavaScript: (_) async {});
+      final received = <Map<String, dynamic>>[];
+      final subscription = avatar.messages.listen(received.add);
+      addTearDown(subscription.cancel);
+
+      avatar.handlePageError('no webview');
+      await pumpEventQueue();
+
+      expect(received, [
+        {'type': 'page-error', 'error': 'no webview'},
+      ]);
+    });
+
+    test('the token is sent once per page and again after a reload', () async {
+      final scripts = <String>[];
+      final avatar = WebViewAvatar(runJavaScript: (script) async {
+        scripts.add(script);
+      });
+
+      // The page may report ready more than once and onPageFinished also
+      // flushes: the token must still be delivered exactly once.
+      avatar.setToken('t');
+      avatar.setToken('t');
+      avatar.pageFinished();
+      await pumpEventQueue();
+      expect(scripts, ['AsunaAvatar.setToken("t")']);
+
+      // A reload is a new page: the token is due again.
+      avatar.pageStarted();
+      avatar.pageFinished();
+      await pumpEventQueue();
+      expect(scripts, [
+        'AsunaAvatar.setToken("t")',
+        'AsunaAvatar.setToken("t")',
+      ]);
+    });
   });
 }

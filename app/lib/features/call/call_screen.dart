@@ -51,7 +51,6 @@ class _CallScreenState extends ConsumerState<CallScreen>
   CallPlatform? _platform;
   StreamSubscription<void>? _interruptions;
   bool _platformStarted = false;
-  bool _popped = false;
 
   final TextEditingController _elevationToken = TextEditingController();
 
@@ -117,12 +116,11 @@ class _CallScreenState extends ConsumerState<CallScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // A call cannot keep listening in the background (the mic and the audio
-    // focus belong to the foreground).
-    if (state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.paused) {
-      _call.onAppBackgrounded();
-    }
+    // The controller owns the rule: only real backgrounding (paused/hidden)
+    // or audio-focus loss ends a call. `inactive` is what Android reports for
+    // the mic permission dialog, the notification shade or a WebView taking
+    // focus - transient events, not the user leaving.
+    _call.onLifecycleState(state);
   }
 
   void _onCallChanged() {
@@ -131,9 +129,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
     if (_call.state == CallState.thinking && reply != null) {
       _dismissedReply = reply;
     }
-    if (_call.state != CallState.ended) return;
-    _releasePlatform();
-    _popWhenEnded();
+    if (_call.state == CallState.ended) _releasePlatform();
   }
 
   void _releasePlatform() {
@@ -143,14 +139,6 @@ class _CallScreenState extends ConsumerState<CallScreen>
     if (platform == null) return;
     unawaited(platform.releaseWakeLock());
     unawaited(platform.endAudioSession());
-  }
-
-  void _popWhenEnded() {
-    if (_popped || !mounted) return;
-    _popped = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) Navigator.of(context).maybePop();
-    });
   }
 
   // --- build ----------------------------------------------------------------
@@ -376,6 +364,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
   }
 
   Widget _avatarView() {
+    if (_call.avatarFailed) return const _AvatarFallback();
     final webAvatar = _webAvatar;
     if (webAvatar == null) {
       return Center(
@@ -397,6 +386,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
   }
 
   Widget _promptArea() {
+    if (_call.state == CallState.ended) return _endedCard();
     final prompt = _call.prompt;
     if (prompt != null) {
       return Padding(
@@ -557,8 +547,46 @@ class _CallScreenState extends ConsumerState<CallScreen>
     );
   }
 
+  /// The ended state stays on screen with the reason, instead of popping
+  /// silently: "why did the call close" is exactly what was invisible before.
+  Widget _endedCard() {
+    final sao = context.sao;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: SaoPanel(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            const SaoSectionLabel('Call ended'),
+            Text(
+              _call.endReason ?? 'The call ended.',
+              key: const ValueKey('call-end-reason'),
+              style: TextStyle(
+                fontFamily: 'SAOUI',
+                fontSize: 12,
+                color: sao.text,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _controls() {
     final sao = context.sao;
+    if (_call.state == CallState.ended) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        child: _CallAction(
+          actionKey: const ValueKey('call-close'),
+          label: 'CLOSE',
+          color: sao.muted,
+          onTap: () => Navigator.of(context).maybePop(),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
       child: Row(
@@ -602,6 +630,46 @@ class _CallScreenState extends ConsumerState<CallScreen>
     CallState.error || CallState.ended => sao.danger,
     CallState.idle || CallState.pausedElevation => sao.muted,
   };
+}
+
+/// The profile-image stand-in when the avatar page cannot render.
+///
+/// The call stays usable: the controller routes reply clips through the app's
+/// own clip player once the page reports a failure.
+class _AvatarFallback extends StatelessWidget {
+  const _AvatarFallback();
+
+  @override
+  Widget build(BuildContext context) {
+    final sao = context.sao;
+    return ColoredBox(
+      key: const ValueKey('call-avatar-fallback'),
+      color: sao.panel,
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 10,
+          children: [
+            Image.asset(
+              'assets/icons/asuna_avatar.png',
+              width: 120,
+              height: 120,
+              fit: BoxFit.contain,
+            ),
+            Text(
+              'AVATAR UNAVAILABLE',
+              style: TextStyle(
+                fontFamily: 'SAOUI',
+                fontSize: 9,
+                letterSpacing: 2,
+                color: sao.muted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// A rectangular hairline action, the gate/prompt button look.

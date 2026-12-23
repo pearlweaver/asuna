@@ -436,7 +436,8 @@ class _DriveScreenState extends ConsumerState<DriveScreen> {
   }
 }
 
-/// The path trail: `/` for the root, then one tappable segment per directory.
+/// The path trail: `Home` for the root (the drive is rooted at `$HOME`), then
+/// one tappable segment per directory.
 class _Breadcrumbs extends StatelessWidget {
   const _Breadcrumbs({required this.path, required this.onOpen});
 
@@ -479,7 +480,7 @@ class _Breadcrumbs extends StatelessWidget {
       child: Row(
         children: [
           crumb(
-            '/',
+            'Home',
             key: const ValueKey('drive-crumb-root'),
             onTap: path.isEmpty ? null : () => onOpen(''),
           ),

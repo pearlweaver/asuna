@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show AppLifecycleState;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -123,6 +124,9 @@ class CallController extends ChangeNotifier {
   String? _lastUserText;
   bool _muted = false;
 
+  /// Why the call ended, kept for the ended card; null while it runs.
+  String? _endReason;
+
   final Uuid _uuid = const Uuid();
 
   /// The id shared by every turn of this call (sent as the multipart
@@ -179,6 +183,10 @@ class CallController extends ChangeNotifier {
 
   /// The last error message, shown on the error card.
   String? get lastError => _lastError;
+
+  /// Why the call ended (e.g. `hung up`, `app went to the background`), shown
+  /// on the ended card; null while the call runs.
+  String? get endReason => _endReason;
 
   /// Whether the microphone is muted.
   bool get muted => _muted;
@@ -303,8 +311,12 @@ class CallController extends ChangeNotifier {
 
   /// Ends the call: stops the mic and playback, aborts the in-flight
   /// request, and interrupts the daemon only when a turn is running.
-  Future<void> hangUp() async {
+  ///
+  /// [reason] is kept for the ended card and logged; the first reason wins,
+  /// so a hang-up racing a 401 still says what happened first.
+  Future<void> hangUp({String reason = 'hung up'}) async {
     if (_state == CallState.ended || _disposed) return;
+    _end(reason);
     final running = _state == CallState.thinking;
     _cancel?.cancel();
     _cancel = null;
@@ -322,18 +334,33 @@ class CallController extends ChangeNotifier {
     if (running) unawaited(_interrupt());
   }
 
+  /// One app lifecycle event, forwarded by the call screen.
+  ///
+  /// Only real backgrounding ends a call: Android reports `inactive` for
+  /// transient things (the mic permission dialog, the notification shade, a
+  /// WebView taking focus), and that must not read as the user leaving.
+  /// `paused`/`hidden` mean the app is actually in the background; loss of
+  /// audio focus has its own path ([onAudioInterruption]).
+  void onLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      onAppBackgrounded();
+    }
+  }
+
   /// The app went to the background: a call cannot keep listening there.
   ///
   /// Ignored while the mic-permission dialog is up - the system dialog
   /// itself pauses the activity.
   void onAppBackgrounded() {
     if (_requestingMic) return;
-    unawaited(hangUp());
+    unawaited(hangUp(reason: 'app went to the background'));
   }
 
   /// Audio focus was lost or an interruption arrived (a phone call, another
   /// app taking the audio session).
-  void onAudioInterruption() => unawaited(hangUp());
+  void onAudioInterruption() =>
+      unawaited(hangUp(reason: 'audio focus lost or interrupted'));
 
   /// Handles one decoded message from the avatar page.
   void handleAvatarMessage(Map<String, dynamic> message) {
@@ -347,7 +374,11 @@ class CallController extends ChangeNotifier {
       case 'page-error':
         // The page could not render; the call keeps working and the reply
         // clip plays through the app's own clip player instead.
+        debugPrint(
+          '[call/avatar] ${message['type']}: ${message['error'] ?? 'unknown'}',
+        );
         _avatarFailed = true;
+        _publish();
         final pending = _pendingClip;
         if (pending != null && _state == CallState.speaking) {
           _playFallback(pending.id);
@@ -360,8 +391,10 @@ class CallController extends ChangeNotifier {
       case 'playback-error':
         final pending = _pendingClip;
         if (pending == null || message['id'] != pending.id) return;
+        debugPrint('[call/avatar] playback failed: ${message['error']}');
         _playFallback(pending.id);
       case 'model-loaded':
+        debugPrint('[call/avatar] model loaded');
         break;
     }
   }
@@ -602,6 +635,7 @@ class CallController extends ChangeNotifier {
     if (error.statusCode == 401) {
       // The session is gone: end the call (no interrupt - the turn already
       // failed) and let auth surface the gate again.
+      _end('session expired');
       _finalizeCallEntry();
       _transition(CallState.ended);
       _auth.handleUnauthorized();
@@ -707,6 +741,14 @@ class CallController extends ChangeNotifier {
   void _fail(String message) {
     _lastError = message;
     _transition(CallState.error);
+  }
+
+  /// Records and logs why the call ended; the first reason wins so a hang-up
+  /// racing a 401 still reports what actually happened first.
+  void _end(String reason) {
+    if (_endReason != null) return;
+    _endReason = reason;
+    debugPrint('[call] ended: $reason');
   }
 
   void _publish() {

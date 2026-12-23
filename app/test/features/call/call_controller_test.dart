@@ -7,6 +7,7 @@
 // exactly once.
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show AppLifecycleState;
 
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
@@ -964,6 +965,30 @@ void main() {
     call.onAppBackgrounded();
     await pump();
     expect(call.state, CallState.ended);
+    expect(call.endReason, 'app went to the background');
+  });
+
+  test('inactive (permission dialog, shade, WebView focus) does not end the '
+      'call', () async {
+    await call.start(tier: 1);
+
+    // Android fires `inactive` for transient events; the call must survive.
+    call.onLifecycleState(AppLifecycleState.inactive);
+    await pump();
+    expect(call.state, isNot(CallState.ended));
+    expect(call.endReason, isNull);
+
+    // A real backgrounding (hidden/paused) does end it.
+    call.onLifecycleState(AppLifecycleState.hidden);
+    await pump();
+    expect(call.state, CallState.ended);
+  });
+
+  test('paused ends the call', () async {
+    await call.start(tier: 1);
+    call.onLifecycleState(AppLifecycleState.paused);
+    await pump();
+    expect(call.state, CallState.ended);
   });
 
   test('the mic permission dialog does not end the call', () async {
@@ -989,6 +1014,7 @@ void main() {
     call.onAudioInterruption();
     await pump();
     expect(call.state, CallState.ended);
+    expect(call.endReason, 'audio focus lost or interrupted');
   });
 
   test('disposing an active call releases the mic and the speaker', () async {

@@ -84,6 +84,9 @@ class _FakeCall extends ChangeNotifier implements CallController {
   bool get avatarFailed => true;
 
   @override
+  String? get endReason => _state == CallState.ended ? 'hung up' : null;
+
+  @override
   Future<void> start({required int tier}) async {}
 
   @override
@@ -128,8 +131,16 @@ class _FakeCall extends ChangeNotifier implements CallController {
   }
 
   @override
-  Future<void> hangUp() async {
-    hangs.add('hangup');
+  Future<void> hangUp({String reason = 'hung up'}) async {
+    hangs.add(reason);
+  }
+
+  @override
+  void onLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      hangs.add('background');
+    }
   }
 
   @override
@@ -145,10 +156,7 @@ class _FakeCall extends ChangeNotifier implements CallController {
 Widget _screen(_FakeCall call) => ProviderScope(
   child: MaterialApp(
     theme: Sao.dark,
-    home: CallScreen(
-      controller: call,
-      avatar: const UnsupportedCallAvatar(),
-    ),
+    home: CallScreen(controller: call, avatar: const UnsupportedCallAvatar()),
   ),
 );
 
@@ -247,9 +255,7 @@ void main() {
     await tester.pump();
 
     expect(find.byKey(const ValueKey('call-reply-scroll')), findsOneWidget);
-    final rect = tester.getRect(
-      find.byKey(const ValueKey('call-reply-popup')),
-    );
+    final rect = tester.getRect(find.byKey(const ValueKey('call-reply-popup')));
     expect(
       rect.height,
       lessThanOrEqualTo(600 * 0.30 + 1),
@@ -286,10 +292,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(_screen(call));
-    call.emit(
-      state: CallState.error,
-      error: 'Microphone permission denied',
-    );
+    call.emit(state: CallState.error, error: 'Microphone permission denied');
     await tester.pump();
 
     expect(find.text('Microphone permission denied'), findsOneWidget);
@@ -401,7 +404,7 @@ void main() {
     expect(find.text('MUTED'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('call-hangup')));
-    expect(call.hangs, ['hangup']);
+    expect(call.hangs, ['hung up']);
   });
 
   testWidgets('tapping the avatar stage stops the reply', (tester) async {
@@ -413,7 +416,7 @@ void main() {
     expect(call.taps, ['tap']);
   });
 
-  testWidgets('an ended call leaves the route', (tester) async {
+  testWidgets('an ended call shows why and closes on demand', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
         child: MaterialApp(
@@ -442,11 +445,24 @@ void main() {
 
     call.emit(state: CallState.ended);
     await tester.pumpAndSettle();
+
+    // The route stays open with the reason instead of popping silently.
+    expect(find.byType(CallScreen), findsOneWidget);
+    expect(find.byKey(const ValueKey('call-end-reason')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('call-close')));
+    await tester.pumpAndSettle();
     expect(find.byType(CallScreen), findsNothing);
   });
 
-  testWidgets('backgrounding the app ends the call', (tester) async {
+  testWidgets('inactive does not end the call, paused does', (tester) async {
     await tester.pumpWidget(_screen(call));
+
+    // Android reports `inactive` for the mic permission dialog, the
+    // notification shade or a WebView taking focus: not leaving.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    expect(call.hangs, isEmpty);
+
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     expect(call.hangs, ['background']);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
