@@ -372,6 +372,69 @@ if have_parse and hdr and day_path:
               and old[0]["input"] == "old words"
               and old[0]["response"] == "old reply", old[0])
 
+# ------------------- 5. a normal call turn reaches the vault end-to-end
+# The groups above test each link in isolation: /api/voice forwards call_id to
+# process_message, and log_request renders a call id. This one joins them -
+# handle_voice -> the REAL process_message -> the REAL log_request - so a link
+# that silently drops call_id (the bug this section exists for) goes red.
+print("=== a normal call turn reaches the vault with its call id ===")
+E2E_VAULT = os.path.join(WORK, "vault-e2e")
+HIST["ASUNA_VAULT"] = E2E_VAULT
+
+
+class FakeTurn:
+    pass
+
+
+def fake_run_turn(sid, port, message, tier, image_path=None, cleanup_paths=None):
+    return {"kind": "reply",
+            "reply": ("e2e reply", False, False, False, None),
+            "turn": FakeTurn()}
+
+
+PROCESS = {
+    "capture_screenshot": lambda: (None, None),
+    "is_screen_vision_request": lambda text: False,
+    "is_destructive": lambda text: False,
+    "session_mgr": types.SimpleNamespace(get_session=lambda tier: "sid"),
+    "SERVER_PORT_T1": 13101,
+    "SERVER_PORT_T2": 13102,
+    "run_opencode_turn": fake_run_turn,
+    "log_request": HIST.get("log_request"),
+    "log_memory_mismatch": lambda *a, **k: None,
+    "is_memory_worthy": lambda text: False,
+    "format_text_attachments": lambda atts: "",
+    "attachment_manifest_line": lambda text, atts: text,
+    "_delete_paths": lambda paths: None,
+    "_permission_payload": lambda permission, tier: {},
+}
+process_src = top(ast.FunctionDef, "process_message")
+have_pm = check("conversation.py defines process_message", process_src is not None)
+if process_src:
+    exec(process_src, PROCESS)
+
+if have_pm and have_hv and have_trans and have_clean and have_mp and have_log:
+    def joined_process(message, tier, source, **kwargs):
+        PROCESSED.append(dict(message=message, tier=tier, source=source, **kwargs))
+        return PROCESS["process_message"](message, tier, source, **kwargs)
+
+    HANDLER["process_message"] = joined_process
+    WHISPER["stdout"] = "[00:00:00.000 --> 00:00:01.000]   hello there"
+    PROCESSED.clear()
+    h, err = run_voice(voice_body(call_id=b"4f2c9a1e"))
+    check("the voice turn runs", err is None and len(PROCESSED) == 1,
+          (err, PROCESSED))
+    conv = os.path.join(E2E_VAULT, "Conversations")
+    day_files = os.listdir(conv) if os.path.isdir(conv) else []
+    headers = []
+    if day_files:
+        headers = [l for l in open(os.path.join(conv, day_files[0])).read().splitlines()
+                   if l.startswith("## ")]
+    check("a completed call turn is written with its call id",
+          len(headers) == 1 and "(remote, call 4f2c9a1e)" in headers[0], headers)
+    check("a completed turn is not marked interrupted",
+          len(headers) == 1 and "[interrupted]" not in headers[0], headers)
+
 failed = results.count(False)
 print("RESULT %d %d" % (results.count(True), failed))
 sys.exit(1 if failed else 0)

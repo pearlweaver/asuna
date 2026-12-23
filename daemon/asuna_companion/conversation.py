@@ -201,7 +201,8 @@ def process_message(message, tier, source, confirm=False, user_image_paths=None,
         return response_text, False, False, None, None, None, None
 
     log_request(log_message, response_text, tier, tool_used, source=source,
-                 sent_file=sent_file_ref, voice_filename=voice_filename)
+                 sent_file=sent_file_ref, voice_filename=voice_filename,
+                 call_id=call_id)
 
     # Scanned against the user's own words, not the prompt: a source file that
     # happens to contain the word "remember" or "important" would otherwise
