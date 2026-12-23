@@ -136,7 +136,10 @@ TRANS = {"os": os, "re": re,
          "subprocess": types.SimpleNamespace(
              run=lambda *a, **k: types.SimpleNamespace(
                  stdout=WHISPER["stdout"], returncode=0)),
-         "ASUNA_WHISPER_MODEL": "test-model", "ASUNA_WHISPER_LANG": "en"}
+         # The model is a runtime setting now (asuna_companion.settings).
+         "runtime_settings": types.SimpleNamespace(
+             get=lambda key: {"whisper_model": "test-model"}.get(key)),
+         "ASUNA_WHISPER_LANG": "en"}
 if have_clean:
     TRANS["clean_transcript"] = SPEECH["clean_transcript"]
 trans_src = top(ast.FunctionDef, "transcribe_audio")

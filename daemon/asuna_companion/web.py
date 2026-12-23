@@ -88,6 +88,13 @@ from .reminders import (
     get_reminders,
 )
 from .speech import transcribe_audio
+from .sessions import session_mgr
+from .settings import (
+    KEYS as SETTINGS_KEYS,
+    WHISPER_MODELS,
+    defaults as settings_defaults,
+    runtime_settings,
+)
 from .system import (
     SCOPED_COMMANDS,
     SYSTEM_ACTIONS,
@@ -135,8 +142,18 @@ def _clip_url(clip_id):
 
     A reaction is optional by design: an unknown tag, a missing clip file or a
     reply with no tag at all just means this reply is text only. Never raises.
+
+    Clip reactions can also be switched off at runtime (the app's settings
+    overlay): the marker was already stripped from the text, only the
+    playback is dropped. An explicitly requested clip
+    (GET /api/clip/tag/<tag>) does not go through here and is never gated -
+    the user asked for that one.
     """
-    return f"/api/clip/{clip_id}" if clip_id is not None else None
+    if clip_id is None:
+        return None
+    if not runtime_settings.get("clip_reactions"):
+        return None
+    return f"/api/clip/{clip_id}"
 
 
 class CompanionHandler(BaseHTTPRequestHandler):
@@ -420,6 +437,16 @@ class CompanionHandler(BaseHTTPRequestHandler):
             self.send_json(200, {"date": date_str, "entries": entries})
             return
 
+        if path == "/api/settings":
+            # The runtime settings overlay (the app's settings screen). The
+            # Nix env values are the defaults; POST below changes only what
+            # the user picked. Reading also lists the OpenCode models and
+            # their effort variants, so the pickers are always live data.
+            if not self.check_auth():
+                return
+            self.send_json(200, self._settings_payload())
+            return
+
         if path == "/api/session/check":
             # Cheap, side-effect-free: just confirms the caller's bearer
             # token is still valid. check_auth() already sends the 401
@@ -614,7 +641,68 @@ class CompanionHandler(BaseHTTPRequestHandler):
             self.handle_scoped_command()
             return
 
+        if path == "/api/settings":
+            self.handle_settings_update()
+            return
+
         self.send_error(404)
+
+    def _settings_payload(self):
+        """The settings screen's whole answer: current values, the Nix
+        defaults behind them, the whisper models and the OpenCode catalog."""
+        return {
+            "settings": runtime_settings.snapshot(),
+            "defaults": settings_defaults(),
+            "whisper_models": list(WHISPER_MODELS),
+            "models": session_mgr.model_catalog(),
+        }
+
+    def handle_settings_update(self):
+        """Changes one or more runtime settings (POST /api/settings).
+
+        The Nix env values stay the defaults; only what the user changed is
+        persisted in the overlay file. Unknown keys, bad values and an effort
+        that is not a variant of the selected model are 400s.
+        """
+        try:
+            body = json.loads(self.read_body())
+        except (json.JSONDecodeError, ValueError):
+            self.send_json(400, {"error": "invalid JSON"})
+            return
+        patch = body
+        if isinstance(body, dict) and isinstance(body.get("settings"), dict):
+            patch = body["settings"]
+        if not isinstance(patch, dict):
+            self.send_json(400, {"error": "settings must be an object"})
+            return
+        patch = {key: patch[key] for key in SETTINGS_KEYS if key in patch}
+        if not patch:
+            self.send_json(400, {"error": "no known settings given"})
+            return
+        # Cross-validate the effort against the model it will run on: the
+        # model list is the server's own answer, so an unknown variant is
+        # caught here instead of failing silently on the next turn. Skipped
+        # when no server is up to ask (the catalog is empty) - the setting is
+        # then stored and applied best-effort.
+        model_ref = patch.get("opencode_model", runtime_settings.get("opencode_model"))
+        effort = patch.get("opencode_effort", runtime_settings.get("opencode_effort"))
+        if effort:
+            catalog = session_mgr.model_catalog()
+            entry = next(
+                (m for m in catalog
+                 if f"{m['providerID']}/{m['id']}" == model_ref),
+                None,
+            )
+            if entry is not None and effort not in entry["variants"]:
+                self.send_json(400, {
+                    "error": f"{effort} is not an effort of {model_ref}",
+                })
+                return
+        values, error = runtime_settings.update(patch)
+        if error:
+            self.send_json(400, {"error": error})
+            return
+        self.send_json(200, self._settings_payload())
 
     def handle_gate(self):
         try:

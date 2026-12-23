@@ -94,9 +94,19 @@ script("whisper-cli", (
 os.environ["PATH"] = BIN + os.pathsep + os.environ.get("PATH", "")
 
 # ------------------------------------------------ slice the functions
+# The model is a runtime setting now (asuna_companion.settings): the slice
+# gets a stub with the same get() surface, backed by this test's model name.
+class _RuntimeSettings:
+    values = {"whisper_model": "test-model"}
+
+    def get(self, key):
+        return self.values.get(key)
+
+
 SLICE = {"os": os, "re": re, "subprocess": __import__("subprocess"),
          "tempfile": tempfile,
-         "ASUNA_WHISPER_MODEL": "test-model", "ASUNA_WHISPER_LANG": "en"}
+         "runtime_settings": _RuntimeSettings(),
+         "ASUNA_WHISPER_LANG": "en"}
 
 clean_src = top(ast.FunctionDef, "clean_transcript")
 have_clean = check("speech.py defines clean_transcript", clean_src is not None)

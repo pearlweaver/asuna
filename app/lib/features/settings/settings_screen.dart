@@ -15,6 +15,7 @@ import 'package:asuna/ui/widgets/section_label.dart';
 import 'package:asuna/ui/widgets/selection_bar.dart';
 
 import 'settings_providers.dart';
+import 'daemon_settings_section.dart';
 
 /// The settings panel: server, credentials, theme, toggles, cache and sign out.
 ///
@@ -310,6 +311,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           onTap: _toggleNotifications,
                         ),
                       ]),
+                      const SaoDivider(),
+                      const DaemonSettingsSection(),
                       const SaoDivider(),
                       _block('Cache', [
                         Text(

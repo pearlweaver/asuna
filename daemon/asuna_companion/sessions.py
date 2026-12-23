@@ -22,6 +22,7 @@ from .config import (
     SERVER_PORT_T1,
     SERVER_PORT_T2,
 )
+from .settings import runtime_settings
 
 
 def read_persona():
@@ -51,6 +52,7 @@ class SessionManager:
         self._sessions = {}         # tier -> session_id
         self._persona_pending = set()   # tiers whose current session still needs the persona
         self._persona_probe = {}        # tier -> (session_id, marker) already checked
+        self._applied_model = {}        # tier -> (session_id, model, variant) already applied
         self._lock = threading.Lock()
 
     def _server_port(self, tier):
@@ -105,6 +107,10 @@ class SessionManager:
                 sid = self._create_session(tier)
                 self._sessions[tier] = sid
         self.note_persona_for_session(tier, sid)
+        # A model/effort change from the app only reaches the next turn by
+        # switching the session before the prompt is posted (v2 has no
+        # per-message model key). No-op when nothing changed; best effort.
+        self.apply_model_preference(tier, sid)
         return sid
 
     def _session_alive(self, tier, sid):
@@ -366,6 +372,110 @@ class SessionManager:
         except Exception as e:
             print(f"WARNING: session model lookup failed (tier {tier}): {e}", flush=True)
         return None
+
+    def model_catalog(self, tier=None):
+        """Every model an OpenCode server advertises, with its variants.
+
+        Each entry is {id, providerID, name, variants: [variant ids]} - the
+        shape the model switch takes and the app's model/effort pickers
+        render. Variants are the model's reasoning efforts (e.g. low/high/
+        max for the free DeepSeek). Tries Tier 1 first, then Tier 2 (the two
+        configs may differ), and returns [] when no server is up: reading a
+        setting must never start one.
+        """
+        tiers = [tier] if tier in (1, 2) else [1, 2]
+        for candidate in tiers:
+            if not self._server_alive(candidate):
+                continue
+            port = self._server_port(candidate)
+            try:
+                result = subprocess.run(
+                    ["curl", "-sf", "--connect-timeout", "3", "-m", "8", *OPENCODE_AUTH,
+                     f"http://127.0.0.1:{port}/api/model"],
+                    capture_output=True, text=True, timeout=12
+                )
+                if result.returncode != 0:
+                    continue
+                data = json.loads(result.stdout)
+            except Exception as e:
+                print(f"WARNING: model catalog lookup failed (tier {candidate}): {e}", flush=True)
+                continue
+            items = data.get("data") if isinstance(data, dict) else data
+            if not isinstance(items, list):
+                continue
+            catalog = []
+            for entry in items:
+                if not isinstance(entry, dict) or entry.get("enabled") is False:
+                    continue
+                model_id = entry.get("id") or entry.get("modelID")
+                provider = entry.get("providerID")
+                if not model_id or not provider:
+                    continue
+                variants = [
+                    v.get("id") for v in entry.get("variants") or []
+                    if isinstance(v, dict) and v.get("id")
+                ]
+                catalog.append({
+                    "id": model_id,
+                    "providerID": provider,
+                    "name": entry.get("name") or model_id,
+                    "variants": variants,
+                })
+            if catalog:
+                return catalog
+        return []
+
+    def apply_model_preference(self, tier, sid):
+        """Pin the runtime setting's model and effort variant onto [sid].
+
+        OpenCode v2 keeps the model on the SESSION (POST
+        /api/session/{sid}/model) - the prompt body has no model key - so a
+        changed setting only reaches the next turn by switching the session
+        before the prompt is posted. No-op when the session already runs the
+        configured combination. Best effort: on failure the session keeps its
+        current model, exactly what a turn would have used without the
+        setting, so a settings hiccup never blocks a conversation.
+        """
+        model_ref = runtime_settings.get("opencode_model") or ""
+        effort = runtime_settings.get("opencode_effort") or ""
+        if "/" not in model_ref:
+            return False
+        key = (sid, model_ref, effort)
+        with self._lock:
+            if self._applied_model.get(tier) == key:
+                return False
+        provider, model_id = model_ref.split("/", 1)
+        current = self._session_model(tier, sid)
+        if (current and current.get("id") == model_id
+                and current.get("providerID") == provider
+                and (current.get("variant") or "") == effort):
+            with self._lock:
+                self._applied_model[tier] = key
+            return False
+        model = {"id": model_id, "providerID": provider}
+        if effort:
+            model["variant"] = effort
+        port = self._server_port(tier)
+        try:
+            result = subprocess.run(
+                ["curl", "-sf", "--connect-timeout", "3", "-m", "10", *OPENCODE_AUTH,
+                 "-X", "POST", "-H", "Content-Type: application/json",
+                 "-d", "@-",
+                 f"http://127.0.0.1:{port}/api/session/{sid}/model"],
+                input=json.dumps({"model": model}),
+                capture_output=True, text=True, timeout=15
+            )
+            if result.returncode == 0:
+                with self._lock:
+                    self._applied_model[tier] = key
+                suffix = f"#{effort}" if effort else ""
+                print(f"INFO: tier {tier} model set to {model_ref}{suffix}", flush=True)
+                return True
+            print(f"WARNING: model switch failed (tier {tier}): "
+                  f"{(result.stderr or '').strip()[:200]}", flush=True)
+        except Exception as e:
+            print(f"WARNING: model switch failed (tier {tier}): {e}", flush=True)
+        return False
 
     def session_accepts_images(self, tier, sid):
         """Whether the model pinned to `sid` can take image input.

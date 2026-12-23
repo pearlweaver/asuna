@@ -30,6 +30,19 @@
     whisper_model = "small";
     whisper_lang = "en";
 
+    # === Runtime-overridable settings ===
+    # These (and whisper_model / opencode_model above) are DEFAULTS: the app's
+    # settings screen can change them while the daemon runs through the
+    # authenticated /api/settings route, which persists the user's choices in
+    # a daemon-owned overlay file
+    # (~/.config/asuna/runtime-settings.json). This is the one documented
+    # exception to "settings only come from Nix env"; deleting the overlay
+    # restores these values.
+    clip_reactions = true;
+    # The OpenCode reasoning variant (effort) for the next turn: one of the
+    # selected model's variants ("low", "high", "max", ...), "" = model default.
+    opencode_effort = "";
+
     # === Avatar ===
     # The VRM model the daemon serves at /api/avatar/vrm (bearer-auth).
     # Deployed beside the avatar page under ~/.config/asuna/avatar/.

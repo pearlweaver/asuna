@@ -22,6 +22,7 @@ abstract final class Api {
   static const String scopedCommand = '/api/scoped-command';
   static const String restartService = '/api/internal/restart';
   static const String sessionCheck = '/api/session/check';
+  static const String settings = '/api/settings';
 
   /// A drive operation path, for operations without a named constant.
   static String drive(String op) => '/api/drive/$op';

@@ -33,6 +33,20 @@ ASUNA_AVATAR = os.environ.get("ASUNA_AVATAR", os.path.expanduser("~/.config/asun
 ASUNA_VRM = os.environ.get("ASUNA_VRM", os.path.expanduser("~/.config/asuna/avatar/asuna.vrm"))
 ASUNA_WHISPER_MODEL = os.environ.get("ASUNA_WHISPER_MODEL", "small")
 ASUNA_WHISPER_LANG = os.environ.get("ASUNA_WHISPER_LANG", "en")
+# Runtime settings (asuna_companion.settings): the JSON overlay the app edits
+# through POST /api/settings. The ASUNA_* values above and below are its
+# DEFAULTS; the overlay only exists once a setting is changed.
+ASUNA_SETTINGS_FILE = os.environ.get(
+    "ASUNA_SETTINGS_FILE", os.path.expanduser("~/.config/asuna/runtime-settings.json")
+)
+# Whether a model-chosen [[reaction:tag]] clip is played. Explicitly requested
+# clips (/api/clip/tag/<tag>) are the user's own action and are never gated.
+ASUNA_CLIP_REACTIONS = os.environ.get("ASUNA_CLIP_REACTIONS", "1").strip().lower() in (
+    "1", "true", "yes", "on",
+)
+# OpenCode reasoning variant ("effort") for the next turn; empty means the
+# model's own default. Valid values are the selected model's variants.
+ASUNA_OPENCODE_EFFORT = os.environ.get("ASUNA_OPENCODE_EFFORT", "").strip()
 ASUNA_SCREENSHOT_DIR = os.environ.get("ASUNA_SCREENSHOT_DIR", os.path.expanduser("~/.local/share/asuna-screenshots"))
 # User voice messages, kept for a day and swept at midnight (daily_voice_purge)
 # so the chat/history voice bubbles survive until then but never accumulate.

@@ -45,6 +45,7 @@ pkg = repo / "daemon" / "asuna_companion"
 
 EXPECTED = {
     "config": ["PORT", "OPENCODE_AUTH", "ASUNA_FILES_DIR"],
+    "settings": ["RuntimeSettings", "runtime_settings"],
     "auth": ["SessionTokenStore", "LOCAL_TOKEN"],
     "sessions": ["SessionManager", "session_mgr"],
     "uploads": ["build_opencode_body", "attachment_manifest_line", "decode_upload_images"],
@@ -62,11 +63,13 @@ EXPECTED = {
 }
 ALLOWED_IMPORTS = {
     "config": [],
+    # The runtime settings overlay reads the Nix-provided defaults from config.
+    "settings": ["config"],
     "auth": ["config"],
-    "sessions": ["config", "auth"],
+    "sessions": ["config", "auth", "settings"],
     # R7: read_persona/_persona_marker stayed in sessions; uploads imports them.
     "uploads": ["config", "sessions"],
-    "speech": ["config"],
+    "speech": ["config", "settings"],
     "clips": ["config"],
     "transfer": ["config"],
     # R4: the plan listed only config, but drive's add-to-chat extension check
@@ -86,12 +89,13 @@ ALLOWED_IMPORTS = {
     # is a downward edge.
     "conversation": [
         "config", "turns", "uploads", "clips", "reminders", "system",
-        "history", "sessions",
+        "history", "sessions", "settings",
     ],
     # web is the top of the graph: the handler routes into every domain module.
     "web": [
         "auth", "config", "conversation", "drive", "history", "reminders",
         "clips", "speech", "system", "transfer", "turns", "uploads",
+        "sessions", "settings",
     ],
     # main only wires the handler to the server and loads the tokens.
     "main": ["auth", "config", "web"],

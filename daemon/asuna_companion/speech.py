@@ -11,7 +11,8 @@ import re
 import subprocess
 import tempfile
 
-from .config import ASUNA_WHISPER_LANG, ASUNA_WHISPER_MODEL
+from .config import ASUNA_WHISPER_LANG
+from .settings import runtime_settings
 
 
 # whisper-cli decorates every segment with a "[00:00:00.000 --> 00:00:03.500]"
@@ -87,15 +88,18 @@ def transcribe_audio(audio_path):
 
     Returns the CLEANED text (see clean_transcript): callers never see
     whisper's timestamp or BLANK_AUDIO markers."""
+    # Read per call, not at import: the app can change the model through
+    # POST /api/settings and the very next transcription must use it.
+    whisper_model = runtime_settings.get("whisper_model")
     model_dir = os.path.expanduser("~/.local/share/whisper-cpp/models")
-    model_file = os.path.join(model_dir, f"ggml-{ASUNA_WHISPER_MODEL}.bin")
+    model_file = os.path.join(model_dir, f"ggml-{whisper_model}.bin")
     os.makedirs(model_dir, exist_ok=True)
 
     if not os.path.exists(model_file):
-        print(f"Downloading whisper model {ASUNA_WHISPER_MODEL}...", flush=True)
+        print(f"Downloading whisper model {whisper_model}...", flush=True)
         subprocess.run(
             ["curl", "-L",
-             f"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{ASUNA_WHISPER_MODEL}.bin",
+             f"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{whisper_model}.bin",
              "-o", model_file],
             timeout=120
         )

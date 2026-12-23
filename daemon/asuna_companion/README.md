@@ -11,6 +11,7 @@ package has no aggregate API of its own.
 | Module | Owns |
 |---|---|
 | `config` | Every env-derived constant, path and default (`PORT`, model, clips dir, vault, files dirs, OpenCode ports/auth, timeout knobs) |
+| `settings` | The runtime settings overlay (`RuntimeSettings`, `runtime_settings`): validated, atomically persisted values the app edits via `/api/settings`; the env values stay the defaults |
 | `auth` | Secret loading, mutable token globals, SIGHUP reload, `SessionTokenStore` |
 | `sessions` | `SessionManager`, server spawn/health, per-tier session cache |
 | `turns` | `_Turn`, turn registry, worker/await/finalize, question and permission polling and auto-dismiss, interrupt, `_parse_message_response`, `run_opencode_turn` |

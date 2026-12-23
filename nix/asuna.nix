@@ -444,6 +444,8 @@ in {
       ASUNA_VAULT="${cfg.vault_path}"
       ASUNA_WHISPER_MODEL="${cfg.whisper_model}"
       ASUNA_WHISPER_LANG="${cfg.whisper_lang}"
+      ASUNA_CLIP_REACTIONS="${if cfg.clip_reactions then "1" else "0"}"
+      ASUNA_OPENCODE_EFFORT="${cfg.opencode_effort}"
       ASUNA_IDLE_MINUTES=${toString cfg.session_idle_timeout_minutes}
       ASUNA_AUDIO_INPUT="${cfg.audio_input}"
       # Client-side twin of the daemon's turn cap. asuna.sh sources this same
@@ -942,6 +944,8 @@ in {
         "ASUNA_VAULT=${cfg.vault_path}"
         "ASUNA_WHISPER_MODEL=${cfg.whisper_model}"
         "ASUNA_WHISPER_LANG=${cfg.whisper_lang}"
+        "ASUNA_CLIP_REACTIONS=${if cfg.clip_reactions then "1" else "0"}"
+        "ASUNA_OPENCODE_EFFORT=${cfg.opencode_effort}"
         "ASUNA_VOICE_DIR=%h/.local/share/asuna-voice"
         "ASUNA_CLIPS_DIR=${cfg.clips_dir}"
         "ASUNA_VRM=${cfg.vrm_model}"
