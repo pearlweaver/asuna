@@ -108,6 +108,26 @@ void main() {
     expect(find.byKey(const ValueKey('call-overlay-reply')), findsNothing);
   });
 
+  testWidgets('the reply text uses the app text theme, not the fallback', (
+    tester,
+  ) async {
+    final channel = FakeOverlayChannel();
+    await tester.pumpWidget(_home(channel, _FakeViewport()));
+    await tester.pump();
+    channel.deliver(
+      _push(seq: 1, reply: const CallOverlayReply(seq: 1, text: 'Hi there.')),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    final element = tester.element(find.text('Hi there.'));
+    // Without a Material ancestor Flutter falls back to a red monospace style
+    // with a yellow double underline; the overlay must never show that.
+    final style = DefaultTextStyle.of(element).style;
+    expect(style.decoration, isNot(TextDecoration.underline));
+    expect(style.fontFamily, 'SAOUI');
+  });
+
   testWidgets('a muted push shows MUTED without waiting for a reply', (
     tester,
   ) async {
@@ -115,7 +135,9 @@ void main() {
     await tester.pumpWidget(_home(channel, _FakeViewport()));
     await tester.pump();
 
-    channel.deliver(_push(seq: 1, status: CallOverlayStatus.muted, muted: true));
+    channel.deliver(
+      _push(seq: 1, status: CallOverlayStatus.muted, muted: true),
+    );
     await tester.pump();
     await tester.pump();
 

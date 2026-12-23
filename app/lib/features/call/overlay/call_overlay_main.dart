@@ -155,23 +155,31 @@ class _CallOverlayHomeState extends State<CallOverlayHome> {
   @override
   Widget build(BuildContext context) {
     final state = _view.state;
-    if (state == null || !state.active || state.status == CallOverlayStatus.ended) {
+    if (state == null ||
+        !state.active ||
+        state.status == CallOverlayStatus.ended) {
       // No call (or it just ended): the window is transparent and empty.
       return const SizedBox.shrink();
     }
-    return ColoredBox(
-      color: const Color(0x00000000),
-      child: Padding(
-        padding: const EdgeInsets.all(CallOverlayLayout.padding),
-        child: Align(
-          alignment: Alignment.bottomRight,
-          child: CallOverlayBubble(
-            state: state,
-            replyVisible: _view.replyVisible,
-            replyMounted: _replyMounted,
-            bubbleMaxWidth: CallOverlayLayout.bubbleMaxWidth(_screen.width),
-            onMute: _view.toggleMute,
-            onOpenApp: _view.openApp,
+    // The overlay runs without a Scaffold: a Material ancestor gives every
+    // Text the app's theme instead of the red, underlined fallback style.
+    return Material(
+      type: MaterialType.transparency,
+      textStyle: Theme.of(context).textTheme.bodyMedium,
+      child: ColoredBox(
+        color: const Color(0x00000000),
+        child: Padding(
+          padding: const EdgeInsets.all(CallOverlayLayout.padding),
+          child: Align(
+            alignment: Alignment.bottomRight,
+            child: CallOverlayBubble(
+              state: state,
+              replyVisible: _view.replyVisible,
+              replyMounted: _replyMounted,
+              bubbleMaxWidth: CallOverlayLayout.bubbleMaxWidth(_screen.width),
+              onMute: _view.toggleMute,
+              onOpenApp: _view.openApp,
+            ),
           ),
         ),
       ),

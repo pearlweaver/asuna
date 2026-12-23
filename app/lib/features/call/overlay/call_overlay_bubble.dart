@@ -14,7 +14,10 @@ import 'call_overlay_protocol.dart';
 /// itself, every interaction is a callback. The Android window it lives in is
 /// moved by the plugin's native drag, so the whole thing is draggable without
 /// a single line of Flutter drag code.
-class CallOverlayBubble extends StatelessWidget {
+///
+/// Tapping the chat head toggles a compact mode: the reply, the status pill
+/// and the mute control disappear together, the head stays.
+class CallOverlayBubble extends StatefulWidget {
   const CallOverlayBubble({
     super.key,
     required this.state,
@@ -42,87 +45,142 @@ class CallOverlayBubble extends StatelessWidget {
   final VoidCallback onOpenApp;
 
   @override
+  State<CallOverlayBubble> createState() => _CallOverlayBubbleState();
+}
+
+class _CallOverlayBubbleState extends State<CallOverlayBubble> {
+  static const _replyFontSize = 13.0;
+  static const _replyLineHeight = 1.35;
+
+  /// The reply's padding plus its 1 px border, top and bottom.
+  static const _replyChrome = 8 + 8 + 2;
+
+  /// Compact mode: one tap hides the reply, the status pill and the mic.
+  bool _compact = false;
+
+  void _toggleCompact() => setState(() => _compact = !_compact);
+
+  /// How many reply lines fit the window, never more than four.
+  ///
+  /// The fixed window height assumes the default text scale; at a larger
+  /// accessibility scale four lines would overflow the column, so the line
+  /// cap follows the height actually given to the bubble.
+  int _replyMaxLines(BuildContext context, BoxConstraints constraints) {
+    if (!constraints.hasBoundedHeight) return 4;
+    final lineHeight =
+        (MediaQuery.textScalerOf(context).scale(_replyFontSize) *
+                _replyLineHeight)
+            .ceilToDouble();
+    final available =
+        constraints.maxHeight -
+        CallOverlayLayout.statusHeight -
+        4 -
+        _replyChrome;
+    return (available / lineHeight).floor().clamp(1, 4);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final reply = state.reply;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final reply = widget.state.reply;
+        final maxLines = _replyMaxLines(context, constraints);
+        return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            if (replyMounted && reply != null)
-              Flexible(
-                child: AnimatedOpacity(
-                  key: const ValueKey('call-overlay-reply-opacity'),
-                  opacity: replyVisible ? 1 : 0,
-                  duration: const Duration(milliseconds: 220),
-                  child: IgnorePointer(
-                    ignoring: !replyVisible,
-                    child: GestureDetector(
-                      key: const ValueKey('call-overlay-reply'),
-                      onTap: onOpenApp,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(maxWidth: bubbleMaxWidth),
-                        child: Container(
-                          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-                          decoration: BoxDecoration(
-                            color: context.sao.panel.withValues(alpha: .96),
-                            border: Border.all(color: context.sao.panelEdge),
-                            boxShadow: [
-                              BoxShadow(color: context.sao.glow, blurRadius: 16),
-                            ],
-                          ),
-                          child: Text(
-                            reply.text,
-                            key: const ValueKey('call-overlay-reply-text'),
-                            // Four lines then ellipsis: a long reply never
-                            // grows the bubble over the other app.
-                            maxLines: 4,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontFamily: 'SAOUI',
-                              fontSize: 13,
-                              height: 1.35,
-                              color: context.sao.text,
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                if (!_compact && widget.replyMounted && reply != null)
+                  Flexible(
+                    child: AnimatedOpacity(
+                      key: const ValueKey('call-overlay-reply-opacity'),
+                      opacity: widget.replyVisible ? 1 : 0,
+                      duration: const Duration(milliseconds: 220),
+                      child: IgnorePointer(
+                        ignoring: !widget.replyVisible,
+                        child: GestureDetector(
+                          key: const ValueKey('call-overlay-reply'),
+                          onTap: widget.onOpenApp,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: widget.bubbleMaxWidth,
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                              decoration: BoxDecoration(
+                                color: context.sao.panel.withValues(alpha: .96),
+                                border: Border.all(
+                                  color: context.sao.panelEdge,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: context.sao.glow,
+                                    blurRadius: 16,
+                                  ),
+                                ],
+                              ),
+                              child: Text(
+                                reply.text,
+                                key: const ValueKey('call-overlay-reply-text'),
+                                // Four lines then ellipsis (fewer when the
+                                // window is short): a long reply never grows
+                                // the bubble over the other app.
+                                maxLines: maxLines,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontFamily: 'SAOUI',
+                                  fontSize: _replyFontSize,
+                                  height: _replyLineHeight,
+                                  color: context.sao.text,
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
+                const SizedBox(width: CallOverlayLayout.gap),
+                GestureDetector(
+                  key: const ValueKey('call-overlay-head-tap'),
+                  onTap: _toggleCompact,
+                  child: CallOverlayHead(status: widget.state.status),
                 ),
-              ),
-            const SizedBox(width: CallOverlayLayout.gap),
-            GestureDetector(
-              key: const ValueKey('call-overlay-head-tap'),
-              onTap: onOpenApp,
-              child: CallOverlayHead(status: state.status),
+              ],
             ),
+            if (!_compact) ...[
+              const SizedBox(height: 4),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: CallOverlayStatusPill(status: widget.state.status),
+                  ),
+                  const SizedBox(width: 6),
+                  CallOverlayMuteButton(
+                    muted: widget.state.muted,
+                    onTap: widget.onMute,
+                  ),
+                ],
+              ),
+            ],
           ],
-        ),
-        const SizedBox(height: 4),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CallOverlayStatusPill(status: state.status),
-            const SizedBox(width: 6),
-            CallOverlayMuteButton(muted: state.muted, onTap: onMute),
-          ],
-        ),
-      ],
+        );
+      },
     );
   }
 }
 
-/// The colour one status wears: amber for the live mic, blue for the daemon
+/// The colour one status wears: blue for the live mic, amber for the daemon
 /// working, red for something wrong, grey when parked.
 Color callOverlayColor(CallOverlayStatus status, SaoColors sao) =>
     switch (status) {
-      CallOverlayStatus.listening || CallOverlayStatus.speaking =>
-        sao.selection,
-      CallOverlayStatus.thinking => sao.link,
+      CallOverlayStatus.listening => sao.link,
+      CallOverlayStatus.thinking => sao.selection,
+      CallOverlayStatus.speaking => sao.selection,
       CallOverlayStatus.muted || CallOverlayStatus.error => sao.danger,
       CallOverlayStatus.idle ||
       CallOverlayStatus.paused ||
@@ -130,7 +188,7 @@ Color callOverlayColor(CallOverlayStatus status, SaoColors sao) =>
     };
 
 /// Asuna's circular chat head: her profile picture in a ring that carries the
-/// call status. Listening pulses the amber ring; everything else is a steady
+/// call status. Listening pulses the blue ring; everything else is a steady
 /// colour.
 class CallOverlayHead extends StatefulWidget {
   const CallOverlayHead({super.key, required this.status});
@@ -191,18 +249,29 @@ class _CallOverlayHeadState extends State<CallOverlayHead>
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             border: Border.all(
-              color: listening ? color.withValues(alpha: .45 + .55 * pulse) : color,
+              color: listening
+                  ? color.withValues(alpha: .45 + .55 * pulse)
+                  : color,
               width: 2,
             ),
             boxShadow: [
               BoxShadow(
-                color: color.withValues(alpha: listening ? .20 + .30 * pulse : .30),
+                color: color.withValues(
+                  alpha: listening ? .20 + .30 * pulse : .30,
+                ),
                 blurRadius: listening ? 8 + 10 * pulse : 12,
               ),
             ],
           ),
           clipBehavior: Clip.antiAlias,
-          child: Image.asset('assets/icons/asuna_avatar.png', fit: BoxFit.cover),
+          child: ClipOval(
+            child: SizedBox.expand(
+              child: Image.asset(
+                'assets/icons/asuna_avatar.png',
+                fit: BoxFit.cover,
+              ),
+            ),
+          ),
         );
       },
     );
@@ -243,13 +312,17 @@ class CallOverlayStatusPill extends StatelessWidget {
         children: [
           CallOverlayStatusGlyph(status: status, color: color),
           const SizedBox(width: 4),
-          Text(
-            labelFor(status),
-            style: TextStyle(
-              fontFamily: 'SAOUI',
-              fontSize: 8,
-              letterSpacing: 1,
-              color: color,
+          Flexible(
+            child: Text(
+              labelFor(status),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: 'SAOUI',
+                fontSize: 8,
+                letterSpacing: 1,
+                color: color,
+              ),
             ),
           ),
         ],
@@ -328,10 +401,7 @@ class _CallOverlayStatusGlyphState extends State<CallOverlayStatusGlyph>
             color: widget.color,
             t: _animation.value,
           ),
-          CallOverlayStatus.muted => _MicGlyph(
-            color: widget.color,
-            off: true,
-          ),
+          CallOverlayStatus.muted => _MicGlyph(color: widget.color, off: true),
           CallOverlayStatus.error => _ErrorGlyph(color: widget.color),
           CallOverlayStatus.paused => _PauseGlyph(color: widget.color),
           CallOverlayStatus.idle ||
@@ -353,8 +423,9 @@ class _MicGlyph extends StatelessWidget {
   final bool off;
 
   @override
-  Widget build(BuildContext context) =>
-      CustomPaint(painter: _MicPainter(color: color, off: off));
+  Widget build(BuildContext context) => CustomPaint(
+    painter: _MicPainter(color: color, off: off),
+  );
 }
 
 class _MicPainter extends CustomPainter {
@@ -394,7 +465,11 @@ class _MicPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.8
         ..strokeCap = StrokeCap.round;
-      canvas.drawLine(Offset(w * .16, h * .12), Offset(w * .84, h * .88), slash);
+      canvas.drawLine(
+        Offset(w * .16, h * .12),
+        Offset(w * .84, h * .88),
+        slash,
+      );
     }
   }
 
@@ -423,13 +498,9 @@ class _Dots extends StatelessWidget {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: color.withValues(
-                alpha: .25 +
-                    .75 *
-                        (0.5 +
-                            0.5 *
-                                math.sin(
-                                  2 * math.pi * (t + i * .18),
-                                )),
+                alpha:
+                    .25 +
+                    .75 * (0.5 + 0.5 * math.sin(2 * math.pi * (t + i * .18))),
               ),
             ),
           ),
@@ -453,7 +524,9 @@ class _Waveform extends StatelessWidget {
         for (var i = 0; i < 4; i++)
           Container(
             width: 2,
-            height: 4 + 8 * (0.5 + 0.5 * math.sin(2 * math.pi * (t * 1.6 + i * .22))),
+            height:
+                4 +
+                8 * (0.5 + 0.5 * math.sin(2 * math.pi * (t * 1.6 + i * .22))),
             margin: const EdgeInsets.symmetric(horizontal: .6),
             color: color,
           ),
@@ -575,7 +648,9 @@ class CallOverlayMuteButton extends StatelessWidget {
           child: SizedBox(
             width: 14,
             height: 14,
-            child: CustomPaint(painter: _MicPainter(color: color, off: muted)),
+            child: CustomPaint(
+              painter: _MicPainter(color: color, off: muted),
+            ),
           ),
         ),
       ),
