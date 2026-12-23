@@ -148,6 +148,22 @@ def process_message(message, tier, source, confirm=False, user_image_paths=None,
         _delete_paths(user_image_paths)
         return "OpenCode server unavailable.", False, False, None, None, None, None, None
 
+    if attach_paths and session_mgr.session_accepts_images(tier, sid) is False:
+        # The session's model has no image input. Handing the file part over
+        # anyway only comes back as an opaque provider error, so say what is
+        # actually wrong. Only a definite False blocks: an unknown answer
+        # (lookup failed) must not reject an image the model could have seen.
+        _delete_paths(
+            list(user_image_paths or [])
+            + ([vision_image_path] if vision_image_path else [])
+        )
+        reply = (
+            "This model can't see images. Switch to a vision-capable model, "
+            "or send the content as text."
+        )
+        log_request(log_message, reply, tier, False, source=source, call_id=call_id)
+        return reply, False, False, None, None, None, None, None
+
     port = SERVER_PORT_T1 if tier == 1 else SERVER_PORT_T2
     outcome = run_opencode_turn(
         sid, port, message, tier,

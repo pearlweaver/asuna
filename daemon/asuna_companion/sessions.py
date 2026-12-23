@@ -340,6 +340,71 @@ class SessionManager:
             else:
                 self._persona_pending.add(tier)
 
+    def _session_model(self, tier, sid):
+        """The model this session is actually pinned to, or None.
+
+        The session's model is NOT necessarily opencode.json's default: the
+        TUI lets a model be switched for a session and the choice persists,
+        so asking the session is the only answer that stays true after one.
+        Returns the model dict ({id, providerID, ...}) or None on any failure.
+        """
+        port = self._server_port(tier)
+        try:
+            result = subprocess.run(
+                ["curl", "-sf", "--connect-timeout", "3", "-m", "8", *OPENCODE_AUTH,
+                 f"http://127.0.0.1:{port}/api/session/{sid}"],
+                capture_output=True, text=True, timeout=12
+            )
+            if result.returncode != 0:
+                return None
+            data = json.loads(result.stdout)
+            if isinstance(data, dict) and isinstance(data.get("data"), dict):
+                data = data["data"]
+            model = data.get("model") if isinstance(data, dict) else None
+            if isinstance(model, dict) and model.get("id"):
+                return model
+        except Exception as e:
+            print(f"WARNING: session model lookup failed (tier {tier}): {e}", flush=True)
+        return None
+
+    def session_accepts_images(self, tier, sid):
+        """Whether the model pinned to `sid` can take image input.
+
+        True/False when the OpenCode model list says so, None when it can't
+        be determined (server down, unknown model, unreadable payload) so a
+        caller fails OPEN: a lookup hiccup must never block an image turn
+        the model could actually have handled. This is what keeps a
+        text-only model from being handed a file part that only comes back
+        as an opaque provider error.
+        """
+        model = self._session_model(tier, sid)
+        if not model:
+            return None
+        port = self._server_port(tier)
+        try:
+            result = subprocess.run(
+                ["curl", "-sf", "--connect-timeout", "3", "-m", "8", *OPENCODE_AUTH,
+                 f"http://127.0.0.1:{port}/api/model"],
+                capture_output=True, text=True, timeout=12
+            )
+            if result.returncode != 0:
+                return None
+            data = json.loads(result.stdout)
+        except Exception as e:
+            print(f"WARNING: model capability lookup failed (tier {tier}): {e}", flush=True)
+            return None
+        items = data.get("data") if isinstance(data, dict) and isinstance(data.get("data"), list) else data
+        if not isinstance(items, list):
+            return None
+        for entry in items:
+            if not isinstance(entry, dict) or entry.get("id") != model.get("id"):
+                continue
+            if model.get("providerID") and entry.get("providerID") \
+                    and entry["providerID"] != model["providerID"]:
+                continue
+            return _model_accepts_images(entry)
+        return None
+
     def _session_has_persona(self, tier, sid, marker):
         port = self._server_port(tier)
         result = subprocess.run(
@@ -363,6 +428,24 @@ class SessionManager:
             if any(t and marker in t for t in texts):
                 return True
         return False
+
+
+def _model_accepts_images(entry):
+    """Whether one /api/model entry advertises image input.
+
+    The server has answered this in two shapes over its life:
+    capabilities.input as a list of modality names (["text", "image"]) and
+    as a boolean map ({"text": true, "image": true}). Both mean the same
+    thing. A missing/unreadable capability block is None ("unknown"), never
+    a silent no.
+    """
+    caps = entry.get("capabilities") if isinstance(entry, dict) else None
+    inputs = caps.get("input") if isinstance(caps, dict) else None
+    if isinstance(inputs, list):
+        return "image" in inputs
+    if isinstance(inputs, dict):
+        return bool(inputs.get("image"))
+    return None
 
 
 session_mgr = SessionManager()

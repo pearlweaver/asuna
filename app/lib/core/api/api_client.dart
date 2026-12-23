@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import 'api_exception.dart';
+import 'data_url.dart';
 
 /// The single HTTP boundary between the app and the daemon.
 ///
@@ -78,7 +79,12 @@ class ApiClient {
   }
 
   /// GET [path] as raw bytes, for binary downloads.
+  ///
+  /// `data:` URLs are decoded locally instead of being sent to the daemon:
+  /// a sent image chip carries the original `data:image/...;base64,` URL,
+  /// not a server path, so there is nothing to GET.
   Future<List<int>> getBytes(String path) async {
+    if (path.startsWith('data:')) return decodeDataUrl(path);
     final response = await _send(
       (options) => _dio.get<dynamic>(path, options: options),
       responseType: ResponseType.bytes,

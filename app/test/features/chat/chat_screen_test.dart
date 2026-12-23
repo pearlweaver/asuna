@@ -989,6 +989,36 @@ void main() {
     expect(payload!.text, 'with files');
   });
 
+  testWidgets('a sent image chip opens from its data URL', (tester) async {
+    // 1x1 transparent PNG - the smallest valid image for Image.memory.
+    const png =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8'
+        'z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    chat.emit(
+      ChatState(
+        byTier: {
+          1: [
+            ChatMessage(
+              id: 'u-img',
+              role: MessageRole.user,
+              text: '',
+              tier: 1,
+              at: DateTime(2026, 12, 23, 10),
+              status: MessageStatus.sent,
+              imageUrl: 'data:image/png;base64,$png',
+            ),
+          ],
+        },
+      ),
+    );
+    await pumpChat(tester);
+
+    await tester.tap(find.byKey(const ValueKey('message-image-u-img')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('message-image-view')), findsOneWidget);
+  });
+
   testWidgets('the action ring is mic when empty and send once there is text', (
     tester,
   ) async {

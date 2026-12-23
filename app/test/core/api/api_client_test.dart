@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -44,6 +45,14 @@ void main() {
       dio.options.headers['Authorization'],
       isNull,
     ); // per-request, not global
+  });
+
+  test('getBytes decodes data: URLs locally, without a request', () async {
+    final bytes = await api.getBytes(
+      'data:image/png;base64,${base64Encode([1, 2, 3])}',
+    );
+    expect(bytes, [1, 2, 3]);
+    expect(requests, isEmpty);
   });
 
   test('getJson forwards query parameters', () async {

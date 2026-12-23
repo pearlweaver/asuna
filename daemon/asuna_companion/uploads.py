@@ -11,6 +11,7 @@ persona, so uploads imports them instead of owning them.
 """
 import base64
 import importlib.util
+import io
 import json
 import os
 import re
@@ -19,6 +20,15 @@ import uuid
 from .config import PASTE_PERSONA, ASUNA_FILES_DIR, ASUNA_SCREENSHOT_DIR
 from . import sessions
 from .sessions import _persona_marker, read_persona
+
+try:
+    # Pillow is already in the daemon's Python environment (python-pptx and
+    # pdf2image both depend on it), but the import stays optional: a missing
+    # Pillow should only narrow which image formats uploads accept, never
+    # keep the daemon from starting.
+    from PIL import Image
+except Exception:  # pragma: no cover - only when the env is incomplete
+    Image = None
 
 
 # ---------------------------------------------------------------------------
@@ -62,6 +72,30 @@ MAX_IMAGES_PER_MESSAGE = 6  # MiMo-V2.5 has no documented hard per-request
 _UPLOAD_MIME_EXT = {"image/png": ".png", "image/jpeg": ".jpg"}
 
 
+def _to_png(raw):
+    """Re-encode any Pillow-readable image as PNG. Returns (png_bytes, error).
+
+    The model channel is handed png/jpeg only, but the clients forward
+    whatever the browser or phone produced (a webp pasted from the web, a
+    gif, bmp/tiff). Converting here keeps those usable instead of rejecting
+    them at the door; an undecodable payload still gets a clear error. An
+    animated gif/webp becomes its first frame, which is what a still image
+    upload means anyway.
+    """
+    if Image is None:
+        return None, "that image type isn't supported here (use png or jpeg)"
+    try:
+        with Image.open(io.BytesIO(raw)) as im:
+            im.load()
+            if im.mode not in ("RGB", "RGBA", "L", "LA"):
+                im = im.convert("RGBA")
+            out = io.BytesIO()
+            im.save(out, format="PNG")
+            return out.getvalue(), None
+    except Exception as e:
+        return None, f"couldn't read that image ({e})"
+
+
 def decode_upload_image(data_url, filename=None):
     """Decode a client-supplied image data URL into a temp file in
     ASUNA_SCREENSHOT_DIR. Returns (path, error); path is None on error.
@@ -75,7 +109,7 @@ def decode_upload_image(data_url, filename=None):
     if not m:
         return None, "image must be base64-encoded"
     mime, b64 = m.group(1), m.group(2).strip()
-    if mime not in _UPLOAD_MIME_EXT:
+    if mime not in _UPLOAD_MIME_EXT and not mime.startswith("image/"):
         return None, f"unsupported image type: {mime} (use png or jpeg)"
     try:
         raw = base64.b64decode(b64, validate=True)
@@ -83,13 +117,20 @@ def decode_upload_image(data_url, filename=None):
         return None, "image data is not valid base64"
     if len(raw) > MAX_IMAGE_UPLOAD_BYTES:
         return None, "image too large (max 10MB)"
+    if mime in _UPLOAD_MIME_EXT:
+        payload, ext = raw, _UPLOAD_MIME_EXT[mime]
+    else:
+        payload, error = _to_png(raw)
+        if error:
+            return None, f"unsupported image type: {mime} ({error})"
+        ext = ".png"
     os.makedirs(ASUNA_SCREENSHOT_DIR, exist_ok=True)
     path = os.path.join(
         ASUNA_SCREENSHOT_DIR,
-        f"upload-{uuid.uuid4().hex}{_UPLOAD_MIME_EXT[mime]}",
+        f"upload-{uuid.uuid4().hex}{ext}",
     )
     with open(path, "wb") as f:
-        f.write(raw)
+        f.write(payload)
     return path, None
 
 
