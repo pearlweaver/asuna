@@ -120,10 +120,12 @@ class CallController extends ChangeNotifier {
   String? _lastUserText;
   bool _muted = false;
 
-  /// The detector for the current listening window; replaced on every arm.
-  TurnDetector _detector = TurnDetector();
+  /// The call's turn detector: one per call, calibrated once from the room's
+  /// noise at the start (the web keeps one detector per call too).
+  final TurnDetector _detector = TurnDetector();
 
-  /// Milliseconds of samples since the window was armed (the detector clock).
+  /// Milliseconds of samples since the call started (the detector clock);
+  /// monotonic across listening windows so calibration is never redone.
   int _sampleMs = 0;
 
   StreamSubscription<double>? _amplitudeSub;
@@ -345,12 +347,15 @@ class CallController extends ChangeNotifier {
 
   // --- listening ---------------------------------------------------------
 
-  /// A listening window: fresh detector, mic on (unless muted).
+  /// A listening window: mic on (unless muted).
+  ///
+  /// The detector is not rebuilt here: it is calibrated once per call from
+  /// the room's noise, exactly like the web call. Replacing it per turn would
+  /// spend the first 800 ms of every window deaf to speech - or, worse,
+  /// calibrate the threshold on the user's voice if they speak immediately.
   Future<void> _arm() async {
     if (_disposed || _state == CallState.ended) return;
     _prompt = null;
-    _detector = TurnDetector();
-    _sampleMs = 0;
     _transition(CallState.listening);
     if (_muted) return;
     await _startRecording();
@@ -372,7 +377,13 @@ class CallController extends ChangeNotifier {
       return;
     }
     _requestingMic = false;
-    if (_disposed || _state == CallState.ended) return;
+    if (_disposed || _state == CallState.ended) {
+      // The call ended while the platform was still opening the mic (the
+      // permission dialog): capture may already have started, so release it
+      // here instead of leaking a hot microphone.
+      await _recorder.cancel();
+      return;
+    }
     _recording = true;
     _amplitudeSub ??= _recorder
         .amplitudes(interval: _sampleInterval)
@@ -622,10 +633,22 @@ class CallController extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (_disposed) return;
     _disposed = true;
+    // Behave like a hang-up: a disposed controller must not leave the mic
+    // recording, the speaker playing or the daemon working on a turn.
+    final running = _state == CallState.thinking;
+    _state = CallState.ended;
     _cancel?.cancel();
+    _cancel = null;
+    if (_recording) {
+      _recording = false;
+      unawaited(_recorder.cancel());
+    }
+    unawaited(_fallbackPlayer.stop());
     unawaited(_amplitudeSub?.cancel());
     unawaited(_avatarSub?.cancel());
+    if (running) unawaited(_interrupt());
     super.dispose();
   }
 }

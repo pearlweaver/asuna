@@ -140,6 +140,7 @@ class _FakeAvatar implements CallAvatar {
 
 class _FakeTts implements TtsPlayer {
   final List<String> clips = [];
+  int stops = 0;
   Completer<void>? _pending;
 
   @override
@@ -154,7 +155,9 @@ class _FakeTts implements TtsPlayer {
   void finish() => _pending?.complete();
 
   @override
-  Future<void> stop() async {}
+  Future<void> stop() async {
+    stops++;
+  }
 }
 
 /// Holds a request open so a test can act while the turn is in flight.
@@ -187,7 +190,12 @@ void main() {
   late CallController call;
   late Directory tempDir;
 
+  /// Whether the call under test has calibrated yet: calibration is per
+  /// call, not per turn, so only the first utterance feeds the room noise.
+  var calibrated = false;
+
   setUp(() async {
+    calibrated = false;
     tempDir = await Directory.systemTemp.createTemp('asuna_call_test');
     dio = Dio(BaseOptions(baseUrl: 'http://daemon'));
     adapter = DioAdapter(dio: dio);
@@ -272,7 +280,10 @@ void main() {
 
   /// 400 ms of voice then 1.2 s of silence: one utterance is sent.
   Future<void> speakOneUtterance() async {
-    await calibrate();
+    if (!calibrated) {
+      await calibrate();
+      calibrated = true;
+    }
     await feed(0.2, 8);
     await feed(0, 25);
   }
@@ -609,8 +620,33 @@ void main() {
     expect(chat.state.messagesFor(2), isEmpty);
   });
 
-  test('the avatar speaks the reply and its end re-arms the mic', () async {
+  test('calibration happens once per call, not per turn', () async {
     await call.start(tier: 1);
+    mockVoice(200, {
+      'transcript': 'one',
+      'text': 'first',
+      'audio': null,
+      'tier': 1,
+    });
+    await speakOneUtterance(); // the only calibration of this call
+    await waitFor(
+      () => requests.paths.where((path) => path == '/api/voice').length == 1,
+      reason: 'the first upload',
+    );
+    await waitFor(() => call.state == CallState.listening);
+    await pump(); // let the re-arm's recorder.start() settle
+
+    // The second turn begins with speech and no calibration noise: a
+    // per-turn detector would spend 800 ms "calibrating" on the user's voice.
+    await feed(0.2, 8);
+    await feed(0, 25);
+    await waitFor(
+      () => requests.paths.where((path) => path == '/api/voice').length == 2,
+      reason: 'the second upload',
+    );
+  });
+
+  test('the avatar speaks the reply and its end re-arms the mic', () async {    await call.start(tier: 1);
     avatar.emit({'type': 'ready'});
     await pump();
     expect(avatar.commands, contains('token:t1'));
@@ -717,5 +753,56 @@ void main() {
     call.onAudioInterruption();
     await pump();
     expect(call.state, CallState.ended);
+  });
+
+  test('disposing an active call releases the mic and the speaker', () async {
+    await call.start(tier: 1);
+    expect(recorder.startCalls, 1);
+
+    call.dispose(); // leaving the route with the back button
+    await pump();
+
+    expect(recorder.cancelCalls, 1);
+    expect(tts.stops, 1);
+  });
+
+  test('disposing mid-start still releases the microphone', () async {
+    final gate = Completer<void>();
+    recorder.startGate = gate;
+    final starting = call.start(tier: 1);
+    await pump();
+
+    // Leaving the call while the permission dialog is still up: capture may
+    // complete after the dispose, so it has to be cancelled then.
+    call.dispose();
+    gate.complete();
+    await starting;
+    await pump();
+
+    expect(recorder.cancelCalls, 1);
+  });
+
+  test('disposing while a turn runs interrupts the daemon', () async {
+    mockInterrupt();
+    final hold = _Hold();
+    dio.interceptors.add(hold);
+    await call.start(tier: 1);
+    adapter.onPost(
+      '/api/voice',
+      data: Matchers.any,
+      (server) => server.reply(200, {'text': 'late', 'tier': 1}),
+    );
+    await calibrate();
+    await feed(0.2, 8);
+    hold.gate = Completer<void>();
+    await feed(0, 25);
+    await waitFor(() => requests.paths.contains('/api/voice'));
+
+    call.dispose();
+    await pump();
+
+    expect(requests.paths, contains('/api/interrupt'));
+    hold.gate!.complete();
+    await pump();
   });
 }
