@@ -7304,6 +7304,10 @@
       }
 
       function handlePayload(payload) {
+        // A blank transcript is not a turn: nothing was said, so there is
+        // nothing to show or speak - just listen again. The daemon already
+        // answers it with `blank: true` instead of a fake reply.
+        if (payload && payload.blank === true) return settle("listening", [{ type: "arm-mic" }]);
         const routed = classifyCallPayload(payload);
         if (routed.kind === "confirm") {
           return settle("thinking", [{ type: "show-confirm", text: routed.text, action: routed.action }]);
@@ -7460,9 +7464,171 @@
       return { type: "upload-failed", status: 403 };
     }
 
-    // Node extraction hook - tests/call_turn_test.js evals this block with a
-    // stub `window` and takes the decisions from here, so the test exercises
-    // the shipped code instead of a copy of it.
+    // ---- the call's chat entry ----
+    // A call is ONE conversation, so it gets one chat entry - not the
+    // per-turn voice bubble plus reply bubble the chat normally renders. The
+    // entry is a collapsed <details> keyed by the call id: the summary is the
+    // call's identity (duration and start time), the body a plain-text
+    // transcript, one line per side per turn. No waveform, play button,
+    // bubble styling or markdown - it is a log of what was said, and it has
+    // to stay cheap to append to while the mic is live.
+    //
+    // Durations are said the way a person would: seconds under a minute,
+    // whole minutes under an hour, then hours and minutes.
+    function formatCallDuration(ms) {
+      const totalSeconds = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+      if (totalSeconds < 60) return totalSeconds + " s";
+      const totalMinutes = Math.floor(totalSeconds / 60);
+      if (totalMinutes < 60) return totalMinutes + " min";
+      const hours = Math.floor(totalMinutes / 60);
+      const minutes = totalMinutes % 60;
+      return minutes ? hours + " h " + minutes + " min" : hours + " h";
+    }
+
+    // What Asuna's side of the transcript says for a reply payload. A blank
+    // reply has no line at all - the daemon already decided nothing was
+    // said. Prompts carry no spoken text; the card in the call view is the
+    // real prompt, so their line is a short label that keeps the transcript
+    // readable without duplicating the card.
+    function callReplyLine(data) {
+      if (!data || typeof data !== "object" || data.blank === true) return "";
+      if (data.text) return String(data.text);
+      if (data.confirm_required) return data.action ? "Confirm: " + data.action : "Confirmation needed";
+      if (data.question_required) {
+        const first = data.questions && data.questions[0];
+        return (first && (first.question || first.text)) || "Question";
+      }
+      if (data.permission_required) return "Permission needed";
+      return "";
+    }
+
+    // The call's one chat entry, as a small controller. Everything the DOM
+    // side needs is injected (doc, deliver, persist) rather than reached for,
+    // so tests/call_chat_test.js can drive this exact function against a stub
+    // document while createCallController passes the real ones.
+    //
+    // Lifecycle: the entry is delivered up front (a live call is visible from
+    // its first second), lines are appended as turns land, and finish() - on
+    // hang-up - either finalizes the summary or removes the entry entirely
+    // when no turn produced a line.
+    function createCallTranscript(options) {
+      const opts = options || {};
+      const doc = opts.doc;
+      const callId = opts.callId || "";
+      const startedAt = Number(opts.startedAt) || 0;
+      const clock = opts.clock ||
+        ((ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+      const now = opts.now || (() => Date.now());
+      const deliver = opts.deliver || (() => false);
+      const persist = opts.persist || (() => {});
+
+      const lines = [];
+      let entry = null;
+      let summary = null;
+      let body = null;
+      let endedAt = null;
+
+      function summaryText(at) {
+        const when = clock(startedAt);
+        if (at == null) return "Voice call · in progress · " + when;
+        return "Voice call · " + formatCallDuration(Math.max(0, at - startedAt)) + " · " + when;
+      }
+
+      // Built up front and collapsed by default: the call's presence is the
+      // summary, and an open transcript would push the rest of the chat off
+      // screen for the duration of the call.
+      entry = doc.createElement("div");
+      entry.className = "entry entry-call";
+      const details = doc.createElement("details");
+      details.dataset.callId = callId;
+      summary = doc.createElement("summary");
+      summary.className = "call-entry-summary";
+      summary.textContent = summaryText();
+      body = doc.createElement("div");
+      body.className = "call-entry-transcript";
+      details.appendChild(summary);
+      details.appendChild(body);
+      entry.appendChild(details);
+      deliver(entry);
+
+      function appendLine(text) {
+        if (endedAt !== null) return null;
+        const node = doc.createElement("div");
+        node.className = "call-entry-line";
+        node.textContent = text;
+        body.appendChild(node);
+        lines.push({ text, node });
+        persist();
+        return text;
+      }
+
+      // The user's side. An empty transcript (a blank turn) is nothing said.
+      function heard(text) {
+        const said = String(text || "").trim();
+        if (!said) return null;
+        return appendLine("You: " + said);
+      }
+
+      // Asuna's side. Blank replies are dropped here as well as in the call
+      // machine, so no render path can put a fake exchange in the entry.
+      function reply(data) {
+        const said = callReplyLine(data);
+        if (!said) return null;
+        return appendLine("Asuna: " + said);
+      }
+
+      // The turn was cut off (hang-up while the daemon owned it, or a tap
+      // while she spoke): keep whatever line exists, marked, and never stack
+      // the marker. With no Asuna line to mark, record the bare marker so the
+      // transcript still shows the turn happened.
+      function interrupt() {
+        if (endedAt !== null) return null;
+        const last = lines[lines.length - 1];
+        if (last && last.text.indexOf("Asuna: ") === 0) {
+          if (last.text.endsWith(" [interrupted]")) return last.text;
+          last.text += " [interrupted]";
+          last.node.textContent = last.text;
+          persist();
+          return last.text;
+        }
+        return appendLine("Asuna: [interrupted]");
+      }
+
+      // Hang-up: freeze the summary at the real duration, or take the entry
+      // away entirely if no turn ever produced a line. Idempotent - dispose
+      // can run from more than one end path.
+      function finish(at) {
+        if (endedAt !== null) return entry;
+        endedAt = at != null ? at : now();
+        if (!lines.length) {
+          entry.remove();
+          entry = null;
+          // The stored chat log still holds the entry delivered at call
+          // start; refresh it now that the live DOM no longer does.
+          persist();
+          return null;
+        }
+        summary.textContent = summaryText(endedAt);
+        persist();
+        return entry;
+      }
+
+      return {
+        get callId() { return callId; },
+        get entry() { return entry; },
+        get lines() { return lines.map((line) => line.text); },
+        heard,
+        reply,
+        interrupt,
+        finish,
+      };
+    }
+
+    // Node extraction hook - tests/call_turn_test.js and tests/call_chat_test.js
+    // eval this block with a stub `window` and take the decisions from here, so
+    // the tests exercise the shipped code instead of a copy of it.
+    window.formatCallDuration = formatCallDuration;
+    window.createCallTranscript = createCallTranscript;
     window.createTurnDetector = createTurnDetector;
     window.createCallMachine = createCallMachine;
     window.classifyCallPayload = classifyCallPayload;
@@ -7603,6 +7769,26 @@
       const machine = createCallMachine();
       const detector = createTurnDetector();
 
+      // One id for the whole call: it rides every /api/voice request as the
+      // `call_id` field (the daemon logs the call's turns under it in the
+      // vault) and keys the call's chat entry. A UUID is exactly the
+      // allowlisted shape the daemon accepts - hex and dashes.
+      const callId = crypto.randomUUID();
+
+      // The call's single chat entry (see createCallTranscript). deliverEntry
+      // puts it in the tier's chat; persist re-saves that tier's log after
+      // each change, because deliverEntry only snapshots it once.
+      const transcript = createCallTranscript({
+        doc: document,
+        callId,
+        startedAt: Date.now(),
+        deliver: (entry) => deliverEntry(entry, machine.tier || activeTier),
+        persist: () => {
+          const tier = machine.tier || activeTier;
+          if (isViewingTierChat(tier)) setChatLog(tier, output.innerHTML);
+        },
+      });
+
       // mic capture (one stream for the whole call)
       let micStream = null;
       let micSource = null;
@@ -7626,7 +7812,16 @@
 
       function dispatch(event) {
         if (disposed) return;
+        const before = machine.state;
         const result = machine.reduce(event);
+        // A turn the user cut off keeps its line in the transcript, marked.
+        // Only the two ways a person can cut her off count: tapping her while
+        // she speaks, and hanging up while the daemon owns the turn or while
+        // she is speaking it. Hanging up from listening has nothing to mark.
+        const cutOff = (event.type === "tap" && before === "speaking") ||
+          (event.type === "hangup" &&
+            (before === "uploading" || before === "thinking" || before === "speaking"));
+        if (cutOff) transcript.interrupt();
         result.effects.forEach(runEffect);
         renderState();
       }
@@ -7676,10 +7871,10 @@
           }
           case "speak":
             callPromptEl.textContent = "";
-            // The reply lands in that tier's chat exactly once, through the
-            // normal renderer - with silentAudio, because the avatar page is
-            // the speaker during a call, not #responseAudio.
-            renderReplyResult(effect.payload, machine.tier, { silentAudio: true });
+            // The call's chat is one entry, not one bubble per turn: the
+            // reply is a line in it, and the normal bubble renderer is
+            // deliberately not used here.
+            transcript.reply(effect.payload);
             speak(effect.audio, effect.text);
             break;
           case "fallback-audio":
@@ -7722,6 +7917,7 @@
             break;
           case "show-confirm":
             callPromptEl.textContent = "";
+            transcript.reply({ confirm_required: true, text: effect.text, action: effect.action });
             addConfirmationEntry(effect.text, effect.action, machine.tier, {
               container: callPromptEl,
               onResolved: (data) => dispatch({ type: "prompt-answered", payload: data }),
@@ -7734,6 +7930,7 @@
             break;
           case "show-question":
             callPromptEl.textContent = "";
+            transcript.reply(effect.payload);
             addQuestionEntry(effect.payload, machine.tier, {
               container: callPromptEl,
               onResolved: (data) => dispatch({ type: "prompt-answered", payload: data }),
@@ -7741,6 +7938,7 @@
             break;
           case "show-permission":
             callPromptEl.textContent = "";
+            transcript.reply(effect.payload);
             addPermissionEntry(effect.payload, machine.tier, {
               container: callPromptEl,
               onResolved: (data) => dispatch({ type: "prompt-answered", payload: data }),
@@ -7845,6 +8043,8 @@
         const form = new FormData();
         form.append("audio", blob, "input.webm");
         form.append("tier", String(machine.tier));
+        // The call id tags every turn of this call in the daemon's vault log.
+        form.append("call_id", callId);
         try {
           const res = await fetch(CONFIG.ENDPOINT + CONFIG.VOICE_PATH, {
             method: "POST",
@@ -7860,9 +8060,10 @@
             dispatch({ type: "upload-failed", status: res.status, message: data.error || "Voice request failed." });
             return;
           }
-          // The user's turn lands in that tier's chat exactly once, through
-          // the same voice bubble the composer's draft uses.
-          addVoiceUserMessageEntry(data.transcript || "", data.voice || null, null, machine.tier);
+          // The user's side of the call's one chat entry. A blank transcript
+          // is nothing said, so it appends nothing - and the blank reply
+          // below takes the call back to listening without speaking.
+          transcript.heard(data.transcript || "");
           dispatch({ type: "reply", payload: data });
         } catch (e) {
           abortController = null;
@@ -8017,6 +8218,9 @@
         callAvatarSend("stop");
         callAvatarSend("setState", ["idle"]);
         releaseCallWakeLock();
+        // Finalize the call's chat entry: the real duration, or no entry at
+        // all when no turn produced a line.
+        transcript.finish();
         closeCallView();
         if (call === api) call = null;
       }

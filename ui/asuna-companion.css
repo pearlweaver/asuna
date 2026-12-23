@@ -5318,3 +5318,54 @@
     .call-hangup {
       min-width: 140px;
     }
+
+    /* The call's one chat entry: a collapsed transcript of the whole call,
+       not a message. Deliberately bubble-free - it is a log, so it reads as
+       a document: card surface, one identity line in the summary, plain
+       lines in the body. */
+    .entry-call {
+      align-self: stretch;
+      max-width: 100%;
+      width: 100%;
+    }
+
+    .entry-call details {
+      padding: 10px 14px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+    }
+
+    .entry-call .call-entry-summary {
+      cursor: pointer;
+      font-size: var(--text-sm);
+      color: var(--muted-foreground);
+      user-select: none;
+    }
+
+    .entry-call .call-entry-summary:hover,
+    .entry-call details[open] .call-entry-summary {
+      color: var(--foreground);
+    }
+
+    .entry-call summary::marker {
+      color: var(--primary);
+    }
+
+    .call-entry-transcript {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+      margin-top: var(--space-4);
+      padding-top: var(--space-4);
+      border-top: 1px solid var(--border);
+      font-family: var(--font-text);
+      font-size: var(--text-sm);
+      line-height: 1.5;
+      color: var(--foreground);
+    }
+
+    .call-entry-line {
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
