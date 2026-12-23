@@ -185,7 +185,18 @@ let
   # A local nixpkgs instance with that one problem downgraded to a warning
   # keeps every other package check strict. Same nixpkgs revision (pkgs.path).
   asunaRvcPkgs = import pkgs.path {
-    inherit (pkgs) overlays;
+    overlays = pkgs.overlays ++ [
+      # sniffio's tests import curio, which its checkInputs do not provide;
+      # upstream's skip only covers python >= 3.12, so the build fails on
+      # 3.11. Tests off, package itself intact.
+      (final: prev: {
+        python311 = prev.python311.override {
+          packageOverrides = pf: pp: {
+            sniffio = pp.sniffio.overridePythonAttrs (o: { doCheck = false; });
+          };
+        };
+      })
+    ];
     localSystem = pkgs.system;
     config = pkgs.config // {
       problems.handlers = (pkgs.config.problems.handlers or { }) // {
