@@ -199,4 +199,19 @@ void main() {
     expect(await auth.elevate('bad'), isFalse);
     expect(auth.state.elevated, isFalse);
   });
+
+  test('a 401 while elevating re-locks the session instead of just failing',
+      () async {
+    await store.write('t1');
+    await auth.bootstrap();
+    adapter.onPost(
+      '/api/elevate',
+      data: {'token': 'elev'},
+      (s) => s.reply(401, {'error': 'unauthorized'}),
+    );
+
+    expect(await auth.elevate('elev'), isFalse);
+    expect(await store.read(), isNull);
+    expect(auth.state.gateVisible, isTrue);
+  });
 }

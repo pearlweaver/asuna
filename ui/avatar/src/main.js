@@ -143,6 +143,10 @@ async function setToken(next) {
     const vrm = await avatar.load(VRM_PATH, token);
     if (!vrm) return; // disposed while loading
     modelState = "loaded";
+    // A retry after a transient failure must become visible again: the
+    // fallback image and the hidden canvas are left over from the failure.
+    if (fallback) fallback.hidden = true;
+    if (canvas) canvas.hidden = false;
     frameModel(vrm);
     post({ type: "model-loaded" });
   } catch (error) {

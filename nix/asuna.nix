@@ -1165,11 +1165,13 @@ in {
   # The .pth and the FAISS index are user data shipped inside YuukiAsuna.zip,
   # not build products. Unzip on activation only when either file is missing
   # (idempotent), ignoring __MACOSX/ metadata, and never delete the archive.
+  # -n, never -o: the file that is still there must not be overwritten by the
+  # archive just because its sibling is missing.
   home.activation.asuna-rvc-model = lib.mkAfter ''
     rvc_models="${dirOf cfg.rvc_model}"
     if [ ! -f "${cfg.rvc_model}" ] || [ ! -f "${cfg.rvc_index}" ]; then
       mkdir -p "$rvc_models"
-      ${pkgs.unzip}/bin/unzip -o -q "${../YuukiAsuna.zip}" -x '__MACOSX/*' -d "$rvc_models"
+      ${pkgs.unzip}/bin/unzip -n -q "${../YuukiAsuna.zip}" -x '__MACOSX/*' -d "$rvc_models"
     fi
   '';
 
@@ -1186,6 +1188,11 @@ in {
   systemd.user.services.asuna-rvc = {
     Unit = {
       Description = "${cfg.assistant_name} RVC voice conversion";
+      # An offline first boot fails while the HuBERT/rmvpe assets cannot be
+      # downloaded; without a start limit systemd would restart it forever.
+      # Park in `failed` after a few tries instead.
+      StartLimitIntervalSec = 300;
+      StartLimitBurst = 5;
     };
     Service = {
       Type = "simple";

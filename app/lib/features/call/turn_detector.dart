@@ -94,8 +94,12 @@ class TurnDetector {
 
   /// Ends the current utterance: silence-ended segments keep their measured
   /// length, a segment at the cap is sent as [TurnEndReason.maxUtterance].
-  TurnEvent _finishUtterance() {
-    final endedOnSilence = _belowSince != null;
+  ///
+  /// The reason is the branch that fired, never a guess from [_belowSince]:
+  /// the cap can fire on a sample that was below the threshold, and calling
+  /// that "silence" would misreport a 60 s cut as a normal end.
+  TurnEvent _finishUtterance(TurnEndReason reason) {
+    final endedOnSilence = reason == TurnEndReason.silence;
     final durationMs = endedOnSilence
         ? _belowSince! - _speechStart!
         : MAX_UTTERANCE_MS;
@@ -106,10 +110,7 @@ class TurnDetector {
     if (endedOnSilence && durationMs < MIN_SPEECH_MS) {
       return TurnDiscarded(durationMs);
     }
-    return TurnSpeechEnd(
-      durationMs: durationMs,
-      reason: endedOnSilence ? TurnEndReason.silence : TurnEndReason.maxUtterance,
-    );
+    return TurnSpeechEnd(durationMs: durationMs, reason: reason);
   }
 
   /// Feeds one sample and returns the event it produced, if any.
@@ -152,9 +153,11 @@ class TurnDetector {
       _belowSince ??= tMs;
     }
 
-    if (tMs - _speechStart! >= MAX_UTTERANCE_MS) return _finishUtterance();
+    if (tMs - _speechStart! >= MAX_UTTERANCE_MS) {
+      return _finishUtterance(TurnEndReason.maxUtterance);
+    }
     if (_belowSince != null && tMs - _belowSince! >= SILENCE_END_MS) {
-      return _finishUtterance();
+      return _finishUtterance(TurnEndReason.silence);
     }
     return null;
   }

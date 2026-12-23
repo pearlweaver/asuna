@@ -40,6 +40,12 @@ locations. Each is owned by exactly one `home.file` entry in `asuna.nix`:
 | `~/.config/asuna/asuna.env` | `".config/asuna/asuna.env"` | generated from `asuna-config.nix` |
 | `~/.config/asuna/asuna-companion.html` | `".config/asuna/asuna-companion.html"` | assembled from the `ui/` sources |
 | `~/.config/asuna/asuna.jpg` | `".config/asuna/asuna.jpg"` | `ui/asuna.jpg` |
+| `~/.config/asuna/avatar/index.html` | `".config/asuna/avatar/index.html"` | `ui/avatar/index.html` |
+| `~/.config/asuna/avatar/avatar.js` | `".config/asuna/avatar/avatar.js"` | `ui/avatar/dist/avatar.js` (esbuild output) |
+| `~/.config/asuna/avatar/avatar.css` | `".config/asuna/avatar/avatar.css"` | `ui/avatar/src/style.css` |
+| `~/.config/asuna/avatar/asuna.vrm` | `".config/asuna/avatar/asuna.vrm"` | `asuna_yuuki.vrm` |
+| `~/.local/bin/asuna-rvc-server` | `".local/bin/asuna-rvc-server"` | `tools/asuna-rvc-server.py` |
+| `~/.local/lib/asuna/asuna_rvc/` | `".local/lib/asuna/asuna_rvc"` (`recursive = true`) | `tools/asuna_rvc/` (the RVC conversion package) |
 
 The daemon has two entries on purpose: `asuna-companion.service` runs the
 extensionless launcher at `~/.local/bin/asuna-companion`, and the launcher puts
@@ -49,6 +55,10 @@ package is a read-only Nix store link.
 
 Not `home.file`:
 
+- `asuna-rvc.service`: the systemd user unit defined in `asuna.nix` that runs
+  `~/.local/bin/asuna-rvc-server` with `~/.local/lib/asuna` on its
+  `PYTHONPATH` (the companion `Wants` it, so a dead RVC service degrades to
+  piper audio instead of stopping the assistant).
 - `~/.config/opencode/agent/asuna.md` (`xdg.configFile`, source
   `prompts/asuna-agent.md`), plus `opencode-t1.json` and `opencode-t2.json`
   (both `xdg.configFile`, generated text).

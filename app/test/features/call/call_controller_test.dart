@@ -421,6 +421,19 @@ void main() {
     expect(auth.state.gateVisible, isTrue);
   });
 
+  test('an unreadable recording shows the error card instead of hanging',
+      () async {
+    await call.start(tier: 1);
+    recorder.nextPath = '${tempDir.path}/missing.m4a';
+    await speakOneUtterance();
+    await waitFor(
+      () => call.state == CallState.error,
+      reason: 'the unreadable upload to fail',
+    );
+
+    expect(call.lastError, 'Could not read the recording.');
+  });
+
   // --- hang-up -----------------------------------------------------------
 
   test('hanging up while a turn runs interrupts it', () async {

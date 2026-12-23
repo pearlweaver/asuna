@@ -265,7 +265,7 @@ rvc = block_after(clean, in_string, "systemd.user.services.asuna-rvc")
 fact("RVC_UNIT_FOUND", rvc is not None)
 if rvc is not None:
     for key in ('Restart = "on-failure"', "RestartSec = 5", "Install.WantedBy",
-                "default.target"):
+                "default.target", "StartLimitIntervalSec", "StartLimitBurst"):
         fact(f"RVC_UNIT_HAS[{key}]", key in rvc)
     fact("RVC_UNIT_LOOPBACK", "--host 127.0.0.1" in rvc)
     fact("RVC_UNIT_NOT_WILDCARD", not any(
@@ -352,7 +352,7 @@ assert_fact CLOSURE_START           "piperClosure starts at piper-tts itself" "p
 assert_fact SITE_DERIVED            "PYTHONPATH is derived, not a literal python3.14" "asunaTtsSite missing or python3.14 hardcoded"
 assert_fact SITE_FROM_INTERPRETER   "site path comes from the interpreter version" "majorMinor derivation missing"
 assert_fact RVC_UNIT_FOUND          "asuna.nix defines systemd.user.services.asuna-rvc" "unit block not found"
-for key in 'Restart = "on-failure"' 'RestartSec = 5' 'Install.WantedBy' 'default.target'; do
+for key in 'Restart = "on-failure"' 'RestartSec = 5' 'Install.WantedBy' 'default.target' 'StartLimitIntervalSec' 'StartLimitBurst'; do
   assert_fact "RVC_UNIT_HAS[$key]" "asuna-rvc has $key" "not present in the unit block"
 done
 assert_fact RVC_UNIT_LOOPBACK       "asuna-rvc binds loopback only" "--host 127.0.0.1 absent"

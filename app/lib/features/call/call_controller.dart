@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -454,6 +455,13 @@ class CallController extends ChangeNotifier {
       if (!identical(_cancel, cancel)) return; // hung up meanwhile
       _cancel = null;
       _onTurnError(error);
+    } on FileSystemException {
+      // MultipartFile.fromFile reads the recording from disk: if it vanished
+      // or is unreadable that is not an ApiException, and left uncaught it
+      // would strand the call in thinking forever.
+      if (!identical(_cancel, cancel)) return; // hung up meanwhile
+      _cancel = null;
+      _fail('Could not read the recording.');
     }
   }
 

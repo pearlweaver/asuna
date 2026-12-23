@@ -143,15 +143,22 @@ class CompanionHandler(BaseHTTPRequestHandler):
         try:
             with open(path, "rb") as f:
                 data = f.read()
-            self.send_response(200)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(data)))
-            if cache_control:
-                self.send_header("Cache-Control", cache_control)
-            self.end_headers()
-            self.wfile.write(data)
-        except FileNotFoundError:
+        except PermissionError:
+            self.send_error(403)
+            return
+        except OSError:
+            # FileNotFoundError, IsADirectoryError, a path that is not
+            # readable - none of them is a server fault, and none of them
+            # should escape as an uncaught 500.
             self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        if cache_control:
+            self.send_header("Cache-Control", cache_control)
+        self.end_headers()
+        self.wfile.write(data)
 
     def check_auth(self):
         auth_header = self.headers.get("Authorization", "")

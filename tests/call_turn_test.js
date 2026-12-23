@@ -42,6 +42,7 @@ const {
   callTierLabel,
   callStateLabel,
   callButtonHome,
+  callElevationLostEvent,
 } = windowStub;
 
 const results = [];
@@ -312,6 +313,31 @@ run("fix 3: re-locking disposes an active call", () => {
   const endWithNone = new Function("call", endSrc + "\nreturn endActiveCall;")(null);
   endWithNone();
   t("the call end hook is safe with no call", stub.disposed, 1);
+});
+
+run("fix 4: losing elevation pauses a Tier-2 call", () => {
+  t("losing Full Mode mid-turn is a 403 for the call",
+    callElevationLostEvent(2, "thinking"), { type: "upload-failed", status: 403 });
+  t("losing Full Mode while she speaks leaves the call alone",
+    callElevationLostEvent(2, "speaking"), null);
+  t("losing Full Mode is not a call event on Tier 1",
+    callElevationLostEvent(1, "thinking"), null);
+
+  // The exact reported sequence: a confirm card is waiting, elevation expires,
+  // the call must pause on the elevation row - never switch tier or stay
+  // thinking.
+  const m = createCallMachine();
+  m.reduce({ type: "start", tier: 2, elevated: true });
+  m.reduce({ type: "speech-start" });
+  m.reduce({ type: "utterance" });
+  m.reduce({ type: "reply", payload: { confirm_required: true, action: "rm -rf /", text: "Sure?" } });
+  const paused = m.reduce(callElevationLostEvent(2, "thinking"));
+  t("elevation loss while a confirm waits pauses for the token, tier unchanged",
+    [paused.state, m.tier, types(paused.effects)], ["paused-elevation", 2, ["disarm-mic", "request-elevation"]]);
+
+  const setSrc = blockOf(source, "function setElevated(") || "";
+  t("setElevated notifies the active call when Full Mode is lost",
+    /call\.elevationLost\(\)/.test(setSrc), true);
 });
 
 // --- report --------------------------------------------------------------

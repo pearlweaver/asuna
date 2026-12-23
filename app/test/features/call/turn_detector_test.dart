@@ -119,6 +119,22 @@ void main() {
     expect(ends.single.durationMs, TurnDetector.MAX_UTTERANCE_MS);
   });
 
+  test('a cap that fires during a dip is still reported as the cap', () {
+    final detector = calibrate().detector;
+    final events = [
+      ...feed(detector, 850, 60550, 0.2), // speech up to just before the cap
+      ...feed(detector, 60600, 60850, 0), // the cap sample is in a silent dip
+    ];
+    final ends = events.whereType<TurnSpeechEnd>().toList();
+    expect(ends, hasLength(1));
+    expect(
+      ends.single.reason,
+      TurnEndReason.maxUtterance,
+      reason: 'a 60 s cut during a dip is not a normal silence end',
+    );
+    expect(ends.single.durationMs, TurnDetector.MAX_UTTERANCE_MS);
+  });
+
   test('a short dip does not split the utterance', () {
     final detector = calibrate().detector;
     final events = [

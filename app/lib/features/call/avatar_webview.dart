@@ -159,6 +159,13 @@ class WebViewAvatar implements CallAvatar {
   void dispose() => _messages.close();
 }
 
+/// The daemon base URL with trailing slashes removed.
+///
+/// `<serverUrl>/call` with a trailing slash would be `//call`, which the
+/// daemon answers with 404 - and the call would then degrade to TTS with no
+/// visible reason.
+String avatarBaseUrl(String serverUrl) => serverUrl.replaceFirst(RegExp(r'/+$'), '');
+
 /// Hosts the daemon's avatar page in a WebView and binds it to [avatar].
 ///
 /// The page is loaded from `<serverUrl>/call` and navigation is restricted to
@@ -185,7 +192,8 @@ class _AvatarWebViewState extends State<AvatarWebView> {
   @override
   void initState() {
     super.initState();
-    final origin = Uri.tryParse(widget.serverUrl)?.origin;
+    final base = avatarBaseUrl(widget.serverUrl);
+    final origin = Uri.tryParse(base)?.origin;
     final controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..addJavaScriptChannel(
@@ -207,7 +215,7 @@ class _AvatarWebViewState extends State<AvatarWebView> {
           },
         ),
       )
-      ..loadRequest(Uri.parse('${widget.serverUrl}/call'));
+      ..loadRequest(Uri.parse('$base/call'));
 
     final platform = controller.platform;
     if (platform is AndroidWebViewController) {

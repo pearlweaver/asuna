@@ -2446,10 +2446,15 @@
     }
 
     function setElevated(value) {
+      const lostElevation = isElevated && !value;
       isElevated = value;
       sessionStorage.setItem("asuna_elevated", value ? "1" : "0");
       renderTierBadges();
       updateComposerMode();
+      // Full Mode expiring mid-call is a 403 the call has not seen yet: a
+      // request already in flight fails at the daemon and the call would sit
+      // in "thinking" forever. Tell it the same way the daemon would.
+      if (lostElevation && call) call.elevationLost();
     }
 
     function updateTier2UnreadBadge() {
@@ -7443,6 +7448,18 @@
       return tier === 2 && !elevated ? "elevate" : "composer";
     }
 
+    // Elevation can be lost mid-call: the 5-minute window expires, or a reload
+    // decides the stored one is stale. Tier 2 cannot do anything without it,
+    // and the daemon says exactly that with a 403 - so that is the event the
+    // call gets. Not while she is speaking (the reply is already in flight and
+    // resuming would arm the mic under it), not when it is already waiting for
+    // the token, and not after the call ended.
+    function callElevationLostEvent(tier, state) {
+      if (tier !== 2) return null;
+      if (state === "speaking" || state === "paused-elevation" || state === "ended") return null;
+      return { type: "upload-failed", status: 403 };
+    }
+
     // Node extraction hook - tests/call_turn_test.js evals this block with a
     // stub `window` and takes the decisions from here, so the test exercises
     // the shipped code instead of a copy of it.
@@ -7452,6 +7469,7 @@
     window.callTierLabel = callTierLabel;
     window.callStateLabel = callStateLabel;
     window.callButtonHome = callButtonHome;
+    window.callElevationLostEvent = callElevationLostEvent;
     // [call-pure-end]
 
     // ---- the call view's DOM ----
@@ -7539,6 +7557,12 @@
         // The page could not load the VRM; the call keeps working and its
         // next reply falls back to #responseAudio.
         callAvatarFailed = true;
+        return;
+      }
+      if (message.type === "model-loaded") {
+        // A retry succeeded (a new call re-sends the token), so the next
+        // reply must go to the avatar again instead of the fallback speaker.
+        callAvatarFailed = false;
         return;
       }
       if (call) call.onAvatarMessage(message);
@@ -7855,8 +7879,11 @@
           return;
         }
         pendingSpeak = { id: "call-" + (++speakSeq), audio };
-        if (callAvatarReady && !callAvatarFailed) callAvatarSend("play", [audio, pendingSpeak.id]);
-        else playAudio(audio);
+        // The send can refuse (no iframe window, or an opaque origin where
+        // postMessage has no valid target): the reply must still be heard, or
+        // the call sits in "speaking" with no audio at all.
+        if (callAvatarReady && !callAvatarFailed && callAvatarSend("play", [audio, pendingSpeak.id])) return;
+        playAudio(audio);
       }
 
       // --- elevation row ---
@@ -7995,6 +8022,13 @@
       }
 
       api.dispatch = dispatch;
+      // setElevated(false) calls this when Full Mode is lost: a Tier-2 call
+      // gets the same 403 the daemon would send, so it pauses for the token
+      // instead of hanging in whatever state it was in.
+      api.elevationLost = () => {
+        const event = callElevationLostEvent(machine.tier, machine.state);
+        if (event) dispatch(event);
+      };
       api.toggleMute = () => { muted = !muted; applyMute(); };
       api.onAvatarReady = () => { renderState(); };
       api.onAvatarMessage = (message) => {

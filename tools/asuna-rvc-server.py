@@ -72,6 +72,10 @@ class Handler(BaseHTTPRequestHandler):
             # CPU is already using every core.
             with _convert_lock:
                 converted = _converter.convert_wav(body)
+        except ValueError as error:
+            # Bad input (not decodable as WAV, too short): the client's fault.
+            self._json(400, {"error": ("invalid audio: %s" % error)[:300]})
+            return
         except Exception as error:  # the client gets a short message, not a traceback
             self._json(500, {"error": ("conversion failed: %s" % error)[:300]})
             return
@@ -98,7 +102,9 @@ def main():
         default=int(os.environ.get("ASUNA_RVC_PORT", DEFAULT_PORT)),
     )
     args = parser.parse_args()
-    if args.host not in ("127.0.0.1", "localhost", "::1"):
+    # The HTTP server is AF_INET: "::1" would be accepted by the check and then
+    # fail at bind time with a confusing error, so only IPv4 loopback names.
+    if args.host not in ("127.0.0.1", "localhost"):
         parser.error("asuna-rvc only binds loopback (got --host %s)" % args.host)
 
     global _converter

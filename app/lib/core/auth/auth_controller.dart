@@ -146,7 +146,10 @@ class AuthController {
         ),
       );
       return true;
-    } on ApiException {
+    } on ApiException catch (error) {
+      // A 401 is not a wrong elevation token: the session itself is gone, so
+      // the gate has to come back instead of the prompt just saying "no".
+      if (error.isUnauthorized) handleUnauthorized();
       return false;
     }
   }

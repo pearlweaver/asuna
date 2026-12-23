@@ -46,6 +46,16 @@ else
   bad "tools/asuna_rvc compiles without importing torch" "$compile_out"
 fi
 
+# The HTTP server is AF_INET: "::1" cannot be bound and must be rejected up
+# front as a usage error (argparse exits 2), not crash later at bind time.
+timeout 5 python3 -P "$SERVER" --host ::1 --port 0 >/dev/null 2>&1
+host_code=$?
+if [ "$host_code" = "2" ]; then
+  ok "--host ::1 is rejected (the server is IPv4-only)"
+else
+  bad "--host ::1 is rejected (the server is IPv4-only)" "exit $host_code"
+fi
+
 # --- stub inference module --------------------------------------------------
 STUB="$WORK/stub"
 mkdir -p "$STUB/asuna_rvc"
@@ -73,6 +83,8 @@ class VoiceConverter:
         _log("enter")
         try:
             time.sleep(0.6)
+            if b"INVALID" in wav:
+                raise ValueError("stub invalid audio")
             if b"FAIL" in wav:
                 raise RuntimeError("stub conversion failure")
             return wav + MARKER
@@ -155,6 +167,16 @@ assert "stub conversion failure" in doc["error"], doc
   ok "conversion failure -> 500 JSON error"
 else
   bad "conversion failure -> 500 JSON error" "status $code, body $(cat "$WORK/error.json" 2>/dev/null)"
+fi
+
+# ... but a converter ValueError is bad input, not a server fault -> 400
+printf 'RIFF\x2c\x00\x00\x00WAVEfmt INVALID' > "$WORK/invalid.wav"
+code=$(curl -s -o "$WORK/invalid.json" -w '%{http_code}' \
+  -H 'Content-Type: audio/wav' --data-binary "@$WORK/invalid.wav" "$BASE/convert")
+if [ "$code" = "400" ] && grep -q 'invalid audio' "$WORK/invalid.json"; then
+  ok "converter ValueError -> 400"
+else
+  bad "converter ValueError -> 400" "status $code, body $(cat "$WORK/invalid.json" 2>/dev/null)"
 fi
 
 # 5. concurrent requests are serialised by the server's lock

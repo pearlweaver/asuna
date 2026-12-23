@@ -12,7 +12,7 @@
 # stylesheet edit and get disabled.
 #
 # The byte-exactness of the parts is load-bearing too. The splice in
-# The splice in nix/asuna.nix is a plain substring replace, so anything an editor or
+# nix/asuna.nix is a plain substring replace, so anything an editor or
 # formatter normalises — a trailing newline, leading indentation, a
 # strip() — lands in the deployed page verbatim and breaks byte-identity
 # with the pre-split original. That class of breakage is invisible to a

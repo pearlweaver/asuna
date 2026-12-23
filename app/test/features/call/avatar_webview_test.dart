@@ -73,6 +73,14 @@ void main() {
     });
   });
 
+  group('page URL', () {
+    test('trailing slashes are stripped from the server URL', () {
+      expect(avatarBaseUrl('http://host:8443/'), 'http://host:8443');
+      expect(avatarBaseUrl('http://host:8443///'), 'http://host:8443');
+      expect(avatarBaseUrl('http://host:8443'), 'http://host:8443');
+    });
+  });
+
   group('WebViewAvatar', () {
     test('commands run through the injected JavaScript runner', () async {
       final scripts = <String>[];

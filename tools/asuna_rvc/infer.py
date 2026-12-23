@@ -2,8 +2,8 @@
 
 VoiceConverter loads the heavy model state once - HuBERT, the RVC
 synthesizer, the FAISS index and the RMVPE pitch extractor - and reuses it for
-every request. convert_wav serialises calls with a lock because torch on CPU
-is the bottleneck.
+every request. Calls are serialised by the serving process
+(tools/asuna-rvc-server.py), because torch on CPU is the bottleneck.
 
 The neural-network modules under _rvc/ are trimmed copies of the MIT-licensed
 RVC inference code (see _rvc/LICENSE). The pipeline below follows upstream's
@@ -16,7 +16,6 @@ ASUNA_RVC_INDEX_RATE, ASUNA_RVC_PROTECT, ASUNA_RVC_PITCH.
 """
 import io
 import os
-import threading
 from pathlib import Path
 
 import faiss
@@ -70,7 +69,7 @@ def _env_int(name, default):
 
 
 class VoiceConverter:
-    """The warm RVC model. One instance per process; convert_wav is locked."""
+    """The warm RVC model. One instance per process; the server serialises calls."""
 
     def __init__(
         self,
@@ -102,7 +101,6 @@ class VoiceConverter:
         self.f0_max = 1100
         self.f0_mel_min = 1127 * np.log(1 + self.f0_min / 700)
         self.f0_mel_max = 1127 * np.log(1 + self.f0_max / 700)
-        self._lock = threading.Lock()
 
         # Check the user's model/index BEFORE ensure_assets(): those two files
         # come from YuukiAsuna.zip, not a download, so on an offline first run
@@ -170,32 +168,31 @@ class VoiceConverter:
 
     def convert_wav(self, wav: bytes) -> bytes:
         """Convert one complete WAV file and return WAV bytes."""
-        with self._lock:
-            audio, sample_rate = sf.read(
-                io.BytesIO(wav), dtype="float32", always_2d=True
+        audio, sample_rate = sf.read(
+            io.BytesIO(wav), dtype="float32", always_2d=True
+        )
+        audio = audio.mean(axis=1)
+        if audio.size < 1000:
+            raise ValueError("audio too short to convert")
+        if sample_rate != SAMPLE_RATE:
+            # res_type pinned: librosa's default is soxr_hq, and soxr is
+            # not part of the declared environment. kaiser_best only
+            # needs scipy, which is.
+            audio = librosa.resample(
+                audio,
+                orig_sr=sample_rate,
+                target_sr=SAMPLE_RATE,
+                res_type="kaiser_best",
             )
-            audio = audio.mean(axis=1)
-            if audio.size < 1000:
-                raise ValueError("audio too short to convert")
-            if sample_rate != SAMPLE_RATE:
-                # res_type pinned: librosa's default is soxr_hq, and soxr is
-                # not part of the declared environment. kaiser_best only
-                # needs scipy, which is.
-                audio = librosa.resample(
-                    audio,
-                    orig_sr=sample_rate,
-                    target_sr=SAMPLE_RATE,
-                    res_type="kaiser_best",
-                )
-            converted = self._convert(audio)
-            # Upstream scales the waveform down only when it would clip;
-            # PCM_16 would otherwise hard-clip the loudest frames.
-            peak = np.abs(converted).max() / 0.99
-            if peak > 1:
-                converted = converted / peak
-            out = io.BytesIO()
-            sf.write(out, converted, self.tgt_sr, format="WAV", subtype="PCM_16")
-            return out.getvalue()
+        converted = self._convert(audio)
+        # Upstream scales the waveform down only when it would clip;
+        # PCM_16 would otherwise hard-clip the loudest frames.
+        peak = np.abs(converted).max() / 0.99
+        if peak > 1:
+            converted = converted / peak
+        out = io.BytesIO()
+        sf.write(out, converted, self.tgt_sr, format="WAV", subtype="PCM_16")
+        return out.getvalue()
 
     # --- pipeline ----------------------------------------------------------
 
