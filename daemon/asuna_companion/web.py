@@ -905,6 +905,10 @@ class CompanionHandler(BaseHTTPRequestHandler):
             self.send_json(404, {"error": "question not found", "request_id": request_id})
             return
 
+        # Keep the form (the answer scheme) before the question is cleared
+        # below: _resolve_question maps the app's answers through its fields.
+        form = (turn.question or {}).get("form") or {}
+
         # Mark the question answered BEFORE forwarding it, so the auto-dismiss
         # timer can't race us and reject it a moment after the user answered.
         with turn.cond:
@@ -917,7 +921,7 @@ class CompanionHandler(BaseHTTPRequestHandler):
 
         if not dismiss and not answers:
             answers = [[]]
-        if not _resolve_question(turn, request_id, answers, dismiss=dismiss):
+        if not _resolve_question(turn, request_id, answers, dismiss=dismiss, form=form):
             self.send_json(502, {"error": "failed to forward answer to OpenCode"})
             return
 

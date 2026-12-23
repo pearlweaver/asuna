@@ -584,7 +584,7 @@ def _wait_previous_turn(tier):
             prev.cond.wait(QUESTION_POLL_SECONDS)
 
 
-def _resolve_question(turn, request_id, answers=None, dismiss=False):
+def _resolve_question(turn, request_id, answers=None, dismiss=False, form=None):
     """Forwards an answer (or a rejection/dismissal) to the OpenCode form that
     backs this question. Returns True on a successful forward.
 
@@ -592,8 +592,15 @@ def _resolve_question(turn, request_id, answers=None, dismiss=False):
     the answer scheme: the UI's per-question answer arrays map back onto the
     field keys in order, option labels are matched to their values, a custom
     typed answer is passed through verbatim, and multi-select fields get the
-    whole list."""
-    form = (turn.question or {}).get("form") or {}
+    whole list.
+
+    [form] is the caller's snapshot of that scheme. It matters because the
+    HTTP path marks the question answered (and clears `turn.question`) BEFORE
+    forwarding, so the turn no longer holds it by the time this runs; without
+    the snapshot every answer mapped to an empty object and the model never
+    saw what the user picked."""
+    if form is None:
+        form = (turn.question or {}).get("form") or {}
     fields = form.get("fields") or []
     session_id = form.get("sessionID") or turn.sid
     if dismiss:
