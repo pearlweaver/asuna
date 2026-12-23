@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:asuna/core/audio/clip_player.dart';
@@ -418,14 +419,10 @@ class _CallButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 10),
         alignment: Alignment.center,
         decoration: BoxDecoration(border: Border.all(color: sao.selection)),
-        child: Text(
-          'CALL',
-          style: TextStyle(
-            fontFamily: 'SAOUI',
-            fontSize: 9,
-            letterSpacing: 2,
-            color: sao.selectionText,
-          ),
+        child: SvgPicture.asset(
+          'assets/icons/calling.svg',
+          width: 18,
+          height: 18,
         ),
       ),
     );
