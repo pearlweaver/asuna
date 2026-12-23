@@ -61,7 +61,7 @@ def is_screen_vision_request(text):
 
 
 def process_message(message, tier, source, confirm=False, user_image_paths=None,
-                     text_attachments=None, voice_filename=None):
+                     text_attachments=None, voice_filename=None, call_id=None):
     """The single entrypoint every surface funnels through: OpenCode, then
     logging. Returns (response_text, tool_used, confirm_required,
     confirm_action, image_path, sent_file_ref) plus a 7th element: None for a
@@ -82,6 +82,10 @@ def process_message(message, tier, source, confirm=False, user_image_paths=None,
     logging) resolve later via POST /api/question — the turn stays alive in
     the background holding the interaction open, and user-uploaded temp
     images are kept until the question is resolved rather than deleted.
+
+    `call_id` (optional, already validated by the caller) tags this turn as
+    part of one hands-free call in the vault log; it is carried on the turn
+    too, so a reply that resolves later via /api/question logs it as well.
 
     `text_attachments` is a list of (filename, content) tuples from
     decode_upload_text_files — unlike images, these were never sent as
@@ -122,7 +126,8 @@ def process_message(message, tier, source, confirm=False, user_image_paths=None,
         if is_screen_vision_request(message):
             vision_image_path, capture_error = capture_screenshot()
             if capture_error:
-                log_request(message, capture_error, tier, False, source=source)
+                log_request(message, capture_error, tier, False, source=source,
+                            call_id=call_id)
                 _delete_paths(user_image_paths)
                 return capture_error, False, False, None, None, None, None
 
@@ -154,6 +159,7 @@ def process_message(message, tier, source, confirm=False, user_image_paths=None,
         turn.message = message
         turn.source = source
         turn.voice_filename = voice_filename
+        turn.call_id = call_id
         turn.has_user_images = bool(user_image_paths)
 
     if outcome["kind"] == "permission":
@@ -183,10 +189,15 @@ def process_message(message, tier, source, confirm=False, user_image_paths=None,
     response_text, tool_used, obsidian_write, view_screen_used, sent_file_ref = outcome["reply"]
 
     if outcome.get("interrupted"):
-        # The turn was stopped (by the Stop button, or superseded by a newer
-        # message) before the model produced a reply. INTERRUPTED_REPLY is
-        # synthetic, not the model speaking, so it is returned as-is and never
-        # logged, written to memory, or treated as a real response.
+        # The turn was stopped (by the Stop button, by hanging up, or
+        # superseded by a newer message) before the model produced a reply.
+        # INTERRUPTED_REPLY is synthetic, not the model speaking, so it is
+        # never written to memory or treated as a real response - but the
+        # turn DID happen, so it stays in the vault with the [interrupted]
+        # marker rather than vanishing from the log.
+        log_request(log_message, response_text, tier, False, source=source,
+                    voice_filename=voice_filename, call_id=call_id,
+                    interrupted=True)
         return response_text, False, False, None, None, None, None
 
     log_request(log_message, response_text, tier, tool_used, source=source,

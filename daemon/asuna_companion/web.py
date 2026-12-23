@@ -680,6 +680,11 @@ class CompanionHandler(BaseHTTPRequestHandler):
         response_text, tool_used, obsidian_write, view_screen_used, sent_file_ref = outcome["reply"]
 
         if outcome.get("interrupted"):
+            # Logged with the marker (see process_message) so a stopped turn
+            # is still one entry in the vault, then returned as a plain reply.
+            log_request(turn.message or "", response_text, tier, False,
+                        source=source, voice_filename=turn.voice_filename,
+                        call_id=turn.call_id, interrupted=True)
             _clear_turn(tier, turn)
             self.send_json(200, {"text": response_text, "tier": tier, "interrupted": True})
             return
@@ -694,7 +699,8 @@ class CompanionHandler(BaseHTTPRequestHandler):
 
         message = turn.message or ""
         log_request(message, response_text, tier, tool_used, source=source,
-                     sent_file=sent_file_ref, voice_filename=turn.voice_filename)
+                     sent_file=sent_file_ref, voice_filename=turn.voice_filename,
+                     call_id=turn.call_id)
         if is_memory_worthy(message) and not obsidian_write:
             log_memory_mismatch(message, response_text, tier, source=source)
             print("WARNING: memory-worthy input with no Obsidian write detected", flush=True)
@@ -812,9 +818,13 @@ class CompanionHandler(BaseHTTPRequestHandler):
         response_text, tool_used, obsidian_write, view_screen_used, sent_file_ref = outcome["reply"]
 
         if outcome.get("interrupted"):
-            # The turn was stopped while we waited on it — INTERRUPTED_REPLY is
-            # synthetic, so it skips logging/memory/display-capture entirely and
-            # is returned as a plain reply. Deferred temp files still go.
+            # The turn was stopped while we waited on it. INTERRUPTED_REPLY is
+            # synthetic, so it skips memory/display-capture - but the turn
+            # still happened, so it is logged with the [interrupted] marker
+            # (same as process_message does) and returned as a plain reply.
+            log_request(turn.message or "", response_text, tier, False,
+                        source=source, voice_filename=turn.voice_filename,
+                        call_id=turn.call_id, interrupted=True)
             _clear_turn(tier, turn)
             self.send_json(200, {"text": response_text, "tier": tier, "interrupted": True})
             return
@@ -823,7 +833,8 @@ class CompanionHandler(BaseHTTPRequestHandler):
         # process_message would have if there'd been no question in between.
         message = turn.message or ""
         log_request(message, response_text, tier, tool_used, source=source,
-                     sent_file=sent_file_ref, voice_filename=turn.voice_filename)
+                     sent_file=sent_file_ref, voice_filename=turn.voice_filename,
+                     call_id=turn.call_id)
         if is_memory_worthy(message) and not obsidian_write:
             log_memory_mismatch(message, response_text, tier, source=source)
             print("WARNING: memory-worthy input with no Obsidian write detected", flush=True)
@@ -1034,6 +1045,17 @@ class CompanionHandler(BaseHTTPRequestHandler):
             except ValueError:
                 requested_tier = None
 
+        # Optional call id shared by every turn of one hands-free call. It is
+        # written verbatim into the vault markdown, so it is allowlisted, not
+        # escaped: a newline or arbitrary text must never get through. Invalid
+        # or absent is simply "no call id".
+        call_id_field = self._parse_multipart_field(raw, boundary, "call_id")
+        call_id = None
+        if call_id_field:
+            candidate = call_id_field.decode("utf-8", "replace")
+            if re.fullmatch(r"[A-Za-z0-9-]{4,64}", candidate):
+                call_id = candidate
+
         tmp = tempfile.NamedTemporaryFile(suffix=".webm", delete=False)
         tmp.write(audio_data)
         tmp.close()
@@ -1061,28 +1083,40 @@ class CompanionHandler(BaseHTTPRequestHandler):
         finally:
             os.unlink(tmp.name)
 
+        source = self.get_source()
+        tier, tier_error = self.get_effective_tier(requested_tier)
+
         if not transcript:
+            # A blank turn is not a turn: drop the stored clip and answer with
+            # nothing to run, say or log. Silence is not a failed request, so
+            # this is a 200 with `blank: true` rather than the old
+            # "I couldn't understand the audio" reply, which spent a model
+            # turn and put a fake exchange in the chat and the vault.
             if voice_filename:
                 try:
                     os.unlink(os.path.join(ASUNA_VOICE_DIR, voice_filename))
                 except OSError:
                     pass
+            if tier_error:
+                self.send_json(403, {"error": tier_error, "transcript": ""})
+                return
             self.send_json(200, {
                 "transcript": "",
-                "text": "I couldn't understand the audio. Could you try again?",
+                "text": None,
                 "audio": None,
-                "voice": None
+                "voice": None,
+                "tier": tier,
+                "blank": True,
             })
             return
 
-        source = self.get_source()
-        tier, tier_error = self.get_effective_tier(requested_tier)
         if tier_error:
             self.send_json(403, {"error": tier_error, "transcript": transcript})
             return
 
         response_text, tool_used, confirm_required, action, image_path, sent_file, question_payload = process_message(
-            transcript, tier, source, confirm=False, voice_filename=voice_filename
+            transcript, tier, source, confirm=False, voice_filename=voice_filename,
+            call_id=call_id,
         )
 
         if question_payload:
@@ -1147,32 +1181,11 @@ class CompanionHandler(BaseHTTPRequestHandler):
         try:
             tmp.write(audio_data)
             tmp.close()
-            text = (transcribe_audio(tmp.name) or "").strip()
-            # whisper prefixes every segment with a timestamp ("option two"
-            # arrives as "[00:00:00.000 --> 00:00:03.000]   option two") and
-            # reports silence as a BLANK_AUDIO marker rather than returning
-            # nothing. /api/voice has always passed that through and the model
-            # copes with it fine, so it is left alone. This endpoint is
-            # different: its output is POSTed back as the user's spoken
-            # ANSWER, so the markers have to come off or an option reply would
-            # match nothing and silence would be answered verbatim. Stripping
-            # them also reduces silence to "", which the caller reads as
-            # "I didn't catch that".
-            #
-            # Only segment markers go: a bare "14:30" in a spoken answer is
-            # real content, so the pattern requires the "-->" arrow instead of
-            # removing every timestamp-looking token. whisper is inconsistent
-            # about brackets and time format (HH:MM:SS.mmm in some segments,
-            # MM:SS.mmm in others), so the "[" / "]" and seconds field are
-            # both optional.
-            text = re.sub(
-                r"\[?\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?\s*-->\s*"
-                r"\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?\]?",
-                " ", text,
-            )
-            text = text.replace("BLANK_AUDIO", " ")
-            text = re.sub(r"[\[\]]", " ", text)
-            text = re.sub(r"\s+", " ", text).strip()
+            # transcribe_audio() already strips whisper's segment timestamps
+            # and BLANK_AUDIO markers and collapses whitespace (clean_transcript),
+            # so this endpoint's answer is the same cleaned text /api/voice
+            # gets - the markers live in exactly one place now.
+            text = transcribe_audio(tmp.name) or ""
             self.send_json(200, {"text": text})
         except Exception as e:
             print(f"ERROR: transcription failed: {e}", flush=True)

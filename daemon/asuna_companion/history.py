@@ -12,15 +12,24 @@ from .config import ASUNA_VAULT, ASUNA_VOICE_DIR
 
 
 def log_request(input_text, response, tier, tool_used, source="remote", sent_file=None,
-                voice_filename=None):
+                voice_filename=None, call_id=None, interrupted=False):
     """Log to Obsidian vault. `source` distinguishes local vs remote in the
     log so you can tell which surface a conversation came from.
     `sent_file` (optional {"id", "filename"}) records a file Asuna sent
     this turn, so History can surface a download entry alongside the
     text exchange. `voice_filename` (optional) records the stored user
     voice message so History can replay it for up to a day before the
-    midnight sweep deletes the audio and the entry falls back to text."""
-    tier_label = f"Tier {tier} ({source})"
+    midnight sweep deletes the audio and the entry falls back to text.
+    `call_id` (optional, already validated by the caller) tags every turn of
+    one hands-free call so the clients can group them; `interrupted` marks a
+    turn that was stopped mid-reply. The header stays one plain markdown line
+    so the daily promotion job keeps reading it as text."""
+    tier_label = f"Tier {tier} ({source}"
+    if call_id:
+        tier_label += f", call {call_id}"
+    tier_label += ")"
+    if interrupted:
+        tier_label += " [interrupted]"
     if tool_used:
         log_dir = os.path.join(ASUNA_VAULT, "Command Log")
     else:
@@ -43,8 +52,12 @@ def log_request(input_text, response, tier, tool_used, source="remote", sent_fil
         print(f"ERROR: logging failed: {e}", flush=True)
 
 
+# Old headers are `## 12:41 — Tier 1 (remote)`; call turns add `, call <id>`
+# inside the parentheses and interrupted turns append ` [interrupted]`. The
+# optional groups keep every old day file parseable.
 HISTORY_HEADER_RE = re.compile(
-    r"^##\s+(\d{2}:\d{2})\s+—\s+Tier\s+(\d+)\s*\(([^)]*)\)\s*$"
+    r"^##\s+(\d{2}:\d{2})\s+—\s+Tier\s+(\d+)\s*\(([^),]*)(?:,\s*call\s+([A-Za-z0-9-]+))?\)"
+    r"(\s+\[interrupted\])?\s*$"
 )
 HISTORY_INPUT_RE = re.compile(r"^-\s+\*\*Input:\*\*\s?(.*)$")
 HISTORY_VOICE_RE = re.compile(r"^-\s+\*\*Voice:\*\*\s?(.*)$")
@@ -71,8 +84,10 @@ def list_history_days():
 
 def _parse_log_file(path):
     """Parse a single day's log file (Conversations or Command Log schema)
-    into a list of {time, tier, source, input, response} dicts. Tolerant
-    of malformed/legacy lines — skips anything that doesn't match."""
+    into a list of {time, tier, source, input, response, file, voice,
+    call_id, interrupted} dicts. `call_id` is None and `interrupted` False
+    for old headers that predate those suffixes. Tolerant of
+    malformed/legacy lines — skips anything that doesn't match."""
     entries = []
     try:
         with open(path, "r") as f:
@@ -92,7 +107,7 @@ def _parse_log_file(path):
         header_m = HISTORY_HEADER_RE.match(line)
         if header_m:
             flush()
-            time_str, tier_str, source = header_m.groups()
+            time_str, tier_str, source, call_id, interrupted = header_m.groups()
             current = {
                 "time": time_str,
                 "tier": int(tier_str),
@@ -101,6 +116,8 @@ def _parse_log_file(path):
                 "response": "",
                 "file": None,
                 "voice": None,
+                "call_id": call_id,
+                "interrupted": bool(interrupted),
             }
             pending_field = None
             pending_blanks = 0

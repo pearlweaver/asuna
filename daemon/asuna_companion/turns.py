@@ -117,6 +117,7 @@ class _Turn:
         self.tier = tier
         self.source = None      # type: str | None
         self.voice_filename = None  # type: str | None
+        self.call_id = None     # type: str | None
         self.has_user_images = False
         self.interrupted = False
         self.cond = threading.Condition()
