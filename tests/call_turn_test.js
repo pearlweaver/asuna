@@ -43,6 +43,8 @@ const {
   callStateLabel,
   callButtonHome,
   callElevationLostEvent,
+  callClipTarget,
+  avatarPlaybackEvent,
   renderCallReply,
 } = windowStub;
 
@@ -232,6 +234,54 @@ run("tap during clip playback", () => {
   const effectSrc = blockOf(source, "function runEffect(") || "";
   t("the stop-clip effect stops the clip player",
     /case "stop-clip":[\s\S]*?stopClip\(\)/.test(effectSrc), true);
+});
+
+// --- lip sync: the avatar plays the call's clip when it can ----------------
+// Drives the shipped speak() with stubs for the surrounding controller, so
+// the routing is executed rather than grepped.
+function makeSpeak(avatarFailed) {
+  const calls = [];
+  const factory = new Function(
+    "callReplyEl", "renderCallReply", "callClipTarget", "callAvatarReady", "callAvatarFailed",
+    "callAvatarSend", "playClip", "dispatch",
+    "let pendingSpeak = null; let speakSeq = 0;\n" +
+    blockOf(source, "function speak(") + "\nreturn speak;"
+  );
+  const speak = factory(
+    {}, () => {}, callClipTarget, true, avatarFailed,
+    (method, args) => { calls.push({ method, args }); return true; },
+    () => { calls.push({ method: "local" }); return Promise.resolve(); },
+    () => {}
+  );
+  return { speak, calls };
+}
+
+run("avatar lip sync", () => {
+  t("a working avatar gets the call's clip", callClipTarget(true, false), "avatar");
+  t("a failed avatar falls back to the local clip player", callClipTarget(true, true), "local");
+  t("an avatar that never handshook also falls back", callClipTarget(false, false), "local");
+
+  const working = makeSpeak(false);
+  working.speak("/api/clip/7", "hi");
+  t("a working avatar is sent the clip and its playback id",
+    working.calls, [{ method: "play", args: ["/api/clip/7", "call-1"] }]);
+
+  const failed = makeSpeak(true);
+  failed.speak("/api/clip/7", "hi");
+  t("a failed avatar plays the clip through the local helper",
+    failed.calls.map((c) => c.method), ["local"]);
+
+  t("the avatar's playback-ended settles the clip it was given",
+    avatarPlaybackEvent({ type: "playback-ended", id: "call-1" }, "call-1"), { type: "playback-ended" });
+  t("the avatar's playback-error settles it too",
+    avatarPlaybackEvent({ type: "playback-error", id: "call-1" }, "call-1"), { type: "playback-error" });
+  t("a stale avatar message for an old clip is ignored",
+    avatarPlaybackEvent({ type: "playback-ended", id: "call-0" }, "call-1"), null);
+
+  const m = toSpeaking();
+  const ended = m.reduce(avatarPlaybackEvent({ type: "playback-ended", id: "call-1" }, "call-1"));
+  t("the machine re-arms when the avatar says the clip ended",
+    [ended.state, types(ended.effects)], ["listening", ["arm-mic"]]);
 });
 
 run("401", () => {

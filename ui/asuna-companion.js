@@ -7502,6 +7502,24 @@
       return { type: "upload-failed", status: 403 };
     }
 
+    // Where a call's reply clip is played. The avatar page is the only thing
+    // that can move her mouth, so a handshaken, working avatar gets the clip.
+    // A page that reported model-error - or never handshook at all - cannot
+    // play it, and the companion's own player keeps the call audible.
+    function callClipTarget(avatarReady, avatarFailed) {
+      return avatarReady && !avatarFailed ? "avatar" : "local";
+    }
+
+    // What an avatar playback message means for the clip the call is waiting
+    // on. Only the id it handed the avatar counts: a late "ended" from a clip
+    // the user already stopped must not re-arm the mic under the next one.
+    function avatarPlaybackEvent(message, pendingId) {
+      if (!message || !pendingId || message.id !== pendingId) return null;
+      if (message.type === "playback-ended") return { type: "playback-ended" };
+      if (message.type === "playback-error") return { type: "playback-error" };
+      return null;
+    }
+
     // ---- the call's chat entry ----
     // A call is ONE conversation, so it gets one chat entry - not the
     // per-turn voice bubble plus reply bubble the chat normally renders. The
@@ -7687,6 +7705,8 @@
     window.callStateLabel = callStateLabel;
     window.callButtonHome = callButtonHome;
     window.callElevationLostEvent = callElevationLostEvent;
+    window.callClipTarget = callClipTarget;
+    window.avatarPlaybackEvent = avatarPlaybackEvent;
     window.renderCallReply = renderCallReply;
     // [call-pure-end]
 
@@ -7711,6 +7731,10 @@
     // The avatar iframe outlives every call, so its handshake state does too:
     // a second call must not wait for a "ready" the page already sent.
     let callAvatarReady = false;
+    // Set by model-error and cleared by model-loaded: a page that could not
+    // load the VRM cannot drive its mouth, so the call falls back to the
+    // companion's clip player.
+    let callAvatarFailed = false;
 
     // ---- wake lock ----
     // The screen must stay awake through a call; unsupported browsers simply
@@ -7771,13 +7795,18 @@
         return;
       }
       if (message.type === "model-error") {
-        // The page could not load the VRM; the call keeps working - the
-        // avatar is the picture, not the voice.
+        // The page could not load the VRM; the call keeps working on the
+        // companion's clip player, just without the lip sync.
+        callAvatarFailed = true;
         return;
       }
-      if (message.type === "model-loaded") return;
-      // Anything else (playback-ended/playback-error) is no longer part of
-      // the call's flow: reply audio is the clip player's, not the avatar's.
+      if (message.type === "model-loaded") {
+        // A retry succeeded (a new call re-sends the token), so the clip can
+        // go back to the avatar where the mouth moves.
+        callAvatarFailed = false;
+        return;
+      }
+      if (call) call.onAvatarMessage(message);
     });
 
     function setCallTierBadge(tier) {
@@ -8114,14 +8143,17 @@
 
       // --- speaking ---
       // The reply popup shows the text; the clip, when there is one, is the
-      // voice. It plays once and the promise settles on end, failure or stop -
-      // then the call may listen again. No clip means the machine already
-      // went back to listening, so there is nothing to wait for here.
+      // voice. The avatar plays it when it can - that is what moves her mouth
+      // - and reports the end back by id; the local player covers a failed or
+      // absent avatar. Either way the machine leaves `speaking` when playback
+      // settles. No clip means the machine already went back to listening.
       function speak(clip, text) {
         renderCallReply(callReplyEl, text);
         if (!clip) return;
-        const id = ++speakSeq;
+        const id = "call-" + (++speakSeq);
         pendingSpeak = { id };
+        if (callClipTarget(callAvatarReady, callAvatarFailed) === "avatar" &&
+            callAvatarSend("play", [clip, id])) return;
         playClip(clip).then(() => {
           if (!pendingSpeak || pendingSpeak.id !== id) return;
           pendingSpeak = null;
@@ -8277,6 +8309,14 @@
       };
       api.toggleMute = () => { muted = !muted; applyMute(); };
       api.onAvatarReady = () => { renderState(); };
+      // Avatar playback reports come back by the id the clip was sent with;
+      // a stale id (a clip already stopped) is ignored by the pure helper.
+      api.onAvatarMessage = (message) => {
+        const event = avatarPlaybackEvent(message, pendingSpeak && pendingSpeak.id);
+        if (!event) return;
+        pendingSpeak = null;
+        dispatch(event);
+      };
       api.begin = (tier, elevated) => {
         setCallTierBadge(tier);
         // The iframe may already have completed its handshake in an earlier
