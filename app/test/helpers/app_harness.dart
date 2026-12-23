@@ -158,6 +158,15 @@ class HarnessChatController extends ChangeNotifier implements ChatController {
 
   @override
   Future<void> dismiss(String itemId) async {}
+
+  @override
+  void appendCallTurn({
+    required int tier,
+    String? userText,
+    String? userVoiceUrl,
+    String? replyText,
+    String? replyAudioUrl,
+  }) {}
 }
 
 /// The reachability seam with a switchable answer.

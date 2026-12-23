@@ -30,6 +30,18 @@ dependencies:
   intl: ^0.20.0
   uuid: ^4.5.0
   flutter_markdown_plus: ^1.1.0
+  # Call mode (Android only): the avatar page runs in a WebView, the call
+  # needs audio focus/interruptions and the screen must stay awake.
+  webview_flutter: 4.14.1
+  # The Android implementation of webview_flutter, imported directly for the
+  # Android-only media autoplay setting (same pinned version).
+  webview_flutter_android: 4.14.1
+  audio_session: 0.2.4
+  # The brief pinned 1.8.2, but 1.6.0+ requires win32 6 and file_picker 10
+  # requires win32 5 (its Windows code is compiled on every platform, so an
+  # override breaks the Linux/Android build). 1.5.2 is the newest resolvable
+  # release; enable()/disable() are unchanged.
+  wakelock_plus: 1.5.2
 
 dev_dependencies:
   flutter_test:

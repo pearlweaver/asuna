@@ -38,7 +38,7 @@ class PromptWindow extends StatelessWidget {
     return switch (prompt) {
       QuestionPrompt prompt => SaoWindow(
         title: 'QUESTION',
-        child: _QuestionBody(
+        child: QuestionPromptBody(
           // A fresh form per prompt: selections never leak across prompts.
           key: ValueKey('question-${prompt.itemId}-${prompt.requestId}'),
           questions: prompt.questions,
@@ -47,7 +47,13 @@ class PromptWindow extends StatelessWidget {
       ),
       PermissionPrompt prompt => SaoWindow(
         title: 'PERMISSION',
-        child: _PermissionBody(prompt: prompt, onAnswer: onAnswerPermission),
+        child: PermissionPromptBody(
+          permission: prompt.permission,
+          patterns: prompt.patterns,
+          command: prompt.command,
+          directories: prompt.directories,
+          onAnswer: onAnswerPermission,
+        ),
       ),
       ConfirmPrompt prompt => SaoWindow(
         title: 'CONFIRM',
@@ -55,7 +61,7 @@ class PromptWindow extends StatelessWidget {
         cancelTooltip: 'Reject',
         onConfirm: () => onConfirm(true),
         onCancel: () => onConfirm(false),
-        child: _ConfirmBody(prompt: prompt),
+        child: ConfirmPromptBody(text: prompt.text, action: prompt.action),
       ),
     };
   }
@@ -68,9 +74,10 @@ class PromptWindow extends StatelessWidget {
 ///
 /// A lone single-choice field answers as soon as an option is tapped (there is
 /// nothing left to collect); anything else - several fields, a multi-select
-/// field - waits for SUBMIT.
-class _QuestionBody extends StatefulWidget {
-  const _QuestionBody({
+/// field - waits for SUBMIT. Shared by the global prompt window and the call
+/// screen.
+class QuestionPromptBody extends StatefulWidget {
+  const QuestionPromptBody({
     super.key,
     required this.questions,
     required this.onAnswer,
@@ -80,10 +87,10 @@ class _QuestionBody extends StatefulWidget {
   final ValueChanged<List<List<String>>> onAnswer;
 
   @override
-  State<_QuestionBody> createState() => _QuestionBodyState();
+  State<QuestionPromptBody> createState() => _QuestionPromptBodyState();
 }
 
-class _QuestionBodyState extends State<_QuestionBody> {
+class _QuestionPromptBodyState extends State<QuestionPromptBody> {
   late final List<Set<String>> _chosen = [
     for (final _ in widget.questions) <String>{},
   ];
@@ -235,10 +242,20 @@ class _QuestionBodyState extends State<_QuestionBody> {
 // --- permission ------------------------------------------------------------
 
 /// The permission request's details plus its three circular answers.
-class _PermissionBody extends StatelessWidget {
-  const _PermissionBody({required this.prompt, required this.onAnswer});
+class PermissionPromptBody extends StatelessWidget {
+  const PermissionPromptBody({
+    super.key,
+    required this.permission,
+    required this.patterns,
+    this.command,
+    this.directories = const [],
+    required this.onAnswer,
+  });
 
-  final PermissionPrompt prompt;
+  final String permission;
+  final List<String> patterns;
+  final String? command;
+  final List<String> directories;
   final ValueChanged<String> onAnswer;
 
   @override
@@ -249,13 +266,12 @@ class _PermissionBody extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 8,
         children: [
-          _Detail(label: 'Permission', value: prompt.permission),
-          if (prompt.patterns.isNotEmpty)
-            _Detail(label: 'Patterns', value: prompt.patterns.join(', ')),
-          if (prompt.command != null)
-            _Detail(label: 'Command', value: prompt.command!),
-          if (prompt.directories.isNotEmpty)
-            _Detail(label: 'Directories', value: prompt.directories.join('\n')),
+          _Detail(label: 'Permission', value: permission),
+          if (patterns.isNotEmpty)
+            _Detail(label: 'Patterns', value: patterns.join(', ')),
+          if (command != null) _Detail(label: 'Command', value: command!),
+          if (directories.isNotEmpty)
+            _Detail(label: 'Directories', value: directories.join('\n')),
           const SizedBox(height: 8),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -322,10 +338,11 @@ class _Detail extends StatelessWidget {
 // --- confirm ---------------------------------------------------------------
 
 /// The confirmation's text and the action it would run.
-class _ConfirmBody extends StatelessWidget {
-  const _ConfirmBody({required this.prompt});
+class ConfirmPromptBody extends StatelessWidget {
+  const ConfirmPromptBody({super.key, required this.text, this.action});
 
-  final ConfirmPrompt prompt;
+  final String text;
+  final String? action;
 
   @override
   Widget build(BuildContext context) {
@@ -336,7 +353,7 @@ class _ConfirmBody extends StatelessWidget {
         spacing: 8,
         children: [
           Text(
-            prompt.text,
+            text,
             style: TextStyle(
               fontFamily: 'SAOUI',
               fontSize: 13,
@@ -344,8 +361,7 @@ class _ConfirmBody extends StatelessWidget {
               color: sao.text,
             ),
           ),
-          if (prompt.action != null)
-            _Detail(label: 'Action', value: prompt.action!),
+          if (action != null) _Detail(label: 'Action', value: action!),
         ],
       ),
     );

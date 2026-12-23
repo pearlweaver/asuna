@@ -1,0 +1,631 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+
+import 'package:asuna/core/api/api_client.dart';
+import 'package:asuna/core/api/api_exception.dart';
+import 'package:asuna/core/api/endpoints.dart';
+import 'package:asuna/core/audio/tts_player.dart';
+import 'package:asuna/core/auth/auth_controller.dart';
+import 'package:asuna/core/voice/voice_recorder.dart';
+import 'package:asuna/data/models/turn_outcome.dart';
+import 'package:asuna/features/chat/chat_controller.dart';
+
+import 'avatar_webview.dart';
+import 'turn_detector.dart';
+
+/// Where one call is in its life.
+///
+/// `recording` and `uploading` are folded into [listening] and [thinking]:
+/// they are phases of one state machine step, not things the screen shows
+/// differently (the web keeps them separate because its machine is the only
+/// state owner; here the controller is).
+enum CallState {
+  /// Not started yet.
+  idle,
+
+  /// The mic is open (or would be) and the turn detector is listening.
+  listening,
+
+  /// An utterance is uploaded and the daemon is working on it, or a prompt
+  /// is being shown while the turn is parked.
+  thinking,
+
+  /// Asuna's reply is playing (avatar or fallback TTS).
+  speaking,
+
+  /// Tier 2 needs full mode: the call waits on the elevation row.
+  pausedElevation,
+
+  /// The last operation failed; the screen offers Retry.
+  error,
+
+  /// The call is over; the screen closes.
+  ended,
+}
+
+/// The prompt a call is parked on, if any.
+sealed class CallPrompt {
+  const CallPrompt();
+}
+
+/// The model asked a question and the turn waits for the answer.
+final class CallQuestionPrompt extends CallPrompt {
+  const CallQuestionPrompt({required this.requestId, required this.questions});
+
+  final String requestId;
+  final List<QuestionField> questions;
+}
+
+/// A tool call needs permission before the turn can continue.
+final class CallPermissionPrompt extends CallPrompt {
+  const CallPermissionPrompt({
+    required this.requestId,
+    required this.permission,
+    required this.patterns,
+    this.command,
+  });
+
+  final String requestId;
+  final String permission;
+  final List<String> patterns;
+  final String? command;
+}
+
+/// A destructive action waits for confirm/reject.
+final class CallConfirmPrompt extends CallPrompt {
+  const CallConfirmPrompt({required this.text, this.action});
+
+  final String text;
+  final String? action;
+}
+
+/// One call's state machine: recording, turn detection, API calls, prompt
+/// state and the avatar page's messages - no widgets.
+///
+/// It mirrors the web call (ui/asuna-companion.js, `createCallMachine`):
+/// the tier is pinned at [start] and never changes, a 403 pauses for
+/// elevation instead of switching tier, a 401 ends the call and re-locks the
+/// session, speaking blocks listening, and hang-up interrupts only a turn
+/// that is actually running. The platform edges are injected
+/// ([VoiceRecorder], [CallAvatar], [TtsPlayer], [ApiClient]) so the whole
+/// machine is tested without a device.
+class CallController extends ChangeNotifier {
+  CallController({
+    required this._api,
+    required this._auth,
+    required this._chat,
+    required this._recorder,
+    required this._avatar,
+    required this._fallbackPlayer,
+    this._sampleInterval = const Duration(milliseconds: 50),
+  });
+
+  final ApiClient _api;
+  final AuthController _auth;
+  final ChatController _chat;
+  final VoiceRecorder _recorder;
+  final CallAvatar _avatar;
+  final TtsPlayer _fallbackPlayer;
+  final Duration _sampleInterval;
+
+  CallState _state = CallState.idle;
+  int _tier = 1;
+  CallPrompt? _prompt;
+  String? _lastTranscript;
+  String? _lastReply;
+  String? _lastError;
+  String? _lastUserText;
+  bool _muted = false;
+
+  /// The detector for the current listening window; replaced on every arm.
+  TurnDetector _detector = TurnDetector();
+
+  /// Milliseconds of samples since the window was armed (the detector clock).
+  int _sampleMs = 0;
+
+  StreamSubscription<double>? _amplitudeSub;
+  StreamSubscription<Map<String, dynamic>>? _avatarSub;
+  bool _recording = false;
+
+  /// Set while the platform's mic-permission dialog is up: that dialog
+  /// backgrounds the activity, which must not read as the user leaving.
+  bool _requestingMic = false;
+
+  /// The in-flight turn request, so hang-up can abort it.
+  CancelToken? _cancel;
+
+  bool _avatarReady = false;
+  bool _avatarFailed = false;
+  ({String id, String audio})? _pendingSpeak;
+  int _speakSeq = 0;
+
+  bool _disposed = false;
+
+  /// The current state.
+  CallState get state => _state;
+
+  /// The tier this call was opened on; pinned for the call's whole life.
+  int get tier => _tier;
+
+  /// The prompt waiting for the user, if any.
+  CallPrompt? get prompt => _prompt;
+
+  /// The last speech transcript the daemon returned.
+  String? get lastTranscript => _lastTranscript;
+
+  /// The last spoken reply.
+  String? get lastReply => _lastReply;
+
+  /// The last error message, shown on the error card.
+  String? get lastError => _lastError;
+
+  /// Whether the microphone is muted.
+  bool get muted => _muted;
+
+  /// Whether the avatar page completed its handshake.
+  bool get avatarReady => _avatarReady;
+
+  /// Whether the avatar page failed, so replies use the app's TTS.
+  bool get avatarFailed => _avatarFailed;
+
+  // --- the call's public moves -------------------------------------------
+
+  /// Begins the call on [tier], pinning it.
+  ///
+  /// Tier 2 without full mode parks on the elevation row first; the mic is
+  /// only armed once elevation succeeds.
+  Future<void> start({required int tier}) async {
+    if (_state != CallState.idle || _disposed) return;
+    _tier = tier;
+    _avatarSub ??= _avatar.messages.listen(handleAvatarMessage);
+    if (tier == 2 && !_auth.state.elevated) {
+      _transition(CallState.pausedElevation);
+      return;
+    }
+    await _arm();
+  }
+
+  /// Tries the elevation token and resumes the call on success.
+  ///
+  /// Returns whether the daemon accepted it; a rejected token leaves the call
+  /// paused so the user can retry or cancel.
+  Future<bool> elevate(String token) async {
+    final ok = await _auth.elevate(token);
+    if (_disposed) return ok;
+    if (!ok) {
+      _lastError = 'Elevation failed';
+      _publish();
+      return false;
+    }
+    _lastError = null;
+    if (_state == CallState.pausedElevation) await _arm();
+    return true;
+  }
+
+  /// Leaves the elevation row by ending the call.
+  Future<void> cancelElevation() => hangUp();
+
+  /// Re-arms listening after an error.
+  Future<void> retry() async {
+    if (_state != CallState.error) return;
+    _lastError = null;
+    await _arm();
+  }
+
+  /// Mutes or unmutes the mic; muting stops capture immediately.
+  Future<void> toggleMute() async {
+    _muted = !_muted;
+    if (_muted) {
+      if (_recording) {
+        _recording = false;
+        await _recorder.cancel();
+      }
+    } else if (_state == CallState.listening && !_recording) {
+      await _startRecording();
+    }
+    _publish();
+  }
+
+  /// Answers a question prompt with one list of labels per field.
+  Future<void> answerQuestion(List<List<String>> answers) async {
+    final prompt = _prompt;
+    if (prompt is! CallQuestionPrompt) return;
+    await _postJson(Api.question, {
+      'tier': _tier,
+      'request_id': prompt.requestId,
+      'answers': answers,
+    });
+  }
+
+  /// Answers a permission prompt (`once`, `always` or `reject`).
+  ///
+  /// Tap-only by construction: nothing in the call turns voice into a
+  /// permission answer.
+  Future<void> answerPermission(String reply) async {
+    final prompt = _prompt;
+    if (prompt is! CallPermissionPrompt) return;
+    await _postJson(Api.permission, {
+      'tier': _tier,
+      'request_id': prompt.requestId,
+      'reply': reply,
+    });
+  }
+
+  /// Confirms (re-runs the action) or rejects a confirm prompt.
+  Future<void> confirm(bool yes) async {
+    final prompt = _prompt;
+    if (prompt is! CallConfirmPrompt) return;
+    if (!yes) {
+      _prompt = null;
+      await _arm();
+      return;
+    }
+    await _postJson(Api.text, {
+      'message': prompt.action ?? _lastUserText,
+      'tier': _tier,
+      'confirm': true,
+    });
+  }
+
+  /// Tapping the avatar stops the reply and listens again.
+  Future<void> tap() async {
+    if (_state != CallState.speaking) return;
+    _avatar.stop();
+    await _fallbackPlayer.stop();
+    _pendingSpeak = null;
+    await _arm();
+  }
+
+  /// Ends the call: stops the mic and playback, aborts the in-flight
+  /// request, and interrupts the daemon only when a turn is running.
+  Future<void> hangUp() async {
+    if (_state == CallState.ended || _disposed) return;
+    final running = _state == CallState.thinking;
+    _cancel?.cancel();
+    _cancel = null;
+    if (_recording) {
+      _recording = false;
+      await _recorder.cancel();
+    }
+    _avatar.stop();
+    await _fallbackPlayer.stop();
+    _pendingSpeak = null;
+    _transition(CallState.ended);
+    // Not awaited: the call is already over for the user, and an
+    // unreachable daemon must not keep the screen open.
+    if (running) unawaited(_interrupt());
+  }
+
+  /// The app went to the background: a call cannot keep listening there.
+  ///
+  /// Ignored while the mic-permission dialog is up - the system dialog
+  /// itself pauses the activity.
+  void onAppBackgrounded() {
+    if (_requestingMic) return;
+    unawaited(hangUp());
+  }
+
+  /// Audio focus was lost or an interruption arrived (a phone call, another
+  /// app taking the audio session).
+  void onAudioInterruption() => unawaited(hangUp());
+
+  /// Handles one decoded message from the avatar page.
+  void handleAvatarMessage(Map<String, dynamic> message) {
+    if (_disposed) return;
+    switch (message['type']) {
+      case 'ready':
+        _avatarReady = true;
+        _avatar.setToken(_auth.state.token ?? '');
+        _avatar.setState(_avatarStateFor(_state));
+      case 'model-error':
+      case 'page-error':
+        // The page could not render; the call keeps working through the
+        // app's own TTS playback.
+        _avatarFailed = true;
+        final pending = _pendingSpeak;
+        if (pending != null && _state == CallState.speaking) {
+          _playFallback(pending.id);
+        }
+      case 'playback-ended':
+        final pending = _pendingSpeak;
+        if (pending == null || message['id'] != pending.id) return;
+        _pendingSpeak = null;
+        unawaited(_beginListening());
+      case 'playback-error':
+        final pending = _pendingSpeak;
+        if (pending == null || message['id'] != pending.id) return;
+        _playFallback(pending.id);
+      case 'model-loaded':
+        break;
+    }
+  }
+
+  // --- listening ---------------------------------------------------------
+
+  /// A listening window: fresh detector, mic on (unless muted).
+  Future<void> _arm() async {
+    if (_disposed || _state == CallState.ended) return;
+    _prompt = null;
+    _detector = TurnDetector();
+    _sampleMs = 0;
+    _transition(CallState.listening);
+    if (_muted) return;
+    await _startRecording();
+  }
+
+  Future<void> _beginListening() async {
+    if (_state == CallState.ended || _disposed) return;
+    await _arm();
+  }
+
+  Future<void> _startRecording() async {
+    if (_recording || _disposed) return;
+    _requestingMic = true;
+    try {
+      await _recorder.start();
+    } catch (error) {
+      _requestingMic = false;
+      _fail(error.toString());
+      return;
+    }
+    _requestingMic = false;
+    if (_disposed || _state == CallState.ended) return;
+    _recording = true;
+    _amplitudeSub ??= _recorder
+        .amplitudes(interval: _sampleInterval)
+        .listen(_onAmplitude);
+  }
+
+  /// The detector clock: one fixed step per sample, exactly like the web's
+  /// 50 ms poll. Deterministic beats wall-clock drift across start/stop.
+  void _onAmplitude(double rms) {
+    if (_disposed || !_recording || _state != CallState.listening) return;
+    _sampleMs += _sampleInterval.inMilliseconds;
+    final event = _detector.push(tMs: _sampleMs, rms: rms);
+    switch (event) {
+      case null:
+        break;
+      case TurnCalibrated():
+        // The threshold is internal; nothing to do.
+        break;
+      case TurnSpeechStart():
+        // Recording already started at arm time.
+        break;
+      case TurnSpeechEnd():
+        unawaited(_finishUtterance());
+      case TurnDiscarded():
+        unawaited(_discardUtterance());
+    }
+  }
+
+  Future<void> _finishUtterance() async {
+    _recording = false;
+    final path = await _recorder.stop();
+    if (_disposed || _state != CallState.listening) return;
+    if (path == null) {
+      _fail('Nothing was recorded.');
+      return;
+    }
+    await _upload(path);
+  }
+
+  Future<void> _discardUtterance() async {
+    _recording = false;
+    await _recorder.cancel();
+    if (_disposed) return;
+    await _arm();
+  }
+
+  // --- talking to the daemon ----------------------------------------------
+
+  Future<void> _upload(String path) async {
+    _transition(CallState.thinking);
+    final cancel = CancelToken();
+    _cancel = cancel;
+    try {
+      final form = FormData.fromMap({
+        'audio': await MultipartFile.fromFile(path, filename: p.basename(path)),
+        'tier': '$_tier',
+      });
+      final body = await _api.postMultipart(
+        Api.voice,
+        form,
+        receiveTimeout: ApiClient.turnTimeout,
+        cancelToken: cancel,
+      );
+      if (!identical(_cancel, cancel)) return; // hung up meanwhile
+      _cancel = null;
+      _handlePayload(body, fromVoice: true);
+    } on ApiException catch (error) {
+      if (!identical(_cancel, cancel)) return; // hung up meanwhile
+      _cancel = null;
+      _onTurnError(error);
+    }
+  }
+
+  /// Sends a prompt answer or a confirm and routes the daemon's answer.
+  Future<void> _postJson(String path, Map<String, dynamic> body) async {
+    final cancel = CancelToken();
+    _cancel = cancel;
+    try {
+      final response = await _api.postJson(
+        path,
+        body: body,
+        receiveTimeout: ApiClient.turnTimeout,
+        cancelToken: cancel,
+      );
+      if (!identical(_cancel, cancel)) return; // hung up meanwhile
+      _cancel = null;
+      _handlePayload(response, fromVoice: false);
+    } on ApiException catch (error) {
+      if (!identical(_cancel, cancel)) return; // hung up meanwhile
+      _cancel = null;
+      _onTurnError(error);
+    }
+  }
+
+  /// The one place a daemon payload is routed, whether it came from a voice
+  /// upload or from a prompt answer.
+  void _handlePayload(Map<String, dynamic> body, {required bool fromVoice}) {
+    if (_disposed || _state == CallState.ended) return;
+
+    final transcript = body['transcript'];
+    if (transcript is String) _lastTranscript = transcript;
+
+    if (fromVoice) {
+      // The user's side lands in that tier's chat exactly once, as soon as
+      // the upload succeeded - the same moment the web appends its bubble.
+      final text = transcript is String && transcript.isNotEmpty
+          ? transcript
+          : 'Voice message';
+      _lastUserText = text;
+      _chat.appendCallTurn(
+        tier: _tier,
+        userText: text,
+        userVoiceUrl: body['voice'] as String?,
+      );
+    }
+
+    switch (parseTurnOutcome(body)) {
+      case TurnQuestion(:final requestId, :final questions):
+        _prompt = CallQuestionPrompt(
+          requestId: requestId,
+          questions: questions,
+        );
+        _transition(CallState.thinking);
+      case TurnPermission(
+        :final requestId,
+        :final permission,
+        :final patterns,
+        :final command,
+      ):
+        _prompt = CallPermissionPrompt(
+          requestId: requestId,
+          permission: permission,
+          patterns: patterns,
+          command: command,
+        );
+        _transition(CallState.thinking);
+      case TurnConfirm(:final text, :final action):
+        _prompt = CallConfirmPrompt(text: text, action: action);
+        _transition(CallState.thinking);
+      case TurnReply(:final text, :final audio):
+        _finishReply(text, audio);
+      case TurnInterrupted(:final text):
+        _finishReply(text, null);
+    }
+  }
+
+  void _finishReply(String text, String? audio) {
+    _prompt = null;
+    _lastReply = text;
+    _chat.appendCallTurn(
+      tier: _tier,
+      replyText: text,
+      replyAudioUrl: audio,
+    );
+    _speak(audio);
+  }
+
+  void _onTurnError(ApiException error) {
+    if (_disposed) return;
+    if (error.statusCode == 401) {
+      // The session is gone: end the call (no interrupt - the turn already
+      // failed) and let auth surface the gate again.
+      _transition(CallState.ended);
+      _auth.handleUnauthorized();
+      return;
+    }
+    if (error.statusCode == 403 && _tier == 2) {
+      // Elevation expired: pause, never fall back to Tier 1.
+      _prompt = null;
+      _transition(CallState.pausedElevation);
+      return;
+    }
+    _fail(error.message);
+  }
+
+  Future<void> _interrupt() async {
+    try {
+      await _api.postJson(Api.interrupt, body: {'tier': _tier});
+    } on ApiException {
+      // The call is already over; a failed interrupt changes nothing.
+    }
+  }
+
+  // --- speaking -----------------------------------------------------------
+
+  void _speak(String? audio) {
+    _transition(CallState.speaking);
+    if (audio == null) {
+      unawaited(_beginListening());
+      return;
+    }
+    final id = 'call-${++_speakSeq}';
+    _pendingSpeak = (id: id, audio: audio);
+    if (_avatarReady && !_avatarFailed) {
+      _avatar.play(audio, id);
+    } else {
+      _playFallback(id);
+    }
+  }
+
+  /// Plays the reply with the app's own TTS when the avatar cannot.
+  void _playFallback(String id) {
+    final pending = _pendingSpeak;
+    if (pending == null || pending.id != id) return;
+    unawaited(
+      _fallbackPlayer
+          .playClip(pending.audio)
+          .catchError((Object _) {})
+          .whenComplete(() {
+            if (_disposed || _state == CallState.ended) return;
+            if (_pendingSpeak?.id != id) return;
+            _pendingSpeak = null;
+            unawaited(_beginListening());
+          }),
+    );
+  }
+
+  // --- state plumbing -----------------------------------------------------
+
+  /// The page's expression state for one call state.
+  static String _avatarStateFor(CallState state) => switch (state) {
+    CallState.listening => 'listening',
+    CallState.thinking => 'thinking',
+    CallState.speaking => 'speaking',
+    CallState.idle ||
+    CallState.pausedElevation ||
+    CallState.error ||
+    CallState.ended => 'idle',
+  };
+
+  void _transition(CallState next) {
+    _state = next;
+    if (_avatarReady && !_avatarFailed) {
+      _avatar.setState(_avatarStateFor(next));
+    }
+    _publish();
+  }
+
+  void _fail(String message) {
+    _lastError = message;
+    _transition(CallState.error);
+  }
+
+  void _publish() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _cancel?.cancel();
+    unawaited(_amplitudeSub?.cancel());
+    unawaited(_avatarSub?.cancel());
+    super.dispose();
+  }
+}

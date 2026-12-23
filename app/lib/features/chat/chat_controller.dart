@@ -171,6 +171,48 @@ class ChatController extends ChangeNotifier {
     await _queue.enqueue(item);
   }
 
+  /// Appends one side - or both - of a call turn to [tier]'s transcript.
+  ///
+  /// Call mode already talked to the daemon over its own requests (the
+  /// WebView page owns playback and the call controller owns the prompts), so
+  /// this writes the bubbles directly: no outbox item, no queue events. The
+  /// user side lands when the upload succeeds, the reply side when the final
+  /// answer arrives - exactly once each.
+  void appendCallTurn({
+    required int tier,
+    String? userText,
+    String? userVoiceUrl,
+    String? replyText,
+    String? replyAudioUrl,
+  }) {
+    final at = _clock.now();
+    if (userText != null) {
+      _append(
+        ChatMessage(
+          id: _uuid.v4(),
+          role: MessageRole.user,
+          text: userText,
+          tier: tier,
+          at: at,
+          voiceUrl: userVoiceUrl,
+        ),
+      );
+    }
+    if (replyText != null) {
+      _append(
+        ChatMessage(
+          id: _uuid.v4(),
+          role: MessageRole.assistant,
+          text: replyText,
+          tier: tier,
+          at: at,
+          audioUrl: replyAudioUrl,
+        ),
+      );
+    }
+    _publish();
+  }
+
   /// Stops [tier]'s running turn and drops its not-yet-sent items.
   ///
   /// The queue owns the `/api/interrupt` POST (and clears a parked prompt);

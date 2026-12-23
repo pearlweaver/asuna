@@ -16,6 +16,15 @@ abstract class VoiceRecorder {
 
   /// Stops the session and discards the recording.
   Future<void> cancel();
+
+  /// Input-level samples while recording, as linear RMS in 0..1.
+  ///
+  /// Call mode feeds these to its turn detector. Platforms that cannot
+  /// measure the input simply return an empty stream (call mode is
+  /// Android-only anyway).
+  Stream<double> amplitudes({
+    Duration interval = const Duration(milliseconds: 50),
+  }) => const Stream<double>.empty();
 }
 
 /// Thrown when the platform refused microphone access.
@@ -44,6 +53,11 @@ class UnsupportedVoiceRecorder implements VoiceRecorder {
 
   @override
   Future<void> cancel() async {}
+
+  @override
+  Stream<double> amplitudes({
+    Duration interval = const Duration(milliseconds: 50),
+  }) => const Stream<double>.empty();
 }
 
 /// Picks the platform recorder: `record` on Android, none on Linux.

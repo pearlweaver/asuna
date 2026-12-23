@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -123,6 +124,15 @@ class _FakeChatController extends ChangeNotifier implements ChatController {
       ),
     );
   }
+
+  @override
+  void appendCallTurn({
+    required int tier,
+    String? userText,
+    String? userVoiceUrl,
+    String? replyText,
+    String? replyAudioUrl,
+  }) {}
 }
 
 class _FakeRecorder implements VoiceRecorder {
@@ -152,6 +162,11 @@ class _FakeRecorder implements VoiceRecorder {
 
   @override
   Future<void> cancel() async {}
+
+  @override
+  Stream<double> amplitudes({
+    Duration interval = const Duration(milliseconds: 50),
+  }) => const Stream<double>.empty();
 }
 
 class _FakeTts implements TtsPlayer {
@@ -199,6 +214,7 @@ ChatMessage _message(
 void main() {
   late DioAdapter adapter;
   late AuthController auth;
+  late InMemoryTokenStore store;
   late AppDatabase db;
   late SettingsRepository settings;
   late _FakeChatController chat;
@@ -208,9 +224,10 @@ void main() {
   setUp(() async {
     final dio = Dio(BaseOptions(baseUrl: 'http://x'));
     adapter = DioAdapter(dio: dio);
+    store = InMemoryTokenStore();
     auth = AuthController(
       api: ApiClient(dio: adapter.dio),
-      store: InMemoryTokenStore(),
+      store: store,
       localToken: _NoLocalToken(),
       isOnline: () => true,
       onChanged: (_) {},
@@ -292,6 +309,34 @@ void main() {
     // The tier marker moved to the shell chrome: messages carry none.
     expect(find.byKey(const ValueKey('message-tier-u1')), findsNothing);
     expect(find.byKey(const ValueKey('tier-badge')), findsNothing);
+  });
+
+  testWidgets('the call button is Android-only and only when authed', (
+    tester,
+  ) async {
+    // Reset in the body itself: the framework checks the debug variable
+    // before tear-downs run.
+    try {
+      await pumpChat(tester);
+      expect(find.byKey(const ValueKey('call-button')), findsNothing);
+
+      // Authed on Android: the call entry point appears.
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      const authed = AuthState(token: 't1', source: AuthSource.session);
+      ProviderScope.containerOf(
+        tester.element(find.byType(ChatScreen)),
+      ).read(authStateProvider.notifier).publish(authed);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('call-button')), findsOneWidget);
+
+      // Call mode is Android-only: the Linux build keeps no call entry point.
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      chat.emit(chat.state); // force a rebuild under the new platform
+      await tester.pump();
+      expect(find.byKey(const ValueKey('call-button')), findsNothing);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   testWidgets('typing and sending clears the composer and enqueues', (

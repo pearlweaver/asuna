@@ -37,13 +37,22 @@ class ApiClient {
   }
 
   /// POST [body] to [path] and decode the JSON object body.
+  ///
+  /// [cancelToken] aborts the request when cancelled, which call mode uses
+  /// for hang-up while a turn is in flight.
   Future<Map<String, dynamic>> postJson(
     String path, {
     Object? body,
     Duration? receiveTimeout,
+    CancelToken? cancelToken,
   }) async {
     final response = await _send(
-      (options) => _dio.post<dynamic>(path, data: body, options: options),
+      (options) => _dio.post<dynamic>(
+        path,
+        data: body,
+        options: options,
+        cancelToken: cancelToken,
+      ),
       receiveTimeout: receiveTimeout,
     );
     return _json(response);
@@ -54,9 +63,15 @@ class ApiClient {
     String path,
     FormData form, {
     Duration? receiveTimeout,
+    CancelToken? cancelToken,
   }) async {
     final response = await _send(
-      (options) => _dio.post<dynamic>(path, data: form, options: options),
+      (options) => _dio.post<dynamic>(
+        path,
+        data: form,
+        options: options,
+        cancelToken: cancelToken,
+      ),
       receiveTimeout: receiveTimeout,
     );
     return _json(response);

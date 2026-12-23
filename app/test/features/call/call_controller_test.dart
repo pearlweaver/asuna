@@ -1,0 +1,721 @@
+// The call's state machine, with the three platform edges faked: the API (a
+// mocked Dio), the microphone (a fake recorder feeding amplitude samples) and
+// the avatar page (a fake channel). The rules under test are the web call's:
+// the tier is pinned at start, a 403 pauses for elevation instead of switching
+// tier, a 401 ends and re-locks, hang-up interrupts only a running turn,
+// permission prompts are tap-only, and each side of a turn lands in the chat
+// exactly once.
+import 'dart:async';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http_mock_adapter/http_mock_adapter.dart';
+import 'package:asuna/core/api/api_client.dart';
+import 'package:asuna/core/audio/tts_player.dart';
+import 'package:asuna/core/auth/auth_controller.dart';
+import 'package:asuna/core/auth/local_token_source.dart';
+import 'package:asuna/core/auth/token_store.dart';
+import 'package:asuna/core/clock.dart';
+import 'package:asuna/core/notifications/notification_service.dart';
+import 'package:asuna/core/voice/voice_recorder.dart';
+import 'package:asuna/data/db/app_database.dart';
+import 'package:asuna/data/models/history.dart';
+import 'package:asuna/data/queue/send_queue.dart';
+import 'package:asuna/data/repositories/cached.dart';
+import 'package:asuna/data/repositories/history_repository.dart';
+import 'package:asuna/features/call/avatar_webview.dart';
+import 'package:asuna/features/call/call_controller.dart';
+import 'package:asuna/features/chat/chat_controller.dart';
+import 'package:asuna/features/chat/chat_message.dart';
+
+class _Clock implements Clock {
+  @override
+  DateTime now() => DateTime(2026, 12, 23, 10);
+}
+
+class _History implements HistoryReader {
+  @override
+  Future<Cached<List<HistoryEntry>>> day(
+    String date, {
+    bool refresh = false,
+  }) async => const Cached(value: []);
+}
+
+class _Notifier implements ReplyNotifier {
+  @override
+  Future<void> notifyReply(String text) async {}
+}
+
+class _NoLocalToken implements LocalTokenSource {
+  @override
+  Future<String?> read() async => null;
+}
+
+/// Records every request the controller makes, including multipart fields.
+class _Requests extends Interceptor {
+  final List<RequestOptions> calls = [];
+
+  List<String> get paths => calls.map((call) => call.path).toList();
+
+  RequestOptions last(String path) =>
+      calls.lastWhere((call) => call.path == path);
+
+  @override
+  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    calls.add(options);
+    handler.next(options);
+  }
+}
+
+class _FakeRecorder implements VoiceRecorder {
+  final StreamController<double> _levels = StreamController.broadcast();
+
+  int startCalls = 0;
+  int stopCalls = 0;
+  int cancelCalls = 0;
+  bool denyPermission = false;
+  String? nextPath = '/tmp/utterance.m4a';
+
+  /// Holds [start] open, like a permission dialog waiting on the user.
+  Completer<void>? startGate;
+
+  @override
+  bool get isSupported => true;
+
+  @override
+  Future<void> start() async {
+    startCalls++;
+    final gate = startGate;
+    if (gate != null) await gate.future;
+    if (denyPermission) throw const MicrophonePermissionDenied();
+  }
+
+  @override
+  Future<String?> stop() async {
+    stopCalls++;
+    return nextPath;
+  }
+
+  @override
+  Future<void> cancel() async {
+    cancelCalls++;
+  }
+
+  @override
+  Stream<double> amplitudes({
+    Duration interval = const Duration(milliseconds: 50),
+  }) => _levels.stream;
+
+  void level(double rms) => _levels.add(rms);
+
+  Future<void> close() => _levels.close();
+}
+
+class _FakeAvatar implements CallAvatar {
+  final StreamController<Map<String, dynamic>> _events =
+      StreamController.broadcast();
+  final List<String> commands = [];
+
+  @override
+  Stream<Map<String, dynamic>> get messages => _events.stream;
+
+  void emit(Map<String, dynamic> message) => _events.add(message);
+
+  @override
+  void setToken(String token) => commands.add('token:$token');
+
+  @override
+  void setState(String state) => commands.add('state:$state');
+
+  @override
+  void play(String audioPath, String id) => commands.add('play:$audioPath:$id');
+
+  @override
+  void stop() => commands.add('stop');
+
+  Future<void> close() => _events.close();
+}
+
+class _FakeTts implements TtsPlayer {
+  final List<String> clips = [];
+  Completer<void>? _pending;
+
+  @override
+  Future<void> speak({required String text, String? audioUrl}) async {}
+
+  @override
+  Future<void> playClip(String audioUrl) {
+    clips.add(audioUrl);
+    return (_pending = Completer<void>()).future;
+  }
+
+  void finish() => _pending?.complete();
+
+  @override
+  Future<void> stop() async {}
+}
+
+/// Holds a request open so a test can act while the turn is in flight.
+class _Hold extends Interceptor {
+  Completer<void>? gate;
+
+  @override
+  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    final gate = this.gate;
+    if (gate != null && options.path == '/api/voice') {
+      gate.future.then((_) => handler.next(options));
+      return;
+    }
+    handler.next(options);
+  }
+}
+
+void main() {
+  late Dio dio;
+  late DioAdapter adapter;
+  late _Requests requests;
+  late AppDatabase db;
+  late SendQueue queue;
+  late ChatController chat;
+  late AuthController auth;
+  late InMemoryTokenStore store;
+  late _FakeRecorder recorder;
+  late _FakeAvatar avatar;
+  late _FakeTts tts;
+  late CallController call;
+  late Directory tempDir;
+
+  setUp(() async {
+    tempDir = await Directory.systemTemp.createTemp('asuna_call_test');
+    dio = Dio(BaseOptions(baseUrl: 'http://daemon'));
+    adapter = DioAdapter(dio: dio);
+    requests = _Requests();
+    dio.interceptors.add(requests);
+    db = AppDatabase.forTesting(NativeDatabase.memory());
+    queue = SendQueue(
+      api: ApiClient(dio: dio),
+      outbox: db.outboxDao,
+      clock: _Clock(),
+    );
+    chat = ChatController(
+      queue: queue,
+      history: _History(),
+      notifier: _Notifier(),
+      clock: _Clock(),
+    );
+    store = InMemoryTokenStore();
+    await store.write('t1');
+    auth = AuthController(
+      api: ApiClient(dio: dio),
+      store: store,
+      localToken: _NoLocalToken(),
+      isOnline: () => true,
+      onChanged: (_) {},
+    );
+    await auth.bootstrap();
+    recorder = _FakeRecorder();
+    recorder.nextPath = '${tempDir.path}/utterance.m4a';
+    await File(recorder.nextPath!).writeAsBytes(const [1, 2, 3]);
+    avatar = _FakeAvatar();
+    tts = _FakeTts();
+    call = CallController(
+      api: ApiClient(dio: dio),
+      auth: auth,
+      chat: chat,
+      recorder: recorder,
+      avatar: avatar,
+      fallbackPlayer: tts,
+    );
+  });
+
+  tearDown(() async {
+    call.dispose();
+    chat.dispose();
+    await queue.disposeQueue();
+    await db.close();
+    await recorder.close();
+    await avatar.close();
+    await tempDir.delete(recursive: true);
+  });
+
+  Future<void> pump() => pumpEventQueue();
+
+  /// Pumps until [ready] holds. The upload path touches the real file system,
+  /// so under a loaded test runner a fixed number of event-loop turns is not
+  /// enough - a deadline keeps the wait deterministic without being slow.
+  Future<void> waitFor(bool Function() ready, {String? reason}) async {
+    final deadline = DateTime.now().add(const Duration(seconds: 10));
+    while (!ready()) {
+      if (DateTime.now().isAfter(deadline)) {
+        fail('timed out waiting for ${reason ?? 'condition'}');
+      }
+      await pump();
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+  }
+
+  // --- driving the fake microphone ---------------------------------------
+
+  /// Feeds [count] samples 50 ms apart; the detector's clock is the sample
+  /// count, so this is exactly the sampler's cadence.
+  Future<void> feed(double rms, int count) async {
+    for (var i = 0; i < count; i++) {
+      recorder.level(rms);
+    }
+    await pump();
+  }
+
+  /// 17 samples of room noise: calibration ends at t = 800 ms.
+  Future<void> calibrate() => feed(0.004, 17);
+
+  /// 400 ms of voice then 1.2 s of silence: one utterance is sent.
+  Future<void> speakOneUtterance() async {
+    await calibrate();
+    await feed(0.2, 8);
+    await feed(0, 25);
+  }
+
+  void mockVoice([int status = 200, Map<String, dynamic>? body]) {
+    adapter.onPost(
+      '/api/voice',
+      data: Matchers.any,
+      (server) => server.reply(
+        status,
+        body ??
+            {
+              'transcript': 'hello there',
+              'text': 'Hi! How can I help?',
+              'audio': '/api/audio/reply.mp3',
+              'voice': '/api/voice/user.m4a',
+              'tier': 1,
+            },
+      ),
+    );
+  }
+
+  void mockText(Map<String, dynamic> body) {
+    adapter.onPost(
+      '/api/text',
+      data: Matchers.any,
+      (server) => server.reply(200, body),
+    );
+  }
+
+  void mockQuestion(Map<String, dynamic> body) {
+    adapter.onPost(
+      '/api/question',
+      data: Matchers.any,
+      (server) => server.reply(200, body),
+    );
+  }
+
+  void mockPermission(Map<String, dynamic> body) {
+    adapter.onPost(
+      '/api/permission',
+      data: Matchers.any,
+      (server) => server.reply(200, body),
+    );
+  }
+
+  void mockInterrupt() {
+    adapter.onPost(
+      '/api/interrupt',
+      data: Matchers.any,
+      (server) => server.reply(200, {'ok': true}),
+    );
+  }
+
+  Map<String, dynamic> replyBody({
+    String text = 'Done.',
+    String? audio,
+  }) => {'text': text, 'audio': audio, 'tier': 1};
+
+  // --- tier pinning --------------------------------------------------------
+
+  test('start pins the tier it was opened from', () async {
+    await call.start(tier: 2);
+    expect(call.tier, 2);
+    // Tier 2 without elevation parks the call on the elevation row.
+    expect(call.state, CallState.pausedElevation);
+  });
+
+  test('start on an elevated Tier 2 call listens right away', () async {
+    adapter.onPost(
+      '/api/elevate',
+      data: Matchers.any,
+      (server) => server.reply(200, {'tier': 2, 'expires_in': 300}),
+    );
+    expect(await auth.elevate('tok'), isTrue);
+
+    await call.start(tier: 2);
+    expect(call.state, CallState.listening);
+    expect(recorder.startCalls, 1);
+  });
+
+  test('a 403 pauses for elevation instead of switching tier', () async {
+    adapter.onPost(
+      '/api/elevate',
+      data: Matchers.any,
+      (server) => server.reply(200, {'tier': 2, 'expires_in': 300}),
+    );
+    await auth.elevate('tok');
+    await call.start(tier: 2);
+
+    mockVoice(403, {'error': 'elevation required'});
+    await speakOneUtterance();
+    await waitFor(
+      () => call.state == CallState.pausedElevation,
+      reason: 'the 403 to pause the call',
+    );
+
+    expect(call.tier, 2, reason: 'a 403 never switches tier');
+    expect(call.prompt, isNull);
+  });
+
+  test('elevating from a paused call resumes listening on the same tier',
+      () async {
+    await call.start(tier: 2);
+    expect(call.state, CallState.pausedElevation);
+
+    adapter.onPost(
+      '/api/elevate',
+      data: Matchers.any,
+      (server) => server.reply(200, {'tier': 2, 'expires_in': 300}),
+    );
+    expect(await call.elevate('tok'), isTrue);
+    expect(call.state, CallState.listening);
+    expect(call.tier, 2);
+  });
+
+  test('cancelling the elevation row ends the call', () async {
+    await call.start(tier: 2);
+    await call.cancelElevation();
+    expect(call.state, CallState.ended);
+  });
+
+  // --- 401 ---------------------------------------------------------------
+
+  test('a 401 ends the call and re-locks the session', () async {
+    await call.start(tier: 1);
+    mockVoice(401, {'error': 'unauthorized'});
+    await speakOneUtterance();
+    await waitFor(
+      () => call.state == CallState.ended,
+      reason: 'the 401 to end the call',
+    );
+
+    expect(auth.state.token, isNull);
+    expect(auth.state.gateVisible, isTrue);
+  });
+
+  // --- hang-up -----------------------------------------------------------
+
+  test('hanging up while a turn runs interrupts it', () async {
+    mockInterrupt();
+    final hold = _Hold();
+    dio.interceptors.add(hold);
+    await call.start(tier: 1);
+    adapter.onPost(
+      '/api/voice',
+      data: Matchers.any,
+      (server) => server.reply(200, {'text': 'late', 'tier': 1}),
+    );
+    await calibrate();
+    await feed(0.2, 8);
+    hold.gate = Completer<void>();
+    await feed(0, 25);
+    await waitFor(
+      () => requests.paths.contains('/api/voice'),
+      reason: 'the upload to start',
+    );
+    expect(call.state, CallState.thinking);
+
+    await call.hangUp();
+    expect(call.state, CallState.ended);
+    await pump(); // the interrupt is fired, not awaited
+    expect(requests.paths, contains('/api/interrupt'));
+    expect(requests.last('/api/interrupt').data, {'tier': 1});
+
+    hold.gate!.complete();
+    await pump();
+    expect(
+      call.state,
+      CallState.ended,
+      reason: 'a late reply cannot resurrect a hung-up call',
+    );
+  });
+
+  test('hanging up while listening sends no interrupt', () async {
+    await call.start(tier: 1);
+    await call.hangUp();
+
+    expect(call.state, CallState.ended);
+    expect(requests.paths, isNot(contains('/api/interrupt')));
+    expect(recorder.cancelCalls, 1);
+  });
+
+  test('hanging up while speaking sends no interrupt', () async {
+    await call.start(tier: 1);
+    mockVoice();
+    await speakOneUtterance();
+    await waitFor(() => call.state == CallState.speaking);
+    expect(call.state, CallState.speaking);
+
+    await call.hangUp();
+    expect(call.state, CallState.ended);
+    expect(requests.paths, isNot(contains('/api/interrupt')));
+    expect(avatar.commands, contains('stop'));
+  });
+
+  // --- prompts -----------------------------------------------------------
+
+  test('a permission prompt is tap-only', () async {
+    await call.start(tier: 1);
+    mockVoice(200, {
+      'transcript': 'delete it',
+      'permission_required': true,
+      'request_id': 'per_1',
+      'permission': 'bash',
+      'patterns': ['rm'],
+      'directories': <String>[],
+      'tier': 1,
+    });
+    await speakOneUtterance();
+    await waitFor(() => call.prompt != null, reason: 'the permission card');
+
+    expect(call.state, CallState.thinking);
+    final prompt = call.prompt;
+    expect(prompt, isA<CallPermissionPrompt>());
+    expect((prompt! as CallPermissionPrompt).requestId, 'per_1');
+    final startsAfterPrompt = recorder.startCalls;
+    await feed(0.2, 8);
+    expect(
+      recorder.startCalls,
+      startsAfterPrompt,
+      reason: 'voice can never answer a permission prompt',
+    );
+
+    mockPermission(replyBody(text: 'Deleted.', audio: null));
+    await call.answerPermission('once');
+    expect(requests.last('/api/permission').data, {
+      'tier': 1,
+      'request_id': 'per_1',
+      'reply': 'once',
+    });
+    expect(call.prompt, isNull);
+  });
+
+  test('a question routes its answers to /api/question', () async {
+    await call.start(tier: 1);
+    mockVoice(200, {
+      'transcript': 'ask me',
+      'question_required': true,
+      'request_id': 'que_1',
+      'questions': [
+        {
+          'key': 'k',
+          'question': 'Which?',
+          'description': '',
+          'multiple': false,
+          'custom': false,
+          'options': [
+            {'label': 'A', 'description': ''},
+            {'label': 'B', 'description': ''},
+          ],
+        },
+      ],
+      'tier': 1,
+    });
+    await speakOneUtterance();
+    await waitFor(() => call.prompt != null, reason: 'the question card');
+    expect(call.prompt, isA<CallQuestionPrompt>());
+
+    mockQuestion(replyBody(text: 'You picked A.', audio: null));
+    await call.answerQuestion([
+      ['A'],
+    ]);
+    expect(requests.last('/api/question').data, {
+      'tier': 1,
+      'request_id': 'que_1',
+      'answers': [
+        ['A'],
+      ],
+    });
+    expect(call.lastReply, 'You picked A.');
+  });
+
+  test('confirm re-posts the action to /api/text with confirm', () async {
+    await call.start(tier: 1);
+    mockVoice(200, {
+      'transcript': 'remove the file',
+      'confirm_required': true,
+      'text': 'About to delete. Confirm?',
+      'action': 'rm /tmp/x',
+      'tier': 1,
+    });
+    await speakOneUtterance();
+    await waitFor(() => call.prompt != null, reason: 'the confirm card');
+    expect(call.prompt, isA<CallConfirmPrompt>());
+
+    mockText(replyBody(text: 'Removed.', audio: null));
+    await call.confirm(true);
+    expect(requests.last('/api/text').data, {
+      'message': 'rm /tmp/x',
+      'tier': 1,
+      'confirm': true,
+    });
+  });
+
+  test('rejecting a confirm returns to listening without a request', () async {
+    await call.start(tier: 1);
+    mockVoice(200, {
+      'transcript': 'remove the file',
+      'confirm_required': true,
+      'text': 'About to delete. Confirm?',
+      'action': 'rm /tmp/x',
+      'tier': 1,
+    });
+    await speakOneUtterance();
+    await waitFor(() => call.prompt != null, reason: 'the confirm card');
+    final before = requests.calls.length;
+
+    await call.confirm(false);
+    expect(call.prompt, isNull);
+    expect(call.state, CallState.listening);
+    expect(requests.calls.length, before);
+  });
+
+  // --- chat and playback ---------------------------------------------------
+
+  test('a turn appends exactly one user message and one reply', () async {
+    await call.start(tier: 1);
+    mockVoice();
+    await speakOneUtterance();
+    await waitFor(
+      () => chat.state.messagesFor(1).length == 2,
+      reason: 'the turn to land in the chat',
+    );
+
+    final messages = chat.state.messagesFor(1);
+    expect(messages, hasLength(2));
+    expect(messages[0].role, MessageRole.user);
+    expect(messages[0].text, 'hello there');
+    expect(messages[0].voiceUrl, '/api/voice/user.m4a');
+    expect(messages[1].role, MessageRole.assistant);
+    expect(messages[1].text, 'Hi! How can I help?');
+    expect(messages[1].audioUrl, '/api/audio/reply.mp3');
+    expect(chat.state.messagesFor(2), isEmpty);
+  });
+
+  test('the avatar speaks the reply and its end re-arms the mic', () async {
+    await call.start(tier: 1);
+    avatar.emit({'type': 'ready'});
+    await pump();
+    expect(avatar.commands, contains('token:t1'));
+
+    mockVoice();
+    await speakOneUtterance();
+    await waitFor(() => call.state == CallState.speaking);
+    final play = avatar.commands.lastWhere((c) => c.startsWith('play:'));
+    final id = play.split(':').last;
+    final startsBefore = recorder.startCalls;
+
+    avatar.emit({'type': 'playback-ended', 'id': id});
+    await pump();
+    expect(call.state, CallState.listening);
+    expect(recorder.startCalls, startsBefore + 1);
+  });
+
+  test('a failed avatar falls back to the app TTS and keeps the call alive',
+      () async {
+    await call.start(tier: 1);
+    avatar.emit({'type': 'page-error', 'error': 'no webview'});
+    await pump();
+
+    mockVoice();
+    await speakOneUtterance();
+    await waitFor(() => call.state == CallState.speaking);
+    expect(tts.clips, ['/api/audio/reply.mp3']);
+
+    tts.finish();
+    await pump();
+    expect(call.state, CallState.listening);
+  });
+
+  test('tapping the avatar stops the reply and listens again', () async {
+    await call.start(tier: 1);
+    mockVoice();
+    await speakOneUtterance();
+    await waitFor(() => call.state == CallState.speaking);
+
+    await call.tap();
+    expect(call.state, CallState.listening);
+    expect(avatar.commands, contains('stop'));
+  });
+
+  // --- microphone permission ---------------------------------------------
+
+  test('a denied microphone shows the message and retry recovers', () async {
+    recorder.denyPermission = true;
+    await call.start(tier: 1);
+
+    expect(call.state, CallState.error);
+    expect(call.lastError, 'Microphone permission denied');
+
+    recorder.denyPermission = false;
+    await call.retry();
+    expect(call.state, CallState.listening);
+    expect(recorder.startCalls, 2);
+  });
+
+  // --- mute ----------------------------------------------------------------
+
+  test('mute stops capture and unmute arms it again', () async {
+    await call.start(tier: 1);
+    expect(recorder.startCalls, 1);
+
+    await call.toggleMute();
+    expect(call.muted, isTrue);
+    expect(recorder.cancelCalls, 1);
+
+    await call.toggleMute();
+    expect(call.muted, isFalse);
+    expect(recorder.startCalls, 2);
+  });
+
+  // --- lifecycle -----------------------------------------------------------
+
+  test('backgrounding the app ends the call', () async {
+    await call.start(tier: 1);
+    call.onAppBackgrounded();
+    await pump();
+    expect(call.state, CallState.ended);
+  });
+
+  test('the mic permission dialog does not end the call', () async {
+    final gate = Completer<void>();
+    recorder.startGate = gate;
+    final starting = call.start(tier: 1);
+    await pump();
+    expect(call.state, CallState.listening);
+
+    // The system permission dialog pauses the activity; that is not the
+    // user leaving the call.
+    call.onAppBackgrounded();
+    await pump();
+    expect(call.state, isNot(CallState.ended));
+
+    gate.complete();
+    await starting;
+    expect(call.state, CallState.listening);
+  });
+
+  test('an audio interruption ends the call', () async {
+    await call.start(tier: 1);
+    call.onAudioInterruption();
+    await pump();
+    expect(call.state, CallState.ended);
+  });
+}

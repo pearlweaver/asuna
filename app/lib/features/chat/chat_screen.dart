@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:asuna/core/audio/sfx.dart';
 import 'package:asuna/core/audio/tts_player.dart';
 import 'package:asuna/core/auth/auth_controller.dart';
 import 'package:asuna/core/providers.dart';
@@ -13,6 +14,7 @@ import 'package:asuna/core/voice/voice_recorder.dart';
 import 'package:asuna/data/models/turn_outcome.dart';
 import 'package:asuna/features/chat/chat_controller.dart';
 import 'package:asuna/features/chat/chat_message.dart';
+import 'package:asuna/features/call/call_screen.dart';
 import 'package:asuna/ui/layout/shell_controller.dart';
 import 'package:asuna/ui/theme/sao_theme.dart';
 import 'package:asuna/ui/widgets/sao_window.dart';
@@ -178,6 +180,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   void _playAudio(String url) =>
       unawaited(ref.read(ttsPlayerProvider).playClip(url));
 
+  /// Opens the hands-free call. Android only: the Linux build has no WebView
+  /// and keeps its behaviour unchanged.
+  void _openCall() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => const CallScreen(),
+      ),
+    );
+  }
+
   // --- microphone -----------------------------------------------------------
 
   Future<void> _startRecording() async {
@@ -331,6 +344,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             _TtsStop(onTap: _stopTts),
             const SizedBox(width: 10),
           ],
+          if (auth.isAuthed &&
+              defaultTargetPlatform == TargetPlatform.android) ...[
+            _CallButton(onTap: _openCall),
+            const SizedBox(width: 10),
+          ],
           Text(
             elevated ? 'FULL MODE' : 'STANDARD',
             key: const ValueKey('auth-mode'),
@@ -382,6 +400,39 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           ),
         );
       },
+    );
+  }
+}
+
+/// The compact CALL action in the chat header: a hairline amber box, the
+/// same visual language as the tier controls.
+class _CallButton extends StatelessWidget {
+  const _CallButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final sao = context.sao;
+    return GestureDetector(
+      key: const ValueKey('call-button'),
+      onTap: withClick(onTap),
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        height: 24,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(border: Border.all(color: sao.selection)),
+        child: Text(
+          'CALL',
+          style: TextStyle(
+            fontFamily: 'SAOUI',
+            fontSize: 9,
+            letterSpacing: 2,
+            color: sao.selectionText,
+          ),
+        ),
+      ),
     );
   }
 }

@@ -117,6 +117,29 @@ void main() {
     'tier': 1,
   };
 
+  test('appendCallTurn writes each side once, to the call tier only', () {
+    controller.appendCallTurn(
+      tier: 2,
+      userText: 'hello',
+      userVoiceUrl: '/api/voice/u.m4a',
+    );
+    controller.appendCallTurn(
+      tier: 2,
+      replyText: 'hi',
+      replyAudioUrl: '/api/audio/a.mp3',
+    );
+
+    final tier2 = messages(2);
+    expect(tier2, hasLength(2));
+    expect(tier2[0].role, MessageRole.user);
+    expect(tier2[0].text, 'hello');
+    expect(tier2[0].voiceUrl, '/api/voice/u.m4a');
+    expect(tier2[1].role, MessageRole.assistant);
+    expect(tier2[1].text, 'hi');
+    expect(tier2[1].audioUrl, '/api/audio/a.mp3');
+    expect(messages(1), isEmpty);
+  });
+
   test('a reply appends an assistant message to the right tier', () async {
     adapter.onPost(
       '/api/text',

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:path_provider/path_provider.dart';
 import 'package:asuna/core/voice/voice_recorder.dart';
 import 'package:record/record.dart';
@@ -57,5 +59,25 @@ class RecordVoiceRecorder implements VoiceRecorder {
   @override
   Future<void> cancel() async {
     await _recorder?.cancel();
+  }
+
+  /// Linear RMS (0..1) from the plugin's dBFS amplitude, one sample per
+  /// [interval] while recording.
+  ///
+  /// The turn detector works in linear RMS like the web one (which reads a
+  /// Float32 analyser buffer), so the dBFS value is converted here instead of
+  /// leaking the plugin's unit into the call.
+  @override
+  Stream<double> amplitudes({
+    Duration interval = const Duration(milliseconds: 50),
+  }) => _recorderInstance
+      .onAmplitudeChanged(interval)
+      .map((amplitude) => dbfsToRms(amplitude.current));
+
+  /// Converts dBFS to linear RMS, clamped to 0..1 (0 dBFS is full scale).
+  static double dbfsToRms(double dbfs) {
+    if (dbfs.isNaN || dbfs.isInfinite) return 0;
+    final rms = math.pow(10, dbfs / 20).toDouble();
+    return rms.clamp(0.0, 1.0);
   }
 }
