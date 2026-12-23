@@ -3,11 +3,12 @@ that pick one of them.
 
 Asuna has no synthesized voice any more. Her spoken voice is a fixed set of
 330 recorded WAVs (assets/voices/asuna, deployed to ASUNA_CLIPS_DIR) whose
-English translations live in translations_index.csv. The model may end a
-reply with exactly one [[reaction:tag]] from ALLOWED_TAGS; extract_reaction()
-strips that marker and maps the tag to a clip id, and the web layer serves the
-file at GET /api/clip/<id> (or GET /api/clip/tag/<tag> for a lifecycle sound
-such as a call's greeting).
+English translations live in translations_index.csv. The model may put
+[[reaction:tag]] markers (tags from ALLOWED_TAGS) anywhere in a reply;
+extract_reaction() strips every marker - it is invisible wherever it appears -
+and maps the first allowed tag that resolves to one clip id, and the web layer
+serves the file at GET /api/clip/<id> (or GET /api/clip/tag/<tag> for a
+lifecycle sound such as a call's greeting).
 
 Two rules shape this module:
 
@@ -107,10 +108,10 @@ REACTION_KEYWORDS = {
                  "that went well"),               # 37 That was close
 }
 
-# One trailing marker, anchored at the very end of the reply. The tag is
-# letters only; anything else (spaces, digits, a marker mid-text) is not a
-# reaction and stays as ordinary text.
-REACTION_RE = re.compile(r"\[\[reaction:([A-Za-z]+)\]\]\s*$")
+# Every [[reaction:tag]] marker, anywhere in the reply. The tag is letters
+# only, any case (it is lowered before lookup); anything else (spaces, digits)
+# is not a reaction and stays as ordinary text.
+REACTION_RE = re.compile(r"\[\[reaction:([A-Za-z]+)\]\]")
 
 # A clip id is the CSV index: 1-3 digits, nothing else.
 CLIP_ID_RE = re.compile(r"[0-9]{1,3}")
@@ -253,29 +254,62 @@ def resolve(tag):
     return path if path and os.path.isfile(path) else None
 
 
-def extract_reaction(text):
-    """Strip trailing [[reaction:tag]] markers; return (clean text, clip id).
+def _strip_marker(text, start, end):
+    """Remove text[start:end] and collapse the gap it leaves at the seam.
 
-    The marker is always removed, known or not: it is a control marker for the
-    voice, never something the user should read. An unknown tag (or a known
-    tag whose clip is missing) yields no clip id. Repeats are stripped too, so
-    no marker can be left behind, and the LAST one decides the clip.
+    Whitespace on both sides of the marker becomes at most one space (a
+    newline stays a newline), no space is left before closing punctuation,
+    and a marker at either edge takes the adjacent whitespace with it.
+    """
+    before, after = text[:start], text[end:]
+    left = before.rstrip()
+    right = after.lstrip()
+    left_gap = before[len(left):]
+    right_gap = after[:len(after) - len(right)]
+    if not left:
+        return right
+    if not right:
+        return left
+    if "\n" in left_gap or "\n" in right_gap:
+        gap = "\n"
+    elif left_gap or right_gap:
+        gap = " "
+    else:
+        gap = ""
+    if gap == " " and right[0] in ",.;:!?)]}":
+        gap = ""
+    return left + gap + right
+
+
+def extract_reaction(text):
+    """Strip every [[reaction:tag]] marker; return (clean text, clip id).
+
+    A marker is a control marker for the voice, never something the user
+    should read, so all of them are removed wherever they appear, known or
+    not. The FIRST marker whose tag is allowed and resolves to a deployed clip
+    picks the single clip id; an unknown tag (or a known tag with no clip)
+    yields none. Removing a marker collapses the whitespace gap it leaves
+    behind: no doubled spaces, no leading or trailing space, and no space
+    before punctuation.
 
     Never raises on odd input: the turn must not fail because of a tag.
     """
     if not text:
         return text, None
     text = str(text)
+    matches = list(REACTION_RE.finditer(text))
+
     clip_id = None
-    while True:
-        match = REACTION_RE.search(text)
-        if not match:
+    for match in matches:
+        index = next_clip_id(match.group(1).lower())
+        if index is None:
+            continue
+        path = clip_path(index)
+        if path and os.path.isfile(path):
+            clip_id = index
             break
-        tag = match.group(1).lower()
-        if clip_id is None:
-            index = next_clip_id(tag)
-            path = clip_path(index) if index is not None else None
-            if path and os.path.isfile(path):
-                clip_id = index
-        text = text[:match.start()].rstrip()
+
+    # Reverse order keeps the earlier matches' offsets valid.
+    for match in reversed(matches):
+        text = _strip_marker(text, match.start(), match.end())
     return text, clip_id

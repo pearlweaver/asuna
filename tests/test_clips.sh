@@ -177,16 +177,33 @@ check("an unknown tag is stripped too", text == "Hm", repr(text))
 check("an unknown tag yields no clip", cid is None, cid)
 text, cid = clips.extract_reaction("no tag here")
 check("plain text is untouched", (text, cid) == ("no tag here", None), (text, cid))
-text, cid = clips.extract_reaction("[[reaction:greeting]] is not at the end")
-check("a tag that is not trailing is left alone",
-      text == "[[reaction:greeting]] is not at the end" and cid is None, (text, cid))
+text, cid = clips.extract_reaction("She laughed. [[reaction:laugh]] Then she left.")
+check("a mid-message known tag is stripped",
+      text == "She laughed. Then she left.", repr(text))
+check("a mid-message known tag yields a clip",
+      cid in clips.REACTION_TAGS["laugh"], cid)
+text, cid = clips.extract_reaction("Hm [[reaction:nonsense]] more words")
+check("an unknown marker mid-message is stripped", text == "Hm more words", repr(text))
+check("an unknown marker mid-message yields no clip", cid is None, cid)
 text, cid = clips.extract_reaction("Done.\n[[reaction:thanks]]\n")
 check("a tag on its own final line is stripped",
       text == "Done." and cid in clips.REACTION_TAGS["thanks"], (text, cid))
 text, cid = clips.extract_reaction("Two [[reaction:laugh]] [[reaction:bye]]")
-check("two trailing tags leave no marker behind", text == "Two", repr(text))
-check("two trailing tags keep the last clip",
-      cid in clips.REACTION_TAGS["bye"], cid)
+check("two markers are both stripped", text == "Two", repr(text))
+check("two markers yield one clip, the first resolvable one",
+      cid in clips.REACTION_TAGS["laugh"], cid)
+text, cid = clips.extract_reaction(
+    "One [[reaction:nonsense]] two [[reaction:greeting]] three [[reaction:bye]]")
+check("every marker is stripped, known or not", text == "One two three", repr(text))
+check("the first RESOLVABLE marker wins over later ones",
+      cid in clips.REACTION_TAGS["greeting"], cid)
+text, cid = clips.extract_reaction("Hi [[reaction:greeting]] there")
+check("the marker's gap collapses to a single space", text == "Hi there", repr(text))
+check("no leftover double space", "  " not in text, repr(text))
+text, cid = clips.extract_reaction("Wait [[reaction:hmm]], really?")
+check("no space is left before punctuation", text == "Wait, really?", repr(text))
+text, cid = clips.extract_reaction("[[reaction:greeting]] Leading marker")
+check("a leading marker leaves no leading space", text == "Leading marker", repr(text))
 check("None is tolerated", clips.extract_reaction(None) == (None, None),
       clips.extract_reaction(None))
 
