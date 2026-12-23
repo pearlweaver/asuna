@@ -7540,6 +7540,41 @@
       return CALL_EVENT_CLIPS[event] || null;
     }
 
+    // The two floating call menus (Emotes / Reactions) and what each item
+    // forces. Pure so the node tests can pin contents and actions without a
+    // DOM: [kind] is "emotes" or "reactions", [emotes] is the avatar page's
+    // own gesture list and [reactionTags] the daemon's tag vocabulary.
+    function callMenuModel(kind, emotes, reactionTags) {
+      const isReactions = kind === "reactions";
+      const items = isReactions ? reactionTags : emotes;
+      return {
+        title: isReactions ? "Reactions" : "Emotes",
+        items: Array.isArray(items)
+          ? items.filter((item) => typeof item === "string")
+          : [],
+        empty: isReactions
+          ? "No reactions available"
+          : "No emotes - the avatar is not ready",
+      };
+    }
+
+    // What picking an item forces: a gesture sent to the avatar page, or a
+    // reaction clip played through the companion's player right now. Null
+    // for anything the menu should never have offered.
+    function callMenuAction(kind, item) {
+      if (typeof item !== "string" || !item) return null;
+      if (kind === "reactions") {
+        // The tag becomes a URL segment: the daemon's route only accepts
+        // lowercase letters, and so does this.
+        if (!/^[a-z]{3,24}$/.test(item)) return null;
+        return { type: "reaction", clip: "/api/clip/tag/" + item };
+      }
+      // Emote names are lowercase words too (the page ignores an unknown
+      // one, but the menu never offers anything else).
+      if (!/^[a-z]{2,24}$/.test(item)) return null;
+      return { type: "emote", method: "emote", args: [item] };
+    }
+
     // Plays one lifecycle clip through whichever player can: the avatar when
     // it works (her mouth moves), the companion's clip player otherwise. It
     // never waits and never rejects - a failed greeting or farewell is
@@ -7751,6 +7786,8 @@
     window.playCallEvent = playCallEvent;
     window.avatarPlaybackEvent = avatarPlaybackEvent;
     window.renderCallReply = renderCallReply;
+    window.callMenuModel = callMenuModel;
+    window.callMenuAction = callMenuAction;
     // [call-pure-end]
 
     // ---- the call view's DOM ----
@@ -7766,6 +7803,80 @@
     const callElevateEl = document.getElementById("callElevate");
     const callMuteBtn = document.getElementById("callMute");
     const callHangupBtn = document.getElementById("callHangup");
+    const callEmotesBtn = document.getElementById("callEmotes");
+    const callReactionsBtn = document.getElementById("callReactions");
+    const callMenuEl = document.getElementById("callMenu");
+    const callMenuTitleEl = document.getElementById("callMenuTitle");
+    const callMenuItemsEl = document.getElementById("callMenuItems");
+    const callMenuCloseBtn = document.getElementById("callMenuClose");
+
+    // The avatar page's gesture vocabulary (from its ready message) and the
+    // daemon's reaction tags (fetched once per page from /api/reactions).
+    let callAvatarEmotes = [];
+    let callReactionTags = null;
+
+    function hideCallMenu() {
+      if (callMenuEl) callMenuEl.hidden = true;
+    }
+
+    // Fills the floating menu from the pure model and binds each item to its
+    // forced action. Emotes go to the avatar page; reactions play the clip
+    // through the companion's player immediately.
+    function openCallMenu(kind) {
+      if (!callMenuEl) return;
+      const model = callMenuModel(kind, callAvatarEmotes, callReactionTags || []);
+      callMenuTitleEl.textContent = model.title;
+      callMenuItemsEl.replaceChildren();
+      if (!model.items.length) {
+        const empty = document.createElement("p");
+        empty.className = "call-menu-empty";
+        empty.textContent = model.empty;
+        callMenuItemsEl.appendChild(empty);
+      }
+      for (const item of model.items) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "call-menu-item";
+        button.textContent = item;
+        button.addEventListener("click", () => {
+          const action = callMenuAction(kind, item);
+          hideCallMenu();
+          if (!action) return;
+          if (action.type === "reaction") playClip(action.clip);
+          else callAvatarSend(action.method, action.args);
+        });
+        callMenuItemsEl.appendChild(button);
+      }
+      callMenuEl.hidden = false;
+    }
+
+    async function loadCallReactionTags() {
+      if (callReactionTags) return callReactionTags;
+      try {
+        const res = await fetch(CONFIG.ENDPOINT + "/api/reactions", {
+          headers: { Authorization: "Bearer " + authToken },
+        });
+        if (!res.ok) throw new Error("reactions fetch failed");
+        const body = await res.json();
+        callReactionTags = Array.isArray(body.tags) ? body.tags : [];
+      } catch (e) {
+        callReactionTags = [];
+      }
+      return callReactionTags;
+    }
+
+    if (callEmotesBtn) {
+      callEmotesBtn.addEventListener("click", () => openCallMenu("emotes"));
+    }
+    if (callReactionsBtn) {
+      callReactionsBtn.addEventListener("click", async () => {
+        await loadCallReactionTags();
+        openCallMenu("reactions");
+      });
+    }
+    if (callMenuCloseBtn) {
+      callMenuCloseBtn.addEventListener("click", hideCallMenu);
+    }
 
     // The one live call, or null. One at a time on purpose: the mic and the
     // speaker are shared, and two calls would talk over each other.
@@ -7830,6 +7941,11 @@
       if (!message || typeof message !== "object") return;
       if (message.type === "ready") {
         callAvatarReady = true;
+        // The page owns its gesture vocabulary: the Emotes menu lists
+        // exactly what this bundle can play.
+        callAvatarEmotes = Array.isArray(message.emotes)
+          ? message.emotes.filter((name) => typeof name === "string")
+          : [];
         callAvatarSend("setToken", [authToken]);
         if (call) call.onAvatarReady();
         // The iframe renders even while the call view is hidden; stop the
@@ -7861,6 +7977,7 @@
     // NOT tear the controller down - dispose() does that and calls this.
     function closeCallView() {
       callView.hidden = true;
+      hideCallMenu();
       callBtn.setAttribute("aria-pressed", "false");
       callPromptEl.textContent = "";
       callElevateEl.hidden = true;

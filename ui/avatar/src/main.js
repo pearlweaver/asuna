@@ -255,6 +255,8 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("pagehide", dispose);
 
-post({ type: "ready" });
+// The emote names ride along with ready so the host's Emotes menu lists
+// exactly the gestures this bundle can play - never a hard-coded copy.
+post({ type: "ready", emotes: EMOTE_NAMES });
 if (initScene()) start();
 else showFallback(new Error("WebGL is unavailable"));

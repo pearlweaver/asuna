@@ -32,6 +32,10 @@ abstract class CallAvatar {
 
   /// Stops playback and the mouth immediately.
   void stop();
+
+  /// Plays a named emote (a gesture) on the avatar; unknown names are a
+  /// no-op on the page.
+  void emote(String name);
 }
 
 /// A [CallAvatar] for platforms without a WebView: commands are dropped and
@@ -54,6 +58,9 @@ class UnsupportedCallAvatar implements CallAvatar {
 
   @override
   void stop() {}
+
+  @override
+  void emote(String name) {}
 }
 
 /// The pure wire protocol between the call and the avatar page.
@@ -76,6 +83,8 @@ abstract final class AvatarBridge {
       '$api.play(${jsonEncode(clipPath)}, ${jsonEncode(id)})';
 
   static String stop() => '$api.stop()';
+
+  static String emote(String name) => '$api.emote(${jsonEncode(name)})';
 
   /// Decodes one raw channel message, or null when it is not a JSON object.
   static Map<String, dynamic>? parseMessage(String raw) {
@@ -190,6 +199,9 @@ class WebViewAvatar implements CallAvatar {
 
   @override
   void stop() => _send(AvatarBridge.stop());
+
+  @override
+  void emote(String name) => _send(AvatarBridge.emote(name));
 
   /// Closes the event stream; called when the call screen is disposed.
   void dispose() => _messages.close();

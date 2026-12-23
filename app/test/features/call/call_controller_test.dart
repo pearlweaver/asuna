@@ -151,6 +151,9 @@ class _FakeAvatar implements CallAvatar {
   @override
   void stop() => commands.add('stop');
 
+  @override
+  void emote(String name) => commands.add('emote:$name');
+
   Future<void> close() => _events.close();
 }
 
@@ -1329,6 +1332,38 @@ void main() {
     await pump();
 
     expect(recorder.cancelCalls, 1);
+  });
+
+  test('the Emotes menu follows the avatar and forces the gesture', () async {
+    await call.start(tier: 1);
+    clips.finish(); // greeting
+    await pump();
+    avatar.emit({'type': 'ready', 'emotes': ['wave', 'nod', 7]});
+    await pump();
+    expect(call.emotes, ['wave', 'nod'], reason: 'the page\'s own list, strings only');
+
+    call.playEmote('wave');
+    await pump();
+    expect(avatar.commands, contains('emote:wave'));
+  });
+
+  test('a forced reaction plays through the clip player; a bad tag never does',
+      () async {
+    await call.start(tier: 1);
+    clips.finish(); // greeting
+    await pump();
+    clips.clips.clear();
+
+    call.playReaction('greeting');
+    await pump();
+    expect(clips.clips, ['/api/clip/tag/greeting']);
+
+    // The tag reaches a URL: anything but lowercase letters is refused.
+    for (final bad in ['../secret', 'A B', 'x', '', 'tag/../up']) {
+      call.playReaction(bad);
+    }
+    await pump();
+    expect(clips.clips, ['/api/clip/tag/greeting']);
   });
 
   test('disposing while a turn runs interrupts the daemon', () async {

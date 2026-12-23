@@ -5324,6 +5324,87 @@
       gap: var(--space-7);
     }
 
+    /* The Emotes/Reactions row and its floating menu. The menu overlays the
+       lower part of the call (above the controls) instead of pushing the
+       layout around, and its items wrap so a long tag list stays usable. */
+    .call-menus {
+      gap: var(--space-4);
+    }
+
+    .call-menu-btn {
+      min-width: 110px;
+    }
+
+    .call-menu {
+      position: absolute;
+      left: 50%;
+      bottom: 22%;
+      transform: translateX(-50%);
+      z-index: var(--z-dropdown);
+      width: min(520px, 88vw);
+      max-height: 46vh;
+      display: flex;
+      flex-direction: column;
+      background: var(--popover);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-lg);
+      padding: var(--space-4);
+      gap: var(--space-3);
+    }
+
+    .call-menu-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-3);
+    }
+
+    .call-menu-title {
+      font-family: var(--font-sans);
+      font-size: var(--text-md);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--popover-foreground);
+    }
+
+    .call-menu-close {
+      font-family: var(--font-sans);
+      font-size: var(--text-sm);
+      color: var(--muted-foreground);
+    }
+
+    .call-menu-items {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-2);
+      overflow-y: auto;
+      min-height: 0;
+    }
+
+    .call-menu-item {
+      font: inherit;
+      font-size: var(--text-sm);
+      padding: 6px 12px;
+      color: var(--popover-foreground);
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-full);
+      cursor: pointer;
+    }
+
+    .call-menu-item:hover,
+    .call-menu-item:focus-visible {
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
+    .call-menu-empty {
+      margin: 0;
+      font-size: var(--text-sm);
+      color: var(--muted-foreground);
+    }
+
     .call-btn[aria-pressed="true"] {
       color: var(--primary);
       border-color: var(--primary);

@@ -17,7 +17,9 @@ import 'package:asuna/ui/widgets/tier_badge.dart';
 
 import 'avatar_webview.dart';
 import 'call_controller.dart';
+import 'call_menus.dart';
 import 'call_platform.dart';
+import 'reactions.dart';
 import 'overlay/call_overlay_channel.dart';
 import 'overlay/call_overlay_host.dart';
 import 'overlay/call_overlay_permission_card.dart';
@@ -715,27 +717,84 @@ class _CallScreenState extends ConsumerState<CallScreen>
     }
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 8,
         children: [
-          Expanded(
-            child: _CallAction(
-              actionKey: const ValueKey('call-mute'),
-              label: 'MUTE',
-              color: _call.muted ? sao.danger : sao.muted,
-              onTap: () => unawaited(_call.toggleMute()),
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: _CallAction(
+                  actionKey: const ValueKey('call-emotes'),
+                  label: 'EMOTES',
+                  color: sao.muted,
+                  onTap: () => unawaited(_openEmotes()),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _CallAction(
+                  actionKey: const ValueKey('call-reactions'),
+                  label: 'REACTIONS',
+                  color: sao.muted,
+                  onTap: () => unawaited(_openReactions()),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _CallAction(
-              actionKey: const ValueKey('call-hangup'),
-              label: 'HANG UP',
-              color: sao.danger,
-              onTap: () => unawaited(_call.hangUp()),
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: _CallAction(
+                  actionKey: const ValueKey('call-mute'),
+                  label: 'MUTE',
+                  color: _call.muted ? sao.danger : sao.muted,
+                  onTap: () => unawaited(_call.toggleMute()),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _CallAction(
+                  actionKey: const ValueKey('call-hangup'),
+                  label: 'HANG UP',
+                  color: sao.danger,
+                  onTap: () => unawaited(_call.hangUp()),
+                ),
+              ),
+            ],
           ),
         ],
       ),
+    );
+  }
+
+  /// The floating Emotes menu: the avatar page's own gesture list.
+  Future<void> _openEmotes() async {
+    final emotes = _call.emotes;
+    await showCallMenu(
+      context,
+      title: 'Emotes',
+      items: emotes,
+      emptyLabel: 'No emotes - the avatar is not ready',
+      onSelected: _call.playEmote,
+    );
+  }
+
+  /// The floating Reactions menu: the daemon's tag vocabulary, fetched live.
+  Future<void> _openReactions() async {
+    List<String> tags;
+    try {
+      tags = await ref.read(reactionTagsProvider.future);
+    } catch (_) {
+      tags = const [];
+    }
+    if (!mounted) return;
+    await showCallMenu(
+      context,
+      title: 'Reactions',
+      items: tags,
+      emptyLabel: 'Reactions unavailable - is the daemon reachable?',
+      onSelected: _call.playReaction,
     );
   }
 

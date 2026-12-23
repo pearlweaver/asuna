@@ -85,6 +85,18 @@ class _FakeCall extends ChangeNotifier implements CallController {
   bool get avatarFailed => true;
 
   @override
+  List<String> get emotes => const ['wave', 'nod'];
+
+  final List<String> emotesPlayed = [];
+  final List<String> reactionsPlayed = [];
+
+  @override
+  void playEmote(String name) => emotesPlayed.add(name);
+
+  @override
+  void playReaction(String tag) => reactionsPlayed.add(tag);
+
+  @override
   String? get endReason => _state == CallState.ended ? 'hung up' : null;
 
   @override
@@ -473,5 +485,32 @@ void main() {
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     expect(call.lifecycle.last, AppLifecycleState.resumed);
+  });
+
+  testWidgets('the Emotes menu lists the avatar\'s emotes and forces one', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_screen(call));
+
+    await tester.tap(find.byKey(const ValueKey('call-emotes')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('call-menu-Emotes')), findsOneWidget);
+    expect(find.byKey(const ValueKey('call-menu-item-wave')), findsOneWidget);
+    expect(find.byKey(const ValueKey('call-menu-item-nod')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('call-menu-item-nod')));
+    await tester.pumpAndSettle();
+    expect(call.emotesPlayed, ['nod']);
+    expect(find.byKey(const ValueKey('call-menu-Emotes')), findsNothing);
+  });
+
+  testWidgets('the Reactions menu degrades to its reason when tags cannot '
+      'be loaded', (tester) async {
+    await tester.pumpWidget(_screen(call));
+
+    await tester.tap(find.byKey(const ValueKey('call-reactions')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('call-menu-Reactions')), findsOneWidget);
+    expect(find.byKey(const ValueKey('call-menu-empty')), findsOneWidget);
   });
 }

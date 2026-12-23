@@ -61,7 +61,7 @@ from .config import (
     ASUNA_VRM,
     VOICE_FILE_RE,
 )
-from .clips import CLIP_ID_RE, TAG_RE, clip_path, extract_reaction, resolve
+from .clips import CLIP_ID_RE, TAG_RE, ALLOWED_TAGS, clip_path, extract_reaction, resolve
 from .conversation import is_memory_worthy, process_message
 from .drive import (
     _drive_add_to_chat_extensions,
@@ -445,6 +445,15 @@ class CompanionHandler(BaseHTTPRequestHandler):
             if not self.check_auth():
                 return
             self.send_json(200, self._settings_payload())
+            return
+
+        if path == "/api/reactions":
+            # The reaction vocabulary the model may use and the call's
+            # Reactions menu lists. Private like the clips themselves; the
+            # tags are the daemon's own ALLOWED_TAGS, never a client copy.
+            if not self.check_auth():
+                return
+            self.send_json(200, {"tags": list(ALLOWED_TAGS)})
             return
 
         if path == "/api/session/check":

@@ -903,6 +903,21 @@
       </div>
       <div id="callPrompt" class="call-prompt"></div>
       <div id="callElevate" class="call-elevate" hidden></div>
+      <!-- Two floating menus of everything currently available: the avatar
+           page's own emote list and the daemon's reaction tags. Picking one
+           forces it immediately (a gesture on the avatar; a clip through the
+           companion's player). Filled and shown by the call JS. -->
+      <div id="callMenu" class="call-menu" role="menu" aria-label="Call actions" hidden>
+        <div class="call-menu-head">
+          <span id="callMenuTitle" class="call-menu-title"></span>
+          <button id="callMenuClose" class="btn btn-sm call-menu-close" type="button">Close</button>
+        </div>
+        <div id="callMenuItems" class="call-menu-items"></div>
+      </div>
+      <div class="call-controls call-menus">
+        <button id="callEmotes" class="btn btn-md call-menu-btn" type="button">Emotes</button>
+        <button id="callReactions" class="btn btn-md call-menu-btn" type="button">Reactions</button>
+      </div>
       <div class="call-controls">
         <button id="callMute" class="btn-icon btn-icon-lg call-mute" type="button" aria-label="Mute microphone"
           aria-pressed="false" title="Mute">

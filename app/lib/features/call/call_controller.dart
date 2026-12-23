@@ -184,6 +184,9 @@ class CallController extends ChangeNotifier {
 
   bool _avatarReady = false;
   bool _avatarFailed = false;
+
+  /// The avatar's own emote vocabulary, from its `ready` message.
+  List<String> _emotes = const [];
   ({String id, String clip})? _pendingClip;
   int _clipSeq = 0;
 
@@ -229,6 +232,13 @@ class CallController extends ChangeNotifier {
   /// Whether the avatar page failed, so reply clips play through the app's
   /// own clip player instead.
   bool get avatarFailed => _avatarFailed;
+
+  /// The emote names the avatar page announced in its `ready` message.
+  ///
+  /// The page owns its gesture vocabulary (ui/avatar/src/pure.js EMOTES), so
+  /// the Emotes menu is built from this - never from a hard-coded copy that
+  /// could drift from the bundle.
+  List<String> get emotes => _emotes;
 
   // --- the call's public moves -------------------------------------------
 
@@ -364,6 +374,34 @@ class CallController extends ChangeNotifier {
   ///
   /// [reason] is kept for the ended card and logged; the first reason wins,
   /// so a hang-up racing a 401 still says what happened first.
+  /// The shape a reaction tag must have before it reaches a URL: the same
+  /// lowercase-letters rule as the daemon's `GET /api/clip/tag/<tag>`.
+  static final RegExp reactionTagPattern = RegExp(r'^[a-z]{3,24}$');
+
+  /// Plays one emote on the avatar (the Emotes menu).
+  ///
+  /// The list came from the page itself ([emotes]); the page ignores an
+  /// unknown name, so this can never break the call.
+  void playEmote(String name) {
+    if (_disposed || name.isEmpty) return;
+    _avatar.emote(name);
+  }
+
+  /// Plays the reaction clip for [tag] now, through the clip player.
+  ///
+  /// This is the user's own choice (the Reactions menu), so the
+  /// clip-reactions setting - which gates model-chosen reactions - does not
+  /// apply. A tag is validated before it reaches the URL, and a failed clip
+  /// is silence: a reaction never breaks the call.
+  void playReaction(String tag) {
+    if (_disposed || !reactionTagPattern.hasMatch(tag)) return;
+    unawaited(
+      _fallbackPlayer
+          .playClip('/api/clip/tag/$tag')
+          .catchError((Object _) {}),
+    );
+  }
+
   Future<void> hangUp({String reason = 'hung up'}) async {
     if (_state == CallState.ended || _disposed) return;
     _end(reason);
@@ -469,6 +507,13 @@ class CallController extends ChangeNotifier {
     switch (message['type']) {
       case 'ready':
         _avatarReady = true;
+        final emotes = message['emotes'];
+        if (emotes is List) {
+          _emotes = [
+            for (final name in emotes)
+              if (name is String && name.isNotEmpty) name,
+          ];
+        }
         _avatar.setToken(_auth.state.token ?? '');
         _avatar.setState(_avatarStateFor(_state));
       case 'model-error':
