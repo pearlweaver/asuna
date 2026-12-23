@@ -226,6 +226,12 @@ for path in sorted((repo / "daemon").rglob("*")):
         for needle in ("PERLA_", "perla_companion", "Perla"):
             if needle in line:
                 legacy.append(f"{path.relative_to(repo)}:{lineno} contains {needle}")
+        # The three needles above are the specific old spellings; a bare
+        # `perla` in any casing catches the leftovers they miss (PerlaTTS,
+        # perla.env, ...). One entry per line, not one per needle.
+        if "perla" in line.lower() and not any(
+                needle in line for needle in ("PERLA_", "perla_companion", "Perla")):
+            legacy.append(f"{path.relative_to(repo)}:{lineno} contains perla (case-insensitive)")
 check(not legacy, "no legacy Perla names remain under daemon/", "; ".join(legacy[:10]))
 
 print(f"\n{len(modules)} module(s) checked")

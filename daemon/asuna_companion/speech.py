@@ -63,7 +63,7 @@ def _speak_code_span(text):
     """Say an inline code span as words.
 
     Piper mangles the raw form badly: ASUNA_TURN_TIMEOUT comes out as
-    "P E R L A underscore T U R N...", and slash-heavy paths trip odd
+    "A S U N A underscore T U R N...", and slash-heavy paths trip odd
     pronunciations. So separators become words — / is "slash", the extension
     dot is "dot", and _/- between word characters are plain spaces.
     """
@@ -344,9 +344,9 @@ def _rvc_wav(wav):
     loopback-HTTP protocol as asuna-tts: raw WAV in, WAV out.
 
     None is the answer for EVERY failure - disabled, empty input, refused
-    connect, timeout, non-200, empty body - because this stage is an
-    enhancement, not the reply itself: the caller falls back to piper's WAV.
-    A conversion problem must never silence the turn or raise into the
+    connect, timeout, non-200, empty or non-WAV body - because this stage is
+    an enhancement, not the reply itself: the caller falls back to piper's
+    WAV. A conversion problem must never silence the turn or raise into the
     request handler.
     """
     if not wav or not ASUNA_RVC_ENABLED:
@@ -364,6 +364,12 @@ def _rvc_wav(wav):
         return None
     if not converted:
         _warn_rvc_unreachable("empty response body")
+        return None
+    # A 200 whose body is not a WAV is as broken as a 500: the muxer would fail
+    # on it later, or worse, publish garbage as the reply's audio. RIFF is the
+    # WAV container's magic, so anything else falls back to piper here.
+    if not converted.startswith(b"RIFF"):
+        _warn_rvc_unreachable("response body is not a WAV")
         return None
     return converted
 

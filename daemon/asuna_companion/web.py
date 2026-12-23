@@ -139,13 +139,15 @@ class CompanionHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def send_file(self, path, content_type):
+    def send_file(self, path, content_type, cache_control=None):
         try:
             with open(path, "rb") as f:
                 data = f.read()
             self.send_response(200)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(data)))
+            if cache_control:
+                self.send_header("Cache-Control", cache_control)
             self.end_headers()
             self.wfile.write(data)
         except FileNotFoundError:
@@ -260,7 +262,10 @@ class CompanionHandler(BaseHTTPRequestHandler):
         if path == "/api/avatar/vrm":
             if not self.check_auth():
                 return
-            self.send_file(ASUNA_VRM, "model/gltf-binary")
+            # no-cache, not no-store: the model is big and may be re-fetched
+            # after a re-deploy, so let it be revalidated rather than cached
+            # blind. Single user, so the simplest header is enough.
+            self.send_file(ASUNA_VRM, "model/gltf-binary", "no-cache")
             return
 
         if path.startswith("/api/voice/"):

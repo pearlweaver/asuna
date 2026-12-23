@@ -36,6 +36,16 @@ if [ ! -f "$SERVER" ]; then
 fi
 ok "tools/asuna-rvc-server.py exists"
 
+# The inference package must at least parse. py_compile only compiles source;
+# it never imports torch, so this stays cheap on a machine without it. The
+# bytecode cache is redirected into the work dir to keep the repo clean.
+if compile_out=$(PYTHONPYCACHEPREFIX="$WORK/pycache" python3 -m py_compile \
+    "$REPO"/tools/asuna_rvc/*.py "$REPO"/tools/asuna_rvc/_rvc/*.py 2>&1); then
+  ok "tools/asuna_rvc compiles without importing torch"
+else
+  bad "tools/asuna_rvc compiles without importing torch" "$compile_out"
+fi
+
 # --- stub inference module --------------------------------------------------
 STUB="$WORK/stub"
 mkdir -p "$STUB/asuna_rvc"
@@ -173,11 +183,10 @@ for line in open(sys.argv[1]):
     events.append((float(stamp), event))
 events.sort()
 kinds = [event for _, event in events]
-assert kinds == ["enter", "exit", "enter", "exit"], kinds
 # The second request must not enter before the first has left: the server
 # holds a lock across conversion. Without one both enters happen up front
 # and this ordering is ["enter", "enter", "exit", "exit"].
-assert events[2][0] >= events[1][0] - 0.01, events
+assert kinds == ["enter", "exit", "enter", "exit"], kinds
 PY
 then
   ok "the second concurrent request waits for the first (lock)"

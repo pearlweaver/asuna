@@ -33,7 +33,7 @@
     // ---------- Custom avatar (asuna.jpg) ----------
     // Unauthenticated probe — the server serves this without auth since a
     // profile picture isn't sensitive, and the browser's own favicon fetch
-    // can't carry an Authorization header anyway. Falls back to the "P"
+    // can't carry an Authorization header anyway. Falls back to the "A"
     // mark (already in the markup) if the file isn't there.
     (function loadAvatar() {
       if (!CONFIG.ENDPOINT) return;
@@ -51,7 +51,7 @@
         if (favicon) favicon.href = avatarUrl;
       };
       probe.onerror = () => {
-        // No asuna.jpg deployed yet — keep the default "P" mark and SVG
+        // No asuna.jpg deployed yet — keep the default "A" mark and SVG
         // favicon already in the markup, no action needed.
       };
       probe.src = avatarUrl;
@@ -2339,17 +2339,18 @@
       const mark = document.createElement("div");
       mark.className = "welcome-mark";
       if (!CONFIG.ENDPOINT) {
-        mark.textContent = "P";
+        mark.textContent = "A";
       } else {
         // Render the avatar immediately — no waiting on the async loadAvatar
-        // probe, which used to leave a welcome card stuck on "P" when the
-        // card was painted before the probe's onload fired. If the avatar
-        // file genuinely isn't there, the img errors out and we fall back.
+        // probe, which used to leave a welcome card stuck on the monogram
+        // when the card was painted before the probe's onload fired. If the
+        // avatar file genuinely isn't there, the img errors out and we fall
+        // back.
         const img = document.createElement("img");
         img.src = CONFIG.ENDPOINT + CONFIG.AVATAR_PATH;
         img.alt = "Asuna";
         img.onerror = () => {
-          if (mark.contains(img)) mark.textContent = "P";
+          if (mark.contains(img)) mark.textContent = "A";
         };
         mark.appendChild(img);
       }
@@ -7215,15 +7216,18 @@
       let belowSince = null;
       let speechStart = null;
 
-      function finishUtterance() {
-        const endedOnSilence = belowSince !== null;
+      function finishUtterance(reason) {
+        // The reason is the branch that fired, not a guess from belowSince:
+        // the cap can fire while the last sample was below the threshold, and
+        // calling that "silence" would misreport a 60 s cut as a normal end.
+        const endedOnSilence = reason === "silence";
         const durationMs = endedOnSilence ? belowSince - speechStart : o.maxUtteranceMs;
         phase = "waiting";
         aboveSince = null;
         belowSince = null;
         speechStart = null;
         if (endedOnSilence && durationMs < o.minSpeechMs) return { type: "discard", durationMs };
-        return { type: "utterance", reason: endedOnSilence ? "silence" : "max", durationMs };
+        return { type: "utterance", reason, durationMs };
       }
 
       function push(sample) {
@@ -7263,8 +7267,8 @@
         if (rms > threshold) belowSince = null;
         else if (belowSince === null) belowSince = t;
 
-        if (t - speechStart >= o.maxUtteranceMs) return finishUtterance();
-        if (belowSince !== null && t - belowSince >= o.silenceEndMs) return finishUtterance();
+        if (t - speechStart >= o.maxUtteranceMs) return finishUtterance("cap");
+        if (belowSince !== null && t - belowSince >= o.silenceEndMs) return finishUtterance("silence");
         return null;
       }
 
@@ -7742,6 +7746,11 @@
           micSource = nodes.source;
           micAnalyser = nodes.analyser;
         } catch (e) {
+          // Release the stream: ensureMic() short-circuits on a non-null
+          // micStream, so keeping a failed one would leave Retry with a dead
+          // analyser and no way to re-open the mic.
+          micStream.getTracks().forEach((track) => track.stop());
+          micStream = null;
           dispatch({ type: "upload-failed", status: 0, message: "Couldn't open the microphone." });
           return;
         }

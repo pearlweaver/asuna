@@ -173,7 +173,8 @@ self-corrects.
 `prompts/tier1-instructions.md` is **Asuna's own runtime system prompt** — the Tier 1
 operational instructions, deployed to `~/.config/asuna/AGENTS.md` (the source
 is renamed here so that a root-level `AGENTS.md` in this repo is not mistaken
-for developer instructions; the deployed path is unchanged). It tells the
+for developer instructions; only the AGENTS.md filename stayed, the directory
+moved to `~/.config/asuna` with the rebrand). It tells the
 model what Asuna may and may not do. Editing it changes what the assistant is
 told, not what the code does. The same applies to `prompts/persona.md`
 (identity/voice) and `prompts/asuna-agent.md` (the OpenCode agent definition).

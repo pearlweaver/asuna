@@ -150,7 +150,7 @@ let
   # module we are going to run, with the PYTHONPATH the unit will use. If a
   # nixpkgs bump makes piper want a package we excluded — or moves python and
   # splits the site-packages path — this fails loudly at `rebuild-home`, not
-  # silently as a asuna-tts restart loop with a green test suite.
+  # silently as an asuna-tts restart loop with a green test suite.
   asunaTtsEnv = pkgs.runCommand "asuna-tts-env" { } ''
     site="${asunaTtsEnvRaw}/lib/${asunaTtsSite}/site-packages"
     if [ ! -d "$site" ]; then
@@ -261,8 +261,9 @@ in {
   # The SOURCE is tier1-instructions.md, not AGENTS.md: this repo is not the
   # deployed tree, and a root-level AGENTS.md here would be read as *developer*
   # instructions by any coding agent working on Asuna. The content is Asuna's
-  # runtime prompt, and the deployed path (~/.config/asuna/AGENTS.md) is the
-  # part that is fixed - it stays exactly as it was.
+  # runtime prompt. Of the old deployed path only the AGENTS.md filename
+  # stayed; the directory is ~/.config/asuna (it moved from ~/.config/perla
+  # with the rebrand).
   home.file.".config/asuna/AGENTS.md" = {
     force = true;
     source = ../prompts/tier1-instructions.md;

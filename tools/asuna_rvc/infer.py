@@ -104,7 +104,10 @@ class VoiceConverter:
         self.f0_mel_max = 1127 * np.log(1 + self.f0_max / 700)
         self._lock = threading.Lock()
 
-        self.assets_dir = assets.ensure_assets(Path(assets_dir) if assets_dir else None)
+        # Check the user's model/index BEFORE ensure_assets(): those two files
+        # come from YuukiAsuna.zip, not a download, so on an offline first run
+        # a missing model must be reported as such instead of after ~200 MB of
+        # HuBERT/rmvpe fetching.
         self.model_path = Path(model_path) if model_path else assets.model_path()
         self.index_path = Path(index_path) if index_path else assets.index_path()
         for path in (self.model_path, self.index_path):
@@ -114,6 +117,7 @@ class VoiceConverter:
                     "  YuukiAsuna.zip is unzipped into %s by the Nix activation; "
                     "check that the deployment ran." % (path, path.parent)
                 )
+        self.assets_dir = assets.ensure_assets(Path(assets_dir) if assets_dir else None)
 
         self.hubert = self._load_hubert()
         self.net_g, self.tgt_sr, self.if_f0, self.version = self._load_synthesizer(

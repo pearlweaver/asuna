@@ -58,14 +58,26 @@ def _download(url: str, destination: Path) -> None:
     """Fetch one file with curl; a failed download leaves no partial file."""
     destination.parent.mkdir(parents=True, exist_ok=True)
     partial = destination.with_suffix(destination.suffix + ".part")
-    result = subprocess.run(
-        [
-            "curl", "-L", "--fail", "--retry", "3", "--connect-timeout", "20",
-            "-o", str(partial), url,
-        ],
-        capture_output=True,
-        text=True,
-    )
+    try:
+        result = subprocess.run(
+            [
+                "curl", "-L", "--fail", "--retry", "3", "--connect-timeout", "20",
+                "-o", str(partial), url,
+            ],
+            capture_output=True,
+            text=True,
+        )
+    except OSError as e:
+        # curl missing (FileNotFoundError) or not executable: same clear
+        # message as a failed download, and `from None` so the OSError is not
+        # chained into the traceback.
+        partial.unlink(missing_ok=True)
+        raise RuntimeError(
+            "asuna-rvc: could not download %s\n"
+            "  curl: %s\n"
+            "  Connect once to the internet, or put the file at %s by hand."
+            % (url, e, destination)
+        ) from None
     if result.returncode != 0:
         partial.unlink(missing_ok=True)
         raise RuntimeError(

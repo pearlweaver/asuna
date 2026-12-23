@@ -138,7 +138,8 @@ PIPER_WAV = b"RIFF\x24\x00\x00\x00WAVEfmt piper-audio"
 
 
 def converted(body):
-    return b"RVC-CONVERTED:" + body
+    # RIFF-leading like a real WAV: _rvc_wav rejects a 200 body that is not.
+    return b"RIFF" + b"RVC-CONVERTED:" + body
 
 
 HITS = []
@@ -161,7 +162,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         if b"FORCE-SLOW" in body:
             time.sleep(2.0)
-        payload = converted(body)
+        if b"FORCE-GARBAGE" in body:
+            payload = b"this is not a wav"
+        elif b"FORCE-EMPTY" in body:
+            payload = b""
+        else:
+            payload = converted(body)
         try:
             self.send_response(200)
             self.send_header("Content-Type", "audio/wav")
@@ -273,6 +279,14 @@ check("a 500 response yields None", got is None, got)
 
 got = rvc(PIPER_WAV + b"FORCE-SLOW")
 check("a timeout yields None", got is None, got)
+
+# A 200 is not enough: the body has to be a WAV. Garbage would fail in the
+# muxer later (or be published as the reply's audio), so it falls back here.
+got, _ = quiet(rvc, PIPER_WAV + b"FORCE-GARBAGE")
+check("a 200 with a non-RIFF body yields None", got is None, got)
+
+got, _ = quiet(rvc, PIPER_WAV + b"FORCE-EMPTY")
+check("a 200 with an empty body yields None", got is None, got)
 
 ns["ASUNA_RVC_URL"] = DEAD_URL
 got = rvc(PIPER_WAV)

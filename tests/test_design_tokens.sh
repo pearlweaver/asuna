@@ -1127,7 +1127,7 @@ PY8
   ok "(8) your sent images stay thumbnails; Asuna's sent files stay rows"
 else
   bad "(8) your sent images stay thumbnails; Asuna's sent files stay rows" \
-      "a sent image is being flattened into a file row, or a Asuna file lost its row"
+      "a sent image is being flattened into a file row, or an Asuna file lost its row"
 fi
 
 # (2) Images are inserted ABOVE the other file row in a sent message.

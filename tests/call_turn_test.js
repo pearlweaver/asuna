@@ -119,7 +119,19 @@ run("utterance cap", () => {
   const utterances = events.filter((e) => e.type === "utterance");
   t("a continuous utterance auto-sends at 60 s", utterances.length, 1);
   t("the auto-sent utterance is capped at 60000 ms",
-    utterances[0] && [utterances[0].reason, utterances[0].durationMs], ["max", 60000]);
+    utterances[0] && [utterances[0].reason, utterances[0].durationMs], ["cap", 60000]);
+});
+
+run("cap after a dip", () => {
+  const { detector } = calibrate();
+  const events = [
+    ...feed(detector, 850, 60800, 0.2), // speech up to just before the cap
+    ...feed(detector, 60850, 60850, 0),  // the sample that hits the cap is silent
+  ];
+  const utterances = events.filter((e) => e.type === "utterance");
+  t("a cap firing after a silent sample is still one utterance", utterances.length, 1);
+  t("... and is labelled cap, not silence",
+    utterances[0] && [utterances[0].reason, utterances[0].durationMs], ["cap", 60000]);
 });
 
 run("continuity", () => {
