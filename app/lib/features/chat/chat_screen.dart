@@ -336,7 +336,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   Widget _header(AuthState auth) {
     final sao = context.sao;
-    final elevated = auth.elevated;
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       decoration: BoxDecoration(
@@ -355,16 +354,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             _CallButton(onTap: _openCall),
             const SizedBox(width: 10),
           ],
-          Text(
-            elevated ? 'FULL MODE' : 'STANDARD',
-            key: const ValueKey('auth-mode'),
-            style: TextStyle(
-              fontFamily: 'SAOUI',
-              fontSize: 9,
-              letterSpacing: 1,
-              color: elevated ? sao.selectionText : sao.muted,
-            ),
-          ),
         ],
       ),
     );

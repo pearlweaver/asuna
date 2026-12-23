@@ -432,9 +432,9 @@ void main() {
     expect(find.byKey(const ValueKey('composer-mic')), findsOneWidget);
   });
 
-  testWidgets('the header follows the published auth state', (tester) async {
+  testWidgets('the header never shows an auth mode label', (tester) async {
     await pumpChat(tester);
-    expect(find.text('STANDARD'), findsOneWidget);
+    expect(find.text('STANDARD'), findsNothing);
 
     final container = ProviderScope.containerOf(
       tester.element(find.byType(ChatScreen)),
@@ -444,8 +444,7 @@ void main() {
         .publish(const AuthState(elevated: true));
     await tester.pump();
 
-    expect(find.text('FULL MODE'), findsOneWidget);
-    expect(find.text('STANDARD'), findsNothing);
+    expect(find.text('FULL MODE'), findsNothing);
   });
 
   testWidgets('failed messages offer retry and dismiss; sent ones never do', (
