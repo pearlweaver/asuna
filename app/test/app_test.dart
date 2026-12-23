@@ -8,7 +8,7 @@ import 'package:http_mock_adapter/http_mock_adapter.dart';
 
 import 'package:asuna/app.dart';
 import 'package:asuna/core/api/api_client.dart';
-import 'package:asuna/core/audio/tts_player.dart';
+import 'package:asuna/core/audio/clip_player.dart';
 import 'package:asuna/core/auth/auth_controller.dart';
 import 'package:asuna/core/auth/local_token_source.dart';
 import 'package:asuna/core/auth/token_store.dart';
@@ -70,12 +70,9 @@ class _NoopNotificationBackend implements NotificationBackend {
   Future<void> cancel(int id) async {}
 }
 
-class _NoopTtsPlayer implements TtsPlayer {
+class _NoopClipPlayer implements ClipPlayer {
   @override
-  Future<void> speak({required String text, String? audioUrl}) async {}
-
-  @override
-  Future<void> playClip(String audioUrl) async {}
+  Future<void> playClip(String clipPath) async {}
 
   @override
   Future<void> stop() async {}
@@ -206,7 +203,7 @@ void main() {
           voiceRecorderProvider.overrideWithValue(
             const UnsupportedVoiceRecorder(),
           ),
-          ttsPlayerProvider.overrideWithValue(_NoopTtsPlayer()),
+          clipPlayerProvider.overrideWithValue(_NoopClipPlayer()),
         ],
         child: const AsunaApp(),
       ),

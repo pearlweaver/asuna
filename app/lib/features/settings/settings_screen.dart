@@ -140,7 +140,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ref.read(settingsNotifierProvider).copyWith(themeMode: mode),
   );
 
-  Future<void> _toggleTts() {
+  Future<void> _toggleVoiceAutoplay() {
     final current = ref.read(settingsNotifierProvider);
     return _saveSettings(current.copyWith(ttsAutoplay: !current.ttsAutoplay));
   }
@@ -299,9 +299,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       _block('Voice and alerts', [
                         SaoSelectionRow(
                           key: const ValueKey('tts-autoplay'),
-                          label: 'TTS autoplay',
+                          label: 'Voice autoplay',
                           trailing: _OnOff(settings.ttsAutoplay),
-                          onTap: _toggleTts,
+                          onTap: _toggleVoiceAutoplay,
                         ),
                         SaoSelectionRow(
                           key: const ValueKey('notifications'),

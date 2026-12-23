@@ -13,7 +13,8 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 /// The call controller talks to this interface, never to a WebView, so the
 /// state machine is testable without a platform view. On Android it is backed
 /// by [WebViewAvatar]; where no WebView exists (Linux) the call runs with
-/// [UnsupportedCallAvatar] and every reply uses the app's own TTS playback.
+/// [UnsupportedCallAvatar] and every reply clip plays through the app's own
+/// clip player.
 abstract class CallAvatar {
   /// Events pushed by the page (`ready`, `model-loaded`, `model-error`,
   /// `page-error`, `playback-ended`, `playback-error`), already decoded.
@@ -26,15 +27,16 @@ abstract class CallAvatar {
   /// `listening`, `thinking`, `speaking` or `idle`.
   void setState(String state);
 
-  /// Plays a daemon audio clip ([audioPath]) and reports back with [id].
-  void play(String audioPath, String id);
+  /// Plays a daemon voice clip ([clipPath]) and reports back with [id].
+  void play(String clipPath, String id);
 
   /// Stops playback and the mouth immediately.
   void stop();
 }
 
 /// A [CallAvatar] for platforms without a WebView: commands are dropped and
-/// the page never reports anything, so the call falls back to TTS.
+/// the page never reports anything, so the call falls back to the app's clip
+/// player.
 class UnsupportedCallAvatar implements CallAvatar {
   const UnsupportedCallAvatar();
 
@@ -48,7 +50,7 @@ class UnsupportedCallAvatar implements CallAvatar {
   void setState(String state) {}
 
   @override
-  void play(String audioPath, String id) {}
+  void play(String clipPath, String id) {}
 
   @override
   void stop() {}
@@ -72,8 +74,8 @@ abstract final class AvatarBridge {
   static String setState(String state) =>
       '$api.setState(${jsonEncode(state)})';
 
-  static String play(String audioPath, String id) =>
-      '$api.play(${jsonEncode(audioPath)}, ${jsonEncode(id)})';
+  static String play(String clipPath, String id) =>
+      '$api.play(${jsonEncode(clipPath)}, ${jsonEncode(id)})';
 
   static String stop() => '$api.stop()';
 
@@ -127,7 +129,8 @@ class WebViewAvatar implements CallAvatar {
     if (parsed != null) _messages.add(parsed);
   }
 
-  /// Reports a page that could not load, so the call falls back to TTS.
+  /// Reports a page that could not load, so the call falls back to the app's
+  /// clip player.
   void handlePageError(String error) {
     _messages.add({'type': 'page-error', 'error': error});
   }
@@ -149,8 +152,8 @@ class WebViewAvatar implements CallAvatar {
   void setState(String state) => _send(AvatarBridge.setState(state));
 
   @override
-  void play(String audioPath, String id) =>
-      _send(AvatarBridge.play(audioPath, id));
+  void play(String clipPath, String id) =>
+      _send(AvatarBridge.play(clipPath, id));
 
   @override
   void stop() => _send(AvatarBridge.stop());
@@ -162,8 +165,8 @@ class WebViewAvatar implements CallAvatar {
 /// The daemon base URL with trailing slashes removed.
 ///
 /// `<serverUrl>/call` with a trailing slash would be `//call`, which the
-/// daemon answers with 404 - and the call would then degrade to TTS with no
-/// visible reason.
+/// daemon answers with 404 - and the call would then degrade to the app's
+/// clip player with no visible reason.
 String avatarBaseUrl(String serverUrl) => serverUrl.replaceFirst(RegExp(r'/+$'), '');
 
 /// Hosts the daemon's avatar page in a WebView and binds it to [avatar].

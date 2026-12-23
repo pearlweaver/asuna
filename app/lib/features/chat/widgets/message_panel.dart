@@ -42,7 +42,7 @@ class MessagePanel extends StatelessWidget {
   /// Opens this sent file's contents.
   final ValueChanged<SentFile>? onOpenFile;
 
-  /// Plays this audio URL.
+  /// Plays this voice URL (the user's own recording).
   final ValueChanged<String>? onPlayAudio;
 
   @override
@@ -148,10 +148,11 @@ class MessagePanel extends StatelessWidget {
     );
   }
 
-  /// Long-press menu: copy the text, and play the turn's audio when there is
-  /// one (the audio tag is gone from the transcript itself).
+  /// Long-press menu: copy the text, and replay the user's own recording of
+  /// the turn when there is one. Authentic reply clips have no replay button -
+  /// they play once when the reply arrives.
   Future<void> _openContextMenu(BuildContext context) async {
-    final audio = message.audioUrl ?? message.voiceUrl;
+    final voice = message.voiceUrl;
     await showSaoWindow<void>(
       context,
       title: 'Message',
@@ -168,13 +169,13 @@ class MessagePanel extends StatelessWidget {
               Navigator.of(context).pop();
             },
           ),
-          if (audio != null)
+          if (voice != null)
             SaoSelectionRow(
-              key: const ValueKey('message-play-audio'),
-              label: 'Play audio',
+              key: const ValueKey('message-play-voice'),
+              label: 'Play voice',
               onTap: () {
                 Navigator.of(context).pop();
-                onPlayAudio?.call(audio);
+                onPlayAudio?.call(voice);
               },
             ),
         ],

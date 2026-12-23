@@ -5,8 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:asuna/core/audio/clip_player.dart';
 import 'package:asuna/core/audio/sfx.dart';
-import 'package:asuna/core/audio/tts_player.dart';
 import 'package:asuna/core/auth/auth_controller.dart';
 import 'package:asuna/core/providers.dart';
 import 'package:asuna/core/settings/settings_repository.dart';
@@ -29,7 +29,7 @@ import 'widgets/message_panel.dart';
 /// The interactive prompts are not mounted here - the shell shows the
 /// `PromptWindow` globally above every destination - but this screen owns the
 /// live chat state and every action a turn needs (send, stop, retry, mic and
-/// TTS).
+/// clip playback).
 class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen({super.key});
 
@@ -38,7 +38,7 @@ class ChatScreen extends ConsumerStatefulWidget {
 }
 
 class _ChatScreenState extends ConsumerState<ChatScreen> {
-  /// Ids already handled by the TTS hook, so a rebuilt state never re-speaks.
+  /// Ids already handled by the clip hook, so a rebuilt state never replays.
   final Set<String> _seen = {};
 
   /// The controller the listener was attached to (removed on dispose).
@@ -83,7 +83,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   void _stop() {
-    unawaited(ref.read(ttsPlayerProvider).stop());
+    unawaited(ref.read(clipPlayerProvider).stop());
     if (_speaking) setState(() => _speaking = false);
     unawaited(
       ref
@@ -93,7 +93,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   /// Marks [tier]'s transcript as already handled, so switching to it never
-  /// speaks its old audio replies.
+  /// plays its old reply clips.
   void _markSeen(int tier) {
     _seen.addAll(
       ref
@@ -178,7 +178,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   void _playAudio(String url) =>
-      unawaited(ref.read(ttsPlayerProvider).playClip(url));
+      unawaited(ref.read(clipPlayerProvider).playClip(url));
 
   /// Opens the hands-free call. Android only: the Linux build has no WebView
   /// and keeps its behaviour unchanged.
@@ -240,7 +240,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (mounted) setState(() => _recording = false);
   }
 
-  // --- text to speech -------------------------------------------------------
+  // --- voice playback -------------------------------------------------------
 
   void _onControllerChanged() {
     final messages = ref
@@ -248,27 +248,33 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         .state
         .messagesFor(ref.read(selectedTierProvider));
     for (final message in messages) {
-      if (_seen.add(message.id)) _speakIfAudio(message);
+      if (_seen.add(message.id)) _playClipIfAny(message);
     }
   }
 
-  /// Speaks a reply that came with audio, when autoplay is on.
-  void _speakIfAudio(ChatMessage message) {
+  /// Plays a reply's authentic clip once, when autoplay is on.
+  ///
+  /// A clip is a short voice line, not TTS: it is played once on arrival and
+  /// a failure is silent (the reply text is already on screen).
+  void _playClipIfAny(ChatMessage message) {
     if (message.role != MessageRole.assistant) return;
-    final audio = message.audioUrl ?? message.voiceUrl;
-    if (audio == null) return;
+    final clip = message.clipUrl;
+    if (clip == null) return;
     if (!ref.read(settingsRepositoryProvider).current.ttsAutoplay) return;
-    final tts = ref.read(ttsPlayerProvider);
+    final player = ref.read(clipPlayerProvider);
     setState(() => _speaking = true);
     unawaited(
-      tts.speak(text: message.text, audioUrl: audio).whenComplete(() {
-        if (mounted) setState(() => _speaking = false);
-      }),
+      player
+          .playClip(clip)
+          .catchError((Object _) {})
+          .whenComplete(() {
+            if (mounted) setState(() => _speaking = false);
+          }),
     );
   }
 
-  void _stopTts() {
-    unawaited(ref.read(ttsPlayerProvider).stop());
+  void _stopClip() {
+    unawaited(ref.read(clipPlayerProvider).stop());
     setState(() => _speaking = false);
   }
 
@@ -280,7 +286,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final auth = ref.watch(authStateProvider);
     final tier = ref.watch(selectedTierProvider);
     // Any selector (the chat tabs or the shell chrome) can switch the tier;
-    // whatever was already in the new transcript is old and must not speak.
+    // whatever was already in the new transcript is old and must not play.
     ref.listen(selectedTierProvider, (previous, next) {
       if (previous != next) _markSeen(next);
     });
@@ -341,7 +347,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           const SaoSectionLabel('Chat'),
           const Spacer(),
           if (_speaking) ...[
-            _TtsStop(onTap: _stopTts),
+            _ClipStop(onTap: _stopClip),
             const SizedBox(width: 10),
           ],
           if (auth.isAuthed &&
@@ -437,9 +443,9 @@ class _CallButton extends StatelessWidget {
   }
 }
 
-/// The ring that stops TTS playback, shown while a reply is being spoken.
-class _TtsStop extends StatelessWidget {
-  const _TtsStop({required this.onTap});
+/// The ring that stops clip playback, shown while a reply clip is playing.
+class _ClipStop extends StatelessWidget {
+  const _ClipStop({required this.onTap});
 
   final VoidCallback onTap;
 
@@ -447,7 +453,7 @@ class _TtsStop extends StatelessWidget {
   Widget build(BuildContext context) {
     final sao = context.sao;
     return GestureDetector(
-      key: const ValueKey('tts-stop'),
+      key: const ValueKey('clip-stop'),
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Container(
@@ -477,7 +483,8 @@ final voiceRecorderProvider = Provider<VoiceRecorder>(
   ),
 );
 
-/// Speaks assistant replies; wired at startup from the platform and API.
-final ttsPlayerProvider = Provider<TtsPlayer>(
-  (ref) => throw UnimplementedError('ttsPlayerProvider must be overridden'),
+/// Plays daemon clips (reply voice, stored recordings); wired at startup and
+/// overridden in tests.
+final clipPlayerProvider = Provider<ClipPlayer>(
+  (ref) => throw UnimplementedError('clipPlayerProvider must be overridden'),
 );

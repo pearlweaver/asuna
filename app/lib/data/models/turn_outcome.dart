@@ -9,7 +9,7 @@ class TurnReply extends TurnOutcome {
   const TurnReply({
     required this.text,
     this.image,
-    this.audio,
+    this.clip,
     this.file,
     this.transcript,
     this.voiceUrl,
@@ -17,9 +17,16 @@ class TurnReply extends TurnOutcome {
 
   final String text;
   final String? image;
-  final String? audio;
+
+  /// The authentic voice clip for this reply (`/api/clip/<id>`), when the
+  /// daemon resolved one.
+  final String? clip;
+
   final SentFile? file;
   final String? transcript;
+
+  /// The user's own recording of the turn (`/api/voice/<file>`), when the
+  /// turn came from a voice message.
   final String? voiceUrl;
 }
 
@@ -173,7 +180,7 @@ TurnOutcome parseTurnOutcome(Map<String, dynamic> json) {
   return TurnReply(
     text: (json['text'] as String?) ?? '',
     image: json['image'] as String?,
-    audio: json['audio'] as String?,
+    clip: json['clip'] as String?,
     file: file is Map<String, dynamic> ? SentFile.fromJson(file) : null,
     transcript: json['transcript'] as String?,
     voiceUrl: json['voice'] as String?,

@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:asuna/core/api/api_client.dart';
-import 'package:asuna/core/audio/tts_player.dart';
+import 'package:asuna/core/audio/clip_player.dart';
 import 'package:asuna/core/auth/auth_controller.dart';
 import 'package:asuna/core/auth/local_token_source.dart';
 import 'package:asuna/core/auth/token_store.dart';
@@ -55,7 +55,7 @@ Widget appWithFakes({
   List<String> historyDays = const [],
   List<HistoryEntry> historyEntries = const [],
   ApiClient? api,
-  TtsPlayer? tts,
+  ClipPlayer? clipPlayer,
   List<Override> overrides = const [],
 }) {
   final db = AppDatabase.forTesting(NativeDatabase.memory());
@@ -94,7 +94,7 @@ Widget appWithFakes({
       ),
       shellOnlineProvider.overrideWithValue(status),
       voiceRecorderProvider.overrideWithValue(const UnsupportedVoiceRecorder()),
-      ttsPlayerProvider.overrideWithValue(tts ?? _NoopTtsPlayer()),
+      clipPlayerProvider.overrideWithValue(clipPlayer ?? _NoopClipPlayer()),
       ...overrides,
     ],
     child: MaterialApp(theme: Sao.dark, home: const Shell()),
@@ -234,12 +234,9 @@ class _NoopNotificationBackend implements NotificationBackend {
   Future<void> cancel(int id) async {}
 }
 
-class _NoopTtsPlayer implements TtsPlayer {
+class _NoopClipPlayer implements ClipPlayer {
   @override
-  Future<void> speak({required String text, String? audioUrl}) async {}
-
-  @override
-  Future<void> playClip(String audioUrl) async {}
+  Future<void> playClip(String clipPath) async {}
 
   @override
   Future<void> stop() async {}

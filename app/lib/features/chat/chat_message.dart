@@ -128,7 +128,7 @@ class ChatMessage {
     required this.at,
     this.status = MessageStatus.sent,
     this.imageUrl,
-    this.audioUrl,
+    this.clipUrl,
     this.file,
     this.voiceUrl,
     this.call,
@@ -144,13 +144,14 @@ class ChatMessage {
   /// Image attached to (user) or sent by (assistant) this message.
   final String? imageUrl;
 
-  /// Audio the assistant generated for this reply.
-  final String? audioUrl;
+  /// The authentic voice clip the daemon attached to this reply.
+  final String? clipUrl;
 
   /// A file the assistant sent with this reply.
   final SentFile? file;
 
-  /// The assistant's spoken version of this reply, when the daemon made one.
+  /// The user's own voice recording of the message that produced this reply,
+  /// when it came from a voice message.
   final String? voiceUrl;
 
   /// Set when this message is a whole call's entry instead of a bubble.
@@ -164,7 +165,7 @@ class ChatMessage {
     DateTime? at,
     MessageStatus? status,
     Object? imageUrl = _unset,
-    Object? audioUrl = _unset,
+    Object? clipUrl = _unset,
     Object? file = _unset,
     Object? voiceUrl = _unset,
     Object? call = _unset,
@@ -179,9 +180,7 @@ class ChatMessage {
       imageUrl: identical(imageUrl, _unset)
           ? this.imageUrl
           : imageUrl as String?,
-      audioUrl: identical(audioUrl, _unset)
-          ? this.audioUrl
-          : audioUrl as String?,
+      clipUrl: identical(clipUrl, _unset) ? this.clipUrl : clipUrl as String?,
       file: identical(file, _unset) ? this.file : file as SentFile?,
       voiceUrl: identical(voiceUrl, _unset)
           ? this.voiceUrl

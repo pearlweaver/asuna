@@ -30,10 +30,10 @@ void main() {
       );
     });
 
-    test('play carries the audio path and the playback id', () {
+    test('play carries the clip path and the playback id', () {
       expect(
-        AvatarBridge.play('/api/audio/a.mp3', 'call-1'),
-        'AsunaAvatar.play("/api/audio/a.mp3", "call-1")',
+        AvatarBridge.play('/api/clip/12', 'call-1'),
+        'AsunaAvatar.play("/api/clip/12", "call-1")',
       );
     });
 

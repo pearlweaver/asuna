@@ -46,4 +46,37 @@ void main() {
     expect(find.text('You: hello'), findsOneWidget);
     expect(find.text('Asuna: hi there'), findsOneWidget);
   });
+
+  testWidgets('the long-press menu plays the user voice, never the reply clip', (
+    tester,
+  ) async {
+    final played = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: Sao.dark,
+        home: Scaffold(
+          body: MessagePanel(
+            ChatMessage(
+              id: 'a1',
+              role: MessageRole.assistant,
+              text: 'hi there',
+              tier: 1,
+              at: DateTime(2026, 12, 21, 10, 5),
+              clipUrl: '/api/clip/12',
+              voiceUrl: '/api/voice/user.wav',
+            ),
+            onPlayAudio: played.add,
+          ),
+        ),
+      ),
+    );
+
+    await tester.longPress(find.byKey(const ValueKey('message-a1')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Play voice'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('message-play-voice')));
+    await tester.pumpAndSettle();
+    expect(played, ['/api/voice/user.wav']);
+  });
 }

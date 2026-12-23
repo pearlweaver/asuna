@@ -192,15 +192,94 @@ void main() {
     expect(find.text('Tier 2 - Full Mode'), findsOneWidget);
   });
 
-  testWidgets('captions show the transcript and the reply', (tester) async {
+  testWidgets('the transcript stays in the caption line, the reply in the '
+      'popup', (tester) async {
     await tester.pumpWidget(_screen(call));
     call.emit(transcript: 'hello there', reply: 'Hi! How can I help?');
     await tester.pump();
 
     expect(find.byKey(const ValueKey('call-caption')), findsOneWidget);
     expect(find.textContaining('hello there'), findsOneWidget);
-    expect(find.byKey(const ValueKey('call-reply')), findsOneWidget);
+    expect(find.byKey(const ValueKey('call-reply-popup')), findsOneWidget);
     expect(find.textContaining('Hi! How can I help?'), findsOneWidget);
+  });
+
+  testWidgets('the reply popup is anchored low, centred and fitted', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(_screen(call));
+    call.emit(reply: 'Hi! How can I help?');
+    await tester.pump();
+
+    final popup = find.byKey(const ValueKey('call-reply-popup'));
+    expect(popup, findsOneWidget);
+
+    // Anchored at the bottom centre of the avatar stage.
+    final align = tester.widget<Align>(
+      find.ancestor(of: popup, matching: find.byType(Align)).first,
+    );
+    expect(align.alignment, Alignment.bottomCenter);
+
+    // Constrained to min(560, 86% of width) and 30% of the screen height.
+    final box = tester.widget<ConstrainedBox>(
+      find.byKey(const ValueKey('call-reply-popup-box')),
+    );
+    expect(box.constraints.maxWidth, lessThanOrEqualTo(560));
+    expect(box.constraints.maxWidth, lessThanOrEqualTo(800 * 0.86));
+    expect(box.constraints.maxHeight, lessThanOrEqualTo(600 * 0.30));
+  });
+
+  testWidgets('a long reply is capped by the popup and scrolls', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(_screen(call));
+    call.emit(
+      reply: List.filled(60, 'a whole line of a long reply').join('\n'),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('call-reply-scroll')), findsOneWidget);
+    final rect = tester.getRect(
+      find.byKey(const ValueKey('call-reply-popup')),
+    );
+    expect(
+      rect.height,
+      lessThanOrEqualTo(600 * 0.30 + 1),
+      reason: 'the popup never grows past its cap',
+    );
+  });
+
+  testWidgets('the popup is replaced on the next reply and dismissed on tap '
+      'or a new turn', (tester) async {
+    await tester.pumpWidget(_screen(call));
+    call.emit(reply: 'first reply');
+    await tester.pump();
+    expect(find.text('first reply'), findsOneWidget);
+
+    call.emit(reply: 'second reply');
+    await tester.pump();
+    expect(find.text('first reply'), findsNothing);
+    expect(find.text('second reply'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('call-reply-popup')));
+    await tester.pump();
+    expect(find.text('second reply'), findsNothing);
+
+    call.emit(reply: 'third reply');
+    await tester.pump();
+    expect(find.text('third reply'), findsOneWidget);
+
+    call.emit(state: CallState.thinking);
+    await tester.pump();
+    expect(find.text('third reply'), findsNothing);
   });
 
   testWidgets('a denied microphone shows the message and a retry', (

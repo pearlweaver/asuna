@@ -8,7 +8,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asuna/core/api/api_client.dart';
-import 'package:asuna/core/audio/tts_player.dart';
+import 'package:asuna/core/audio/clip_player.dart';
 import 'package:asuna/core/auth/auth_controller.dart';
 import 'package:asuna/core/connectivity/connectivity_controller.dart';
 import 'package:asuna/core/providers.dart';
@@ -38,18 +38,12 @@ class _RecordingApi extends ApiClient {
   }
 }
 
-/// Records what the shell asks the speech seam to play.
-class _RecordingTts implements TtsPlayer {
-  final List<({String text, String? audioUrl})> spoken = [];
+/// Records what the shell asks the clip player to play.
+class _RecordingClipPlayer implements ClipPlayer {
   final List<String> clips = [];
 
   @override
-  Future<void> speak({required String text, String? audioUrl}) async {
-    spoken.add((text: text, audioUrl: audioUrl));
-  }
-
-  @override
-  Future<void> playClip(String audioUrl) async => clips.add(audioUrl);
+  Future<void> playClip(String clipPath) async => clips.add(clipPath);
 
   @override
   Future<void> stop() async {}
@@ -87,7 +81,7 @@ void main() {
     List<String> historyDays = const [],
     List<HistoryEntry> historyEntries = const [],
     ApiClient? api,
-    TtsPlayer? tts,
+    ClipPlayer? clipPlayer,
     List<Override> overrides = const [],
   }) async {
     tester.view.physicalSize = size;
@@ -101,7 +95,7 @@ void main() {
         historyDays: historyDays,
         historyEntries: historyEntries,
         api: api,
-        tts: tts,
+        clipPlayer: clipPlayer,
         overrides: overrides,
       ),
     );
@@ -252,7 +246,7 @@ void main() {
     tester,
   ) async {
     final api = _RecordingApi();
-    final tts = _RecordingTts();
+    final clipPlayer = _RecordingClipPlayer();
     await pumpShell(
       tester,
       size: const Size(1400, 900),
@@ -269,7 +263,7 @@ void main() {
         ),
       ],
       api: api,
-      tts: tts,
+      clipPlayer: clipPlayer,
     );
 
     await tester.tap(find.byKey(const ValueKey('ring-2')));
@@ -279,8 +273,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('history-voice-turn.wav')));
     await tester.pump();
-    expect(tts.clips.single, '/api/voice/turn.wav');
-    expect(tts.spoken, isEmpty);
+    expect(clipPlayer.clips.single, '/api/voice/turn.wav');
 
     await tester.tap(find.byKey(const ValueKey('history-file-abc')));
     await tester.pumpAndSettle();

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -54,6 +55,10 @@ class _CallScreenState extends ConsumerState<CallScreen>
 
   final TextEditingController _elevationToken = TextEditingController();
 
+  /// The reply the user already dismissed (tapped away or superseded by the
+  /// next turn): the popup never shows it again.
+  String? _dismissedReply;
+
   @override
   void initState() {
     super.initState();
@@ -71,7 +76,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
         chat: ref.read(chatControllerProvider),
         recorder: ref.read(voiceRecorderProvider),
         avatar: avatar,
-        fallbackPlayer: ref.read(ttsPlayerProvider),
+        fallbackPlayer: ref.read(clipPlayerProvider),
       );
       final platform = ref.read(callPlatformProvider);
       _platform = platform;
@@ -121,6 +126,11 @@ class _CallScreenState extends ConsumerState<CallScreen>
   }
 
   void _onCallChanged() {
+    final reply = _call.lastReply;
+    // A new turn starts: its reply replaces the popup, so the old one goes.
+    if (_call.state == CallState.thinking && reply != null) {
+      _dismissedReply = reply;
+    }
     if (_call.state != CallState.ended) return;
     _releasePlatform();
     _popWhenEnded();
@@ -251,6 +261,9 @@ class _CallScreenState extends ConsumerState<CallScreen>
                         ),
                       ),
                     ),
+                  // Above the stop target: tapping the popup dismisses it and,
+                  // while she speaks, stops the clip in the same tap.
+                  if (_replyToShow != null) _replyPopup(_replyToShow!),
                 ],
               ),
             ),
@@ -294,23 +307,71 @@ class _CallScreenState extends ConsumerState<CallScreen>
               ),
             ),
           ],
-          if (_call.lastReply != null) ...[
-            const SizedBox(height: 3),
-            Text(
-              'ASUNA  ${_call.lastReply}',
-              key: const ValueKey('call-reply'),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontFamily: 'SAOUI',
-                fontSize: 11,
-                height: 1.3,
-                color: sao.text,
-              ),
-            ),
-          ],
         ],
       ),
+    );
+  }
+
+  /// The reply the popup should show: the latest one, until it is dismissed
+  /// or the next turn takes it away.
+  String? get _replyToShow {
+    final reply = _call.lastReply;
+    if (reply == null || reply.isEmpty) return null;
+    if (reply == _dismissedReply) return null;
+    if (_call.state == CallState.thinking) return null;
+    return reply;
+  }
+
+  /// The reply bubble over the avatar stage.
+  ///
+  /// Anchored to the bottom centre of the stage (her head and torso stay
+  /// clear), fitted to the text and capped at 30% of the screen height with
+  /// its own scroll, so even a long reply stays a readable bubble.
+  Widget _replyPopup(String reply) {
+    final sao = context.sao;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxWidth = math.min(560.0, constraints.maxWidth * 0.86);
+        final maxHeight = MediaQuery.sizeOf(context).height * 0.30;
+        return Align(
+          alignment: Alignment.bottomCenter,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+            child: GestureDetector(
+              key: const ValueKey('call-reply-popup'),
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                setState(() => _dismissedReply = reply);
+                if (_call.state == CallState.speaking) {
+                  unawaited(_call.tap());
+                }
+              },
+              child: ConstrainedBox(
+                key: const ValueKey('call-reply-popup-box'),
+                constraints: BoxConstraints(
+                  maxWidth: maxWidth,
+                  maxHeight: maxHeight,
+                ),
+                child: SaoPanel(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                  child: SingleChildScrollView(
+                    key: const ValueKey('call-reply-scroll'),
+                    child: Text(
+                      reply,
+                      style: TextStyle(
+                        fontFamily: 'SAOUI',
+                        fontSize: 13,
+                        height: 1.4,
+                        color: sao.text,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 

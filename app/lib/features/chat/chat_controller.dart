@@ -410,7 +410,7 @@ class ChatController extends ChangeNotifier {
           tier: pending.tier,
           at: _clock.now(),
           imageUrl: reply.image,
-          audioUrl: reply.audio,
+          clipUrl: reply.clip,
           file: reply.file,
           voiceUrl: reply.voiceUrl,
         ),

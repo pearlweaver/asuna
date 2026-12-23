@@ -179,10 +179,11 @@ class _DestinationHostState extends ConsumerState<_DestinationHost> {
 
   /// Replays a voice clip the daemon stored for a history exchange.
   ///
-  /// A replay is not TTS: it always plays the stored `/api/voice/<file>` URL
-  /// through the player's clip path, never the daemon-speaker `speak` path.
+  /// The clip is the user's own recording or an authentic reply line: always a
+  /// stored `/api/voice/<file>` URL through the clip player, never anything
+  /// synthesized.
   void _replayHistoryVoice(String voice) {
-    unawaited(ref.read(ttsPlayerProvider).playClip('/api/voice/$voice'));
+    unawaited(ref.read(clipPlayerProvider).playClip('/api/voice/$voice'));
   }
 
   @override

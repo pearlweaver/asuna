@@ -8,7 +8,7 @@ void main() {
       'tier': 1,
       'question_required': false,
       'image': null,
-      'audio': null,
+      'clip': null,
       'file': null,
     });
     expect(o, isA<TurnReply>());
@@ -81,7 +81,7 @@ void main() {
       'transcript': 'hey',
       'text': 'hello',
       'voice': '/api/voice/x.webm',
-      'audio': null,
+      'clip': '/api/clip/12',
       'confirm_required': false,
       'action': null,
       'tier': 1,
@@ -90,5 +90,6 @@ void main() {
     });
     expect((v as TurnReply).transcript, 'hey');
     expect(v.voiceUrl, '/api/voice/x.webm');
+    expect(v.clip, '/api/clip/12');
   });
 }

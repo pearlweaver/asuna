@@ -9,7 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http_mock_adapter/http_mock_adapter.dart';
 import 'package:asuna/core/api/api_client.dart';
-import 'package:asuna/core/audio/tts_player.dart';
+import 'package:asuna/core/audio/clip_player.dart';
 import 'package:asuna/core/auth/auth_controller.dart';
 import 'package:asuna/core/auth/local_token_source.dart';
 import 'package:asuna/core/auth/token_store.dart';
@@ -175,22 +175,18 @@ class _FakeRecorder implements VoiceRecorder {
   }) => const Stream<double>.empty();
 }
 
-class _FakeTts implements TtsPlayer {
-  final List<({String text, String? audioUrl})> spoken = [];
+class _FakeClipPlayer implements ClipPlayer {
   final List<String> clips = [];
   int stops = 0;
   Completer<void>? _playing;
 
   @override
-  Future<void> speak({required String text, String? audioUrl}) {
-    spoken.add((text: text, audioUrl: audioUrl));
+  Future<void> playClip(String clipPath) {
+    clips.add(clipPath);
     // Never completes on its own, so the stop ring stays visible until
     // [stop] is called - like real playback waiting for the end of the clip.
     return (_playing ??= Completer<void>()).future;
   }
-
-  @override
-  Future<void> playClip(String audioUrl) async => clips.add(audioUrl);
 
   @override
   Future<void> stop() async {
@@ -206,7 +202,7 @@ ChatMessage _message(
   MessageRole role = MessageRole.user,
   int tier = 1,
   MessageStatus status = MessageStatus.sent,
-  String? audioUrl,
+  String? clipUrl,
 }) => ChatMessage(
   id: id,
   role: role,
@@ -214,7 +210,7 @@ ChatMessage _message(
   tier: tier,
   at: DateTime(2026, 12, 21, 10),
   status: status,
-  audioUrl: audioUrl,
+  clipUrl: clipUrl,
 );
 
 void main() {
@@ -225,7 +221,7 @@ void main() {
   late SettingsRepository settings;
   late _FakeChatController chat;
   late _FakeRecorder recorder;
-  late _FakeTts tts;
+  late _FakeClipPlayer clips;
 
   setUp(() async {
     final dio = Dio(BaseOptions(baseUrl: 'http://x'));
@@ -243,7 +239,7 @@ void main() {
     await settings.load();
     chat = _FakeChatController();
     recorder = _FakeRecorder();
-    tts = _FakeTts();
+    clips = _FakeClipPlayer();
   });
 
   tearDown(() => db.close());
@@ -256,7 +252,7 @@ void main() {
           authControllerProvider.overrideWithValue(auth),
           settingsRepositoryProvider.overrideWithValue(settings),
           voiceRecorderProvider.overrideWithValue(recorder),
-          ttsPlayerProvider.overrideWithValue(tts),
+          clipPlayerProvider.overrideWithValue(clips),
         ],
         child: MaterialApp(theme: Sao.dark, home: const ChatScreen()),
       ),
@@ -417,7 +413,7 @@ void main() {
     await tester.pump();
 
     expect(chat.interrupted, [1]);
-    expect(tts.stops, 1);
+    expect(clips.stops, 1);
   });
 
   testWidgets('a queued message leaves the action ring free', (tester) async {
@@ -541,7 +537,7 @@ void main() {
     expect(find.byKey(const ValueKey('composer-input')), findsOneWidget);
   });
 
-  testWidgets('an audio reply speaks when autoplay is on and stops on demand', (
+  testWidgets('a reply with a clip plays it once and stops on demand', (
     tester,
   ) async {
     await pumpChat(tester);
@@ -552,9 +548,9 @@ void main() {
           1: [
             _message(
               'a1',
-              'spoken reply',
+              'reply',
               role: MessageRole.assistant,
-              audioUrl: '/api/audio/1.mp3',
+              clipUrl: '/api/clip/12',
             ),
           ],
         },
@@ -562,15 +558,19 @@ void main() {
     );
     await tester.pump();
 
-    expect(tts.spoken.single.text, 'spoken reply');
-    expect(tts.spoken.single.audioUrl, '/api/audio/1.mp3');
+    expect(clips.clips, ['/api/clip/12']);
 
-    await tester.tap(find.byKey(const ValueKey('tts-stop')));
+    // A rebuild of the same transcript must not replay the clip.
+    chat.emit(chat.state);
     await tester.pump();
-    expect(tts.stops, 1);
+    expect(clips.clips, ['/api/clip/12']);
+
+    await tester.tap(find.byKey(const ValueKey('clip-stop')));
+    await tester.pump();
+    expect(clips.stops, 1);
   });
 
-  testWidgets('autoplay off keeps an audio reply silent', (tester) async {
+  testWidgets('autoplay off keeps a reply clip silent', (tester) async {
     await settings.save(settings.current.copyWith(ttsAutoplay: false));
     await pumpChat(tester);
 
@@ -580,9 +580,9 @@ void main() {
           1: [
             _message(
               'a1',
-              'spoken reply',
+              'reply',
               role: MessageRole.assistant,
-              audioUrl: '/api/audio/1.mp3',
+              clipUrl: '/api/clip/12',
             ),
           ],
         },
@@ -590,8 +590,24 @@ void main() {
     );
     await tester.pump();
 
-    expect(tts.spoken, isEmpty);
-    expect(find.byKey(const ValueKey('tts-stop')), findsNothing);
+    expect(clips.clips, isEmpty);
+    expect(find.byKey(const ValueKey('clip-stop')), findsNothing);
+  });
+
+  testWidgets('a reply without a clip plays nothing', (tester) async {
+    await pumpChat(tester);
+
+    chat.emit(
+      ChatState(
+        byTier: {
+          1: [_message('a1', 'reply', role: MessageRole.assistant)],
+        },
+      ),
+    );
+    await tester.pump();
+
+    expect(clips.clips, isEmpty);
+    expect(find.byKey(const ValueKey('clip-stop')), findsNothing);
   });
 
   testWidgets('a question prompt renders options and submits the answer', (

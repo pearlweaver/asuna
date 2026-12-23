@@ -9,7 +9,7 @@ import 'package:uuid/uuid.dart';
 import 'package:asuna/core/api/api_client.dart';
 import 'package:asuna/core/api/api_exception.dart';
 import 'package:asuna/core/api/endpoints.dart';
-import 'package:asuna/core/audio/tts_player.dart';
+import 'package:asuna/core/audio/clip_player.dart';
 import 'package:asuna/core/auth/auth_controller.dart';
 import 'package:asuna/core/voice/voice_recorder.dart';
 import 'package:asuna/data/models/turn_outcome.dart';
@@ -36,7 +36,7 @@ enum CallState {
   /// is being shown while the turn is parked.
   thinking,
 
-  /// Asuna's reply is playing (avatar or fallback TTS).
+  /// Asuna's reply is shown and, when it has a clip, playing.
   speaking,
 
   /// Tier 2 needs full mode: the call waits on the elevation row.
@@ -93,7 +93,7 @@ final class CallConfirmPrompt extends CallPrompt {
 /// elevation instead of switching tier, a 401 ends the call and re-locks the
 /// session, speaking blocks listening, and hang-up interrupts only a turn
 /// that is actually running. The platform edges are injected
-/// ([VoiceRecorder], [CallAvatar], [TtsPlayer], [ApiClient]) so the whole
+/// ([VoiceRecorder], [CallAvatar], [ClipPlayer], [ApiClient]) so the whole
 /// machine is tested without a device.
 class CallController extends ChangeNotifier {
   CallController({
@@ -111,7 +111,7 @@ class CallController extends ChangeNotifier {
   final ChatController _chat;
   final VoiceRecorder _recorder;
   final CallAvatar _avatar;
-  final TtsPlayer _fallbackPlayer;
+  final ClipPlayer _fallbackPlayer;
   final Duration _sampleInterval;
 
   CallState _state = CallState.idle;
@@ -153,8 +153,8 @@ class CallController extends ChangeNotifier {
 
   bool _avatarReady = false;
   bool _avatarFailed = false;
-  ({String id, String audio})? _pendingSpeak;
-  int _speakSeq = 0;
+  ({String id, String clip})? _pendingClip;
+  int _clipSeq = 0;
 
   bool _disposed = false;
 
@@ -182,7 +182,8 @@ class CallController extends ChangeNotifier {
   /// Whether the avatar page completed its handshake.
   bool get avatarReady => _avatarReady;
 
-  /// Whether the avatar page failed, so replies use the app's TTS.
+  /// Whether the avatar page failed, so reply clips play through the app's
+  /// own clip player instead.
   bool get avatarFailed => _avatarFailed;
 
   // --- the call's public moves -------------------------------------------
@@ -291,7 +292,7 @@ class CallController extends ChangeNotifier {
     if (_state != CallState.speaking) return;
     _avatar.stop();
     await _fallbackPlayer.stop();
-    _pendingSpeak = null;
+    _pendingClip = null;
     await _arm();
   }
 
@@ -308,7 +309,7 @@ class CallController extends ChangeNotifier {
     }
     _avatar.stop();
     await _fallbackPlayer.stop();
-    _pendingSpeak = null;
+    _pendingClip = null;
     _finalizeCallEntry();
     _transition(CallState.ended);
     // Not awaited: the call is already over for the user, and an
@@ -339,20 +340,20 @@ class CallController extends ChangeNotifier {
         _avatar.setState(_avatarStateFor(_state));
       case 'model-error':
       case 'page-error':
-        // The page could not render; the call keeps working through the
-        // app's own TTS playback.
+        // The page could not render; the call keeps working and the reply
+        // clip plays through the app's own clip player instead.
         _avatarFailed = true;
-        final pending = _pendingSpeak;
+        final pending = _pendingClip;
         if (pending != null && _state == CallState.speaking) {
           _playFallback(pending.id);
         }
       case 'playback-ended':
-        final pending = _pendingSpeak;
+        final pending = _pendingClip;
         if (pending == null || message['id'] != pending.id) return;
-        _pendingSpeak = null;
+        _pendingClip = null;
         unawaited(_beginListening());
       case 'playback-error':
-        final pending = _pendingSpeak;
+        final pending = _pendingClip;
         if (pending == null || message['id'] != pending.id) return;
         _playFallback(pending.id);
       case 'model-loaded':
@@ -550,20 +551,20 @@ class CallController extends ChangeNotifier {
       case TurnConfirm(:final text, :final action):
         _prompt = CallConfirmPrompt(text: text, action: action);
         _transition(CallState.thinking);
-      case TurnReply(:final text, :final audio):
-        _finishReply(text, audio);
+      case TurnReply(:final text, :final clip):
+        _finishReply(text, clip);
       case TurnInterrupted(:final text):
         _finishReply(text, null, interrupted: true);
     }
   }
 
-  void _finishReply(String text, String? audio, {bool interrupted = false}) {
+  void _finishReply(String text, String? clip, {bool interrupted = false}) {
     _prompt = null;
     _lastReply = text;
     if (text.isNotEmpty || interrupted) {
       _appendCallLine(MessageRole.assistant, text, interrupted: interrupted);
     }
-    _speak(audio);
+    _speakClip(clip);
   }
 
   /// Adds one line to this call's chat entry, when the call has one.
@@ -620,33 +621,38 @@ class CallController extends ChangeNotifier {
 
   // --- speaking -----------------------------------------------------------
 
-  void _speak(String? audio) {
+  /// Shows the reply (the screen reads [lastReply]) and plays its clip.
+  ///
+  /// No synthesized speech exists any more: a reply with a clip stays in
+  /// [CallState.speaking] until the clip ends (or the user taps it); a reply
+  /// without one re-arms the mic immediately.
+  void _speakClip(String? clip) {
     _transition(CallState.speaking);
-    if (audio == null) {
+    if (clip == null || clip.isEmpty) {
       unawaited(_beginListening());
       return;
     }
-    final id = 'call-${++_speakSeq}';
-    _pendingSpeak = (id: id, audio: audio);
+    final id = 'call-${++_clipSeq}';
+    _pendingClip = (id: id, clip: clip);
     if (_avatarReady && !_avatarFailed) {
-      _avatar.play(audio, id);
+      _avatar.play(clip, id);
     } else {
       _playFallback(id);
     }
   }
 
-  /// Plays the reply with the app's own TTS when the avatar cannot.
+  /// Plays the reply clip with the app's own player when the avatar cannot.
   void _playFallback(String id) {
-    final pending = _pendingSpeak;
+    final pending = _pendingClip;
     if (pending == null || pending.id != id) return;
     unawaited(
       _fallbackPlayer
-          .playClip(pending.audio)
+          .playClip(pending.clip)
           .catchError((Object _) {})
           .whenComplete(() {
             if (_disposed || _state == CallState.ended) return;
-            if (_pendingSpeak?.id != id) return;
-            _pendingSpeak = null;
+            if (_pendingClip?.id != id) return;
+            _pendingClip = null;
             unawaited(_beginListening());
           }),
     );

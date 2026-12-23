@@ -13,7 +13,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http_mock_adapter/http_mock_adapter.dart';
 import 'package:asuna/core/api/api_client.dart';
-import 'package:asuna/core/audio/tts_player.dart';
+import 'package:asuna/core/audio/clip_player.dart';
 import 'package:asuna/core/auth/auth_controller.dart';
 import 'package:asuna/core/auth/local_token_source.dart';
 import 'package:asuna/core/auth/token_store.dart';
@@ -130,7 +130,7 @@ class _FakeAvatar implements CallAvatar {
   void setState(String state) => commands.add('state:$state');
 
   @override
-  void play(String audioPath, String id) => commands.add('play:$audioPath:$id');
+  void play(String clipPath, String id) => commands.add('play:$clipPath:$id');
 
   @override
   void stop() => commands.add('stop');
@@ -138,17 +138,14 @@ class _FakeAvatar implements CallAvatar {
   Future<void> close() => _events.close();
 }
 
-class _FakeTts implements TtsPlayer {
+class _FakeClipPlayer implements ClipPlayer {
   final List<String> clips = [];
   int stops = 0;
   Completer<void>? _pending;
 
   @override
-  Future<void> speak({required String text, String? audioUrl}) async {}
-
-  @override
-  Future<void> playClip(String audioUrl) {
-    clips.add(audioUrl);
+  Future<void> playClip(String clipPath) {
+    clips.add(clipPath);
     return (_pending = Completer<void>()).future;
   }
 
@@ -158,6 +155,20 @@ class _FakeTts implements TtsPlayer {
   Future<void> stop() async {
     stops++;
   }
+}
+
+/// A clip player with no audio device: every play fails.
+class _FailingClipPlayer implements ClipPlayer {
+  final List<String> clips = [];
+
+  @override
+  Future<void> playClip(String clipPath) async {
+    clips.add(clipPath);
+    throw Exception('no audio device');
+  }
+
+  @override
+  Future<void> stop() async {}
 }
 
 /// Holds a request open so a test can act while the turn is in flight.
@@ -186,7 +197,7 @@ void main() {
   late InMemoryTokenStore store;
   late _FakeRecorder recorder;
   late _FakeAvatar avatar;
-  late _FakeTts tts;
+  late _FakeClipPlayer clips;
   late CallController call;
   late Directory tempDir;
 
@@ -227,14 +238,14 @@ void main() {
     recorder.nextPath = '${tempDir.path}/utterance.m4a';
     await File(recorder.nextPath!).writeAsBytes(const [1, 2, 3]);
     avatar = _FakeAvatar();
-    tts = _FakeTts();
+    clips = _FakeClipPlayer();
     call = CallController(
       api: ApiClient(dio: dio),
       auth: auth,
       chat: chat,
       recorder: recorder,
       avatar: avatar,
-      fallbackPlayer: tts,
+      fallbackPlayer: clips,
     );
   });
 
@@ -298,7 +309,7 @@ void main() {
             {
               'transcript': 'hello there',
               'text': 'Hi! How can I help?',
-              'audio': '/api/audio/reply.mp3',
+              'clip': '/api/clip/12',
               'voice': '/api/voice/user.m4a',
               'tier': 1,
             },
@@ -340,8 +351,8 @@ void main() {
 
   Map<String, dynamic> replyBody({
     String text = 'Done.',
-    String? audio,
-  }) => {'text': text, 'audio': audio, 'tier': 1};
+    String? clip,
+  }) => {'text': text, 'clip': clip, 'tier': 1};
 
   // --- tier pinning --------------------------------------------------------
 
@@ -521,7 +532,7 @@ void main() {
       reason: 'voice can never answer a permission prompt',
     );
 
-    mockPermission(replyBody(text: 'Deleted.', audio: null));
+    mockPermission(replyBody(text: 'Deleted.', clip: null));
     await call.answerPermission('once');
     expect(requests.last('/api/permission').data, {
       'tier': 1,
@@ -556,7 +567,7 @@ void main() {
     await waitFor(() => call.prompt != null, reason: 'the question card');
     expect(call.prompt, isA<CallQuestionPrompt>());
 
-    mockQuestion(replyBody(text: 'You picked A.', audio: null));
+    mockQuestion(replyBody(text: 'You picked A.', clip: null));
     await call.answerQuestion([
       ['A'],
     ]);
@@ -583,7 +594,7 @@ void main() {
     await waitFor(() => call.prompt != null, reason: 'the confirm card');
     expect(call.prompt, isA<CallConfirmPrompt>());
 
-    mockText(replyBody(text: 'Removed.', audio: null));
+    mockText(replyBody(text: 'Removed.', clip: null));
     await call.confirm(true);
     expect(requests.last('/api/text').data, {
       'message': 'rm /tmp/x',
@@ -630,7 +641,7 @@ void main() {
       (server) => server.reply(200, {
         'transcript': 'hello there',
         'text': 'Hi! How can I help?',
-        'audio': null,
+        'clip': null,
         'voice': '/api/voice/user.m4a',
         'tier': 1,
       }),
@@ -651,7 +662,7 @@ void main() {
       (server) => server.reply(200, {
         'transcript': 'thanks',
         'text': 'Anytime.',
-        'audio': null,
+        'clip': null,
         'voice': '/api/voice/user2.m4a',
         'tier': 1,
       }),
@@ -701,7 +712,7 @@ void main() {
       (server) => server.reply(200, {
         'transcript': '',
         'text': null,
-        'audio': null,
+        'clip': null,
         'voice': null,
         'tier': 1,
         'blank': true,
@@ -721,7 +732,7 @@ void main() {
       isEmpty,
       reason: 'nothing is spoken',
     );
-    expect(tts.clips, isEmpty);
+    expect(clips.clips, isEmpty);
 
     // The empty entry does not outlive the call.
     await call.hangUp();
@@ -768,7 +779,7 @@ void main() {
     mockVoice(200, {
       'transcript': 'one',
       'text': 'first',
-      'audio': null,
+      'clip': null,
       'tier': 1,
     });
     await speakOneUtterance(); // the only calibration of this call
@@ -789,7 +800,9 @@ void main() {
     );
   });
 
-  test('the avatar speaks the reply and its end re-arms the mic', () async {    await call.start(tier: 1);
+  test('the avatar plays the reply clip once and its end re-arms the mic',
+      () async {
+    await call.start(tier: 1);
     avatar.emit({'type': 'ready'});
     await pump();
     expect(avatar.commands, contains('token:t1'));
@@ -797,18 +810,46 @@ void main() {
     mockVoice();
     await speakOneUtterance();
     await waitFor(() => call.state == CallState.speaking);
-    final play = avatar.commands.lastWhere((c) => c.startsWith('play:'));
-    final id = play.split(':').last;
+    final plays = avatar.commands.where((c) => c.startsWith('play:')).toList();
+    expect(plays, hasLength(1), reason: 'the clip is played once');
+    expect(plays.single, startsWith('play:/api/clip/12:'));
+    final id = plays.single.split(':').last;
     final startsBefore = recorder.startCalls;
 
     avatar.emit({'type': 'playback-ended', 'id': id});
     await pump();
     expect(call.state, CallState.listening);
     expect(recorder.startCalls, startsBefore + 1);
+    expect(
+      requests.paths,
+      isNot(contains('/api/speak-local')),
+      reason: 'there is no synthesized speech path any more',
+    );
   });
 
-  test('a failed avatar falls back to the app TTS and keeps the call alive',
-      () async {
+  test('a reply without a clip re-arms immediately', () async {
+    await call.start(tier: 1);
+    avatar.emit({'type': 'ready'});
+    await pump();
+    mockVoice(200, {
+      'transcript': 'hello there',
+      'text': 'Hi!',
+      'clip': null,
+      'tier': 1,
+    });
+
+    await speakOneUtterance();
+    await waitFor(() => call.state == CallState.listening);
+    expect(
+      avatar.commands.where((c) => c.startsWith('play:')),
+      isEmpty,
+      reason: 'nothing to play',
+    );
+    expect(clips.clips, isEmpty);
+  });
+
+  test('a failed avatar falls back to the app clip player and keeps the '
+      'call alive', () async {
     await call.start(tier: 1);
     avatar.emit({'type': 'page-error', 'error': 'no webview'});
     await pump();
@@ -816,11 +857,32 @@ void main() {
     mockVoice();
     await speakOneUtterance();
     await waitFor(() => call.state == CallState.speaking);
-    expect(tts.clips, ['/api/audio/reply.mp3']);
+    expect(clips.clips, ['/api/clip/12']);
 
-    tts.finish();
+    clips.finish();
     await pump();
     expect(call.state, CallState.listening);
+  });
+
+  test('a failed fallback clip still re-arms the mic', () async {
+    final failing = _FailingClipPlayer();
+    final local = CallController(
+      api: ApiClient(dio: dio),
+      auth: auth,
+      chat: chat,
+      recorder: recorder,
+      avatar: avatar,
+      fallbackPlayer: failing,
+    );
+    addTearDown(local.dispose);
+    await local.start(tier: 1);
+    avatar.emit({'type': 'page-error', 'error': 'no webview'});
+    await pump();
+    mockVoice();
+
+    await speakOneUtterance();
+    await waitFor(() => local.state == CallState.listening);
+    expect(failing.clips, ['/api/clip/12']);
   });
 
   test('tapping the avatar stops the reply and listens again', () async {
@@ -832,6 +894,7 @@ void main() {
     await call.tap();
     expect(call.state, CallState.listening);
     expect(avatar.commands, contains('stop'));
+    expect(clips.stops, 1, reason: 'the fallback player is stopped too');
   });
 
   // --- microphone permission ---------------------------------------------
@@ -906,7 +969,7 @@ void main() {
     await pump();
 
     expect(recorder.cancelCalls, 1);
-    expect(tts.stops, 1);
+    expect(clips.stops, 1);
   });
 
   test('disposing mid-start still releases the microphone', () async {

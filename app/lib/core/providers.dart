@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
 import 'package:asuna/core/api/api_client.dart';
-import 'package:asuna/core/audio/tts_player.dart';
+import 'package:asuna/core/audio/just_audio_clip_player.dart';
 import 'package:asuna/core/auth/auth_controller.dart';
 import 'package:asuna/core/auth/local_token_source.dart';
 import 'package:asuna/core/auth/token_holder.dart';
@@ -198,17 +198,10 @@ List<Override> appOverrides({
       return api.getBytes;
     }),
 
-    ttsPlayerProvider.overrideWith((ref) {
-      final api = ref.watch(apiClientProvider);
+    clipPlayerProvider.overrideWith((ref) {
       final settings = ref.watch(settingsRepositoryProvider);
       final token = ref.watch(tokenHolderProvider);
-      final auth = ref.watch(authControllerProvider);
-      return createTtsPlayer(
-        isLinux: Platform.isLinux,
-        // A local token means the app runs on the daemon's own machine, so
-        // the daemon can speak through its speakers.
-        isLocalSource: auth.state.source == AuthSource.local,
-        api: api,
+      return JustAudioClipPlayer(
         baseUrl: () => settings.current.serverUrl,
         token: () => token.token,
       );

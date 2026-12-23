@@ -2,20 +2,20 @@ import 'dart:io';
 
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
-import 'package:asuna/core/audio/tts_player.dart';
+import 'package:asuna/core/audio/clip_player.dart';
 
-/// Plays the daemon-rendered MP3 on this device with `just_audio`.
+/// Plays daemon clips on this device with `just_audio`.
 ///
 /// Android uses the native ExoPlayer path. On Linux, playback goes through
 /// media_kit (libmpv), which must be initialized once before the first
 /// player is created.
-class JustAudioTtsPlayer implements TtsPlayer {
-  JustAudioTtsPlayer({
+class JustAudioClipPlayer implements ClipPlayer {
+  JustAudioClipPlayer({
     required String Function() baseUrl,
     required String? Function() token,
   }) : this._(baseUrl, token);
 
-  JustAudioTtsPlayer._(this._baseUrl, this._token);
+  JustAudioClipPlayer._(this._baseUrl, this._token);
 
   final String Function() _baseUrl;
   final String? Function() _token;
@@ -24,18 +24,12 @@ class JustAudioTtsPlayer implements TtsPlayer {
   bool _mediaKitReady = false;
 
   @override
-  Future<void> speak({required String text, String? audioUrl}) async {
-    if (audioUrl == null) return;
-    await playClip(audioUrl);
-  }
-
-  @override
-  Future<void> playClip(String audioUrl) async {
+  Future<void> playClip(String clipPath) async {
     _ensureMediaKit();
     final player = _player ??= AudioPlayer();
     final token = _token();
     await player.setUrl(
-      '${_baseUrl()}$audioUrl',
+      '${_baseUrl()}$clipPath',
       headers: {if (token != null) 'Authorization': 'Bearer $token'},
     );
     await player.play();

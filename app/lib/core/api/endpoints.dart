@@ -11,7 +11,6 @@ abstract final class Api {
   static const String permission = '/api/permission';
   static const String interrupt = '/api/interrupt';
   static const String elevate = '/api/elevate';
-  static const String speakLocal = '/api/speak-local';
   static const String historyDays = '/api/history/days';
   static const String historyDay = '/api/history/day';
   static const String reminders = '/api/reminders';
