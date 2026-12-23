@@ -18,7 +18,10 @@ import 'package:asuna/ui/widgets/tier_badge.dart';
 import 'avatar_webview.dart';
 import 'call_controller.dart';
 import 'call_platform.dart';
+import 'overlay/call_overlay_channel.dart';
+import 'overlay/call_overlay_host.dart';
 import 'overlay/call_overlay_permission_card.dart';
+import 'overlay/call_overlay_projection.dart';
 import 'overlay/call_overlay_window.dart';
 
 /// The full-screen call: the avatar WebView over the SAO canvas, the state
@@ -60,6 +63,9 @@ class _CallScreenState extends ConsumerState<CallScreen>
   CallOverlayWindow? _overlayWindow;
   bool _overlayPermission = false;
   bool _overlayShown = false;
+
+  /// The call-to-bubble bridge, alive while the bubble is shown.
+  CallOverlayHost? _overlayHost;
 
   final TextEditingController _elevationToken = TextEditingController();
 
@@ -144,6 +150,27 @@ class _CallScreenState extends ConsumerState<CallScreen>
     if (state == CallState.idle || state == CallState.ended) return;
     _overlayShown = true;
     await window.show();
+    _startOverlayHost();
+  }
+
+  /// Connects the bubble to the call: one isolate-port channel, the call as
+  /// the single source of truth, commands applied through the controller.
+  void _startOverlayHost() {
+    if (_overlayHost != null) return;
+    _overlayHost = CallOverlayHost(
+      channel: IsolateOverlayChannel.openHost(),
+      call: _call,
+      snapshot: () => CallOverlaySnapshot(
+        phase: callOverlayPhaseFor(_call.state),
+        muted: _call.muted,
+        reply: _call.lastReply,
+        error: _call.lastError,
+      ),
+      onToggleMute: _call.toggleMute,
+      onOpenApp: () =>
+          _overlayWindow?.bringAppToFront() ?? Future<void>.value(),
+      session: '${DateTime.now().microsecondsSinceEpoch}',
+    )..start();
   }
 
   /// The ENABLE button: explains nothing itself (the card does) and goes
@@ -161,6 +188,9 @@ class _CallScreenState extends ConsumerState<CallScreen>
   Future<void> _closeOverlay() async {
     if (!_overlayShown) return;
     _overlayShown = false;
+    final host = _overlayHost;
+    _overlayHost = null;
+    host?.stop();
     await _overlayWindow?.close();
   }
 
