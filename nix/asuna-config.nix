@@ -27,7 +27,7 @@
     # /api/clip/<id>; there is no synthesized speech.
     clips_dir = "${homeDirectory}/.config/asuna/voices";
 
-    whisper_model = "tiny";
+    whisper_model = "small";
     whisper_lang = "en";
 
     # === Avatar ===

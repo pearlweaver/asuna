@@ -31,7 +31,7 @@ ASUNA_AVATAR = os.environ.get("ASUNA_AVATAR", os.path.expanduser("~/.config/asun
 # nix/asuna.nix) and served only to authenticated callers (/api/avatar/vrm):
 # unlike the page shell, the model is the user's own file.
 ASUNA_VRM = os.environ.get("ASUNA_VRM", os.path.expanduser("~/.config/asuna/avatar/asuna.vrm"))
-ASUNA_WHISPER_MODEL = os.environ.get("ASUNA_WHISPER_MODEL", "tiny")
+ASUNA_WHISPER_MODEL = os.environ.get("ASUNA_WHISPER_MODEL", "small")
 ASUNA_WHISPER_LANG = os.environ.get("ASUNA_WHISPER_LANG", "en")
 ASUNA_SCREENSHOT_DIR = os.environ.get("ASUNA_SCREENSHOT_DIR", os.path.expanduser("~/.local/share/asuna-screenshots"))
 # User voice messages, kept for a day and swept at midnight (daily_voice_purge)
