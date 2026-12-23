@@ -2543,12 +2543,18 @@
         composer.hidden = true;
         setComposerDisabled(true);
         elevateComposer.hidden = true;
+        placeCallButton("composer");
         return;
       }
       const needsElevation = activeTier === 2 && !isElevated;
       composer.hidden = needsElevation;
       setComposerDisabled(needsElevation);
       elevateComposer.hidden = !needsElevation;
+      // The Call button follows the footer: while Tier 2 is locked the
+      // composer is hidden, and the button has to stay reachable because a
+      // Tier 2 call can still be started from here (it opens paused on the
+      // pre-call elevation row).
+      placeCallButton(callButtonHome(activeTier, isElevated, false));
       if (needsElevation) {
         elevateStatus.textContent = "";
         elevateInput.focus();
@@ -7059,6 +7065,9 @@
       if (hadSession) {
         notify("error", "Session expired, enter your password.");
       }
+      // Whatever was running behind the session goes with it - including a
+      // call with an open microphone.
+      endActiveCall();
     }
 
     // ---------- Clear conversation ----------
@@ -7351,7 +7360,15 @@
             return settle("speaking", [{ type: "fallback-audio" }]);
           case "tap":
             if (state !== "speaking") return settle(state);
-            return settle("listening", [{ type: "avatar-stop" }, { type: "arm-mic" }]);
+            // Stopping a reply stops BOTH speakers: the avatar, and the
+            // #responseAudio fallback it may be playing through. Order
+            // matters - nothing may re-arm the mic until both are silent,
+            // or the call hears her own voice and re-triggers on it.
+            return settle("listening", [
+              { type: "avatar-stop" },
+              { type: "stop-fallback-audio" },
+              { type: "arm-mic" },
+            ]);
           case "begin-listen":
             // The one-way door: nothing but a listening call may arm the mic,
             // so a late timer during playback cannot start listening over her.
@@ -7412,6 +7429,16 @@
       }
     }
 
+    // Which footer the Call button belongs in. The composer normally; the
+    // elevation bar while Tier 2 is locked, because that is when the composer
+    // - and the button inside it - is hidden, and the pre-call elevation row
+    // has to stay reachable. An open read-only overlay hides both, so the
+    // button just stays with the composer.
+    function callButtonHome(tier, elevated, overlayOpen) {
+      if (overlayOpen) return "composer";
+      return tier === 2 && !elevated ? "elevate" : "composer";
+    }
+
     // Node extraction hook - tests/call_turn_test.js evals this block with a
     // stub `window` and takes the decisions from here, so the test exercises
     // the shipped code instead of a copy of it.
@@ -7420,6 +7447,7 @@
     window.classifyCallPayload = classifyCallPayload;
     window.callTierLabel = callTierLabel;
     window.callStateLabel = callStateLabel;
+    window.callButtonHome = callButtonHome;
     // [call-pure-end]
 
     // ---- the call view's DOM ----
@@ -7633,6 +7661,12 @@
           case "avatar-stop":
             callAvatarSend("stop");
             callAvatarSend("setState", ["idle"]);
+            break;
+          case "stop-fallback-audio":
+            // The fallback speaker is the same reply, one layer down. Stop it
+            // too, or the mic we are about to re-arm records her own voice.
+            try { responseAudio.pause(); } catch (e) { /* not playing */ }
+            pendingSpeak = null;
             break;
           case "abort-request":
             if (abortController) {
@@ -7983,6 +8017,27 @@
       acquireCallWakeLock();
       call = createCallController();
       call.begin(activeTier, isElevated);
+    }
+
+    // The Call button has one home normally - the composer row - but follows
+    // the footer while Tier 2 is locked: the composer (and the button in it)
+    // is hidden then, and that is exactly when the pre-call elevation row is
+    // needed. One node, moved, so there is never a second #callBtn.
+    function placeCallButton(home) {
+      if (!callBtn || !micBtn) return;
+      const elevateRow = elevateComposer.querySelector(".elevate-composer-row");
+      const target = home === "elevate" && elevateRow ? elevateRow : micBtn.parentNode;
+      if (!target || callBtn.parentNode === target) return;
+      if (home === "elevate") target.appendChild(callBtn);
+      else target.insertBefore(callBtn, micBtn);
+    }
+
+    // A re-locked session tears an active call down. Every 401 path - the
+    // shared prompt cards, the elevation row, an interrupt - funnels through
+    // relockSession, and a call left running behind the gate would keep the
+    // microphone open with nothing on screen to stop it.
+    function endActiveCall() {
+      if (call) call.dispose();
     }
 
     callBtn.addEventListener("click", startCall);

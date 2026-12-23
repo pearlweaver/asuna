@@ -41,6 +41,7 @@ const {
   classifyCallPayload,
   callTierLabel,
   callStateLabel,
+  callButtonHome,
 } = windowStub;
 
 const results = [];
@@ -177,7 +178,7 @@ run("speaking blocks listening", () => {
     [blocked.state, types(blocked.effects)], ["speaking", []]);
   const tapped = m.reduce({ type: "tap" });
   t("tapping the avatar stops the reply and listens again",
-    [tapped.state, types(tapped.effects)], ["listening", ["avatar-stop", "arm-mic"]]);
+    [tapped.state, types(tapped.effects)], ["listening", ["avatar-stop", "stop-fallback-audio", "arm-mic"]]);
 });
 
 run("401", () => {
@@ -241,6 +242,65 @@ t("the state line names the call's state",
   [callStateLabel("listening"), callStateLabel("recording"), callStateLabel("speaking"),
     callStateLabel("paused-elevation"), callStateLabel("error"), callStateLabel("ended")],
   ["Listening", "Listening", "Speaking", "Paused", "Error", "Ended"]);
+
+// --- the three review fixes ----------------------------------------------
+// Slices one top-level function out of the full source, the same way the bash
+// tests do it: from its signature to the first following line at the same or
+// a shallower indent (which includes its closing brace). Used where the
+// decision is pure but its wiring is DOM-bound and cannot run here.
+function blockOf(src, signature) {
+  const lines = src.split("\n");
+  const start = lines.findIndex((line) => line.trim().startsWith(signature));
+  if (start === -1) return null;
+  const indent = lines[start].length - lines[start].trimStart().length;
+  let end = start;
+  for (let i = start + 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line.trim()) continue;
+    if (line.length - line.trimStart().length <= indent) { end = i; break; }
+    end = i;
+  }
+  return lines.slice(start, end + 1).join("\n");
+}
+
+run("fix 1: tap stops fallback playback", () => {
+  const m = toSpeaking();
+  const fallback = m.reduce({ type: "playback-error" });
+  t("a playback error keeps the call speaking on the fallback speaker",
+    [fallback.state, types(fallback.effects)], ["speaking", ["fallback-audio"]]);
+  const tapped = m.reduce({ type: "tap" });
+  t("tap stops the fallback speaker before re-arming the mic",
+    types(tapped.effects), ["avatar-stop", "stop-fallback-audio", "arm-mic"]);
+
+  const effectSrc = blockOf(source, "function runEffect(");
+  t("the stop-fallback-audio effect pauses #responseAudio",
+    /case "stop-fallback-audio":[\s\S]*?responseAudio\.pause\(\)/.test(effectSrc || ""), true);
+});
+
+run("fix 2: the Call button stays reachable while Tier 2 is locked", () => {
+  t("Tier 2 locked puts the Call button in the elevation bar", callButtonHome(2, false, false), "elevate");
+  t("elevated leaves it in the composer", callButtonHome(2, true, false), "composer");
+  t("Tier 1 has no elevation bar to move to", callButtonHome(1, false, false), "composer");
+  t("an open overlay keeps it with the composer", callButtonHome(2, false, true), "composer");
+
+  const modeSrc = blockOf(source, "function updateComposerMode(");
+  t("the composer mode actually moves the button", /placeCallButton\(callButtonHome\(/.test(modeSrc || ""), true);
+});
+
+run("fix 3: re-locking disposes an active call", () => {
+  const lockSrc = blockOf(source, "function relockSession(");
+  t("relockSession tears an active call down", /endActiveCall\(\)/.test(lockSrc || ""), true);
+
+  const endSrc = blockOf(source, "function endActiveCall(") || "";
+  const stub = { disposed: 0, dispose() { this.disposed += 1; } };
+  const endActiveCall = new Function("call", endSrc + "\nreturn endActiveCall;")(stub);
+  endActiveCall();
+  t("the call end hook disposes the controller", stub.disposed, 1);
+
+  const endWithNone = new Function("call", endSrc + "\nreturn endActiveCall;")(null);
+  endWithNone();
+  t("the call end hook is safe with no call", stub.disposed, 1);
+});
 
 // --- report --------------------------------------------------------------
 let failed = 0;
