@@ -14,6 +14,19 @@ import 'package:asuna/core/notifications/notification_service.dart';
 import 'package:asuna/core/providers.dart';
 import 'package:asuna/core/settings/settings_repository.dart';
 import 'package:asuna/data/db/app_database.dart';
+import 'package:asuna/features/call/overlay/call_overlay_main.dart';
+
+/// The floating call bubble's entry point.
+///
+/// `flutter_overlay_window` starts a second Flutter engine with the function
+/// named `overlayMain` from the app's main library, so it lives here even
+/// though the bubble itself is under features/call/overlay. It never runs on
+/// Linux (nothing starts it), and `main` never runs it on Android either.
+@pragma('vm:entry-point')
+void overlayMain() {
+  runCallOverlayApp();
+}
+
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

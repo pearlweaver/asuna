@@ -46,6 +46,11 @@ dependencies:
   # microphone (and media playback) type. Pinned exactly like the WebView
   # pair; see lib/features/call/call_background_service.dart.
   flutter_foreground_task: 11.0.3
+  # The floating call chat-head over other apps (Android only): it owns the
+  # SYSTEM_ALERT_WINDOW window, its drag and the second Flutter engine the
+  # bubble renders in. Pinned exactly; see
+  # lib/features/call/overlay/call_overlay_window.dart.
+  flutter_overlay_window: 1.0.2
 
 dev_dependencies:
   flutter_test:

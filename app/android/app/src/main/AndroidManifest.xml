@@ -10,6 +10,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <!-- The floating call bubble is drawn over other apps: Android grants
+         this only through the "display over other apps" settings page, which
+         the call screen explains and opens. Nothing is drawn outside a call. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <application
         android:label="Asuna"
         android:name="${applicationName}"
@@ -65,6 +70,18 @@
             android:foregroundServiceType="microphone|mediaPlayback"
             android:exported="false"
             android:stopWithTask="false" />
+        <!-- flutter_overlay_window's service hosts the floating call bubble.
+             It is a second foreground service, typed specialUse (Android 14+
+             requires a type; on Android 11 the attribute is ignored). It runs
+             only while a call is active and is stopped on hang-up. -->
+        <service
+            android:name="flutter.overlay.window.flutter_overlay_window.OverlayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="floating call chat head over other apps during an Asuna call" />
+        </service>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

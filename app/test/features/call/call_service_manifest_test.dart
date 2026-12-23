@@ -38,4 +38,19 @@ void main() {
       contains('android.permission.FOREGROUND_SERVICE_MICROPHONE'),
     );
   });
+
+  test('the floating call bubble declares its permission and service', () {
+    final manifest = manifestFile().readAsStringSync();
+
+    expect(manifest, contains('android.permission.SYSTEM_ALERT_WINDOW'),
+        reason: 'the bubble is drawn over other apps');
+    expect(manifest, contains('android.permission.FOREGROUND_SERVICE_SPECIAL_USE'));
+    expect(
+      manifest,
+      contains(
+        'flutter.overlay.window.flutter_overlay_window.OverlayService',
+      ),
+    );
+    expect(manifest, contains('android:foregroundServiceType="specialUse"'));
+  });
 }

@@ -18,6 +18,8 @@ import 'package:asuna/ui/widgets/tier_badge.dart';
 import 'avatar_webview.dart';
 import 'call_controller.dart';
 import 'call_platform.dart';
+import 'overlay/call_overlay_permission_card.dart';
+import 'overlay/call_overlay_window.dart';
 
 /// The full-screen call: the avatar WebView over the SAO canvas, the state
 /// line, captions, prompt cards and the call controls.
@@ -52,6 +54,13 @@ class _CallScreenState extends ConsumerState<CallScreen>
   StreamSubscription<void>? _interruptions;
   bool _platformStarted = false;
 
+  /// The Android floating bubble, when this platform has one. It is shown
+  /// for the whole call (also while the app is in front) so that switching
+  /// away never has to start it from the background.
+  CallOverlayWindow? _overlayWindow;
+  bool _overlayPermission = false;
+  bool _overlayShown = false;
+
   final TextEditingController _elevationToken = TextEditingController();
 
   /// The reply the user already dismissed (tapped away or superseded by the
@@ -84,12 +93,14 @@ class _CallScreenState extends ConsumerState<CallScreen>
       );
       final platform = ref.read(callPlatformProvider);
       _platform = platform;
+      _overlayWindow = ref.read(callOverlayWindowProvider);
       unawaited(platform.acquireWakeLock());
       _platformStarted = true;
       _interruptions = platform.interruptions.listen(
         (_) => _call.onAudioInterruption(),
       );
       unawaited(_beginCall(ref.read(selectedTierProvider)));
+      unawaited(_prepareOverlay());
     }
     _call.addListener(_onCallChanged);
   }
@@ -106,6 +117,51 @@ class _CallScreenState extends ConsumerState<CallScreen>
       return;
     }
     await _call.start(tier: tier);
+    await _showOverlay();
+  }
+
+  // --- the floating bubble --------------------------------------------------
+
+  /// Checks the overlay permission and, when it is already granted, shows the
+  /// bubble. Called at call start and again whenever the app resumes: the
+  /// user may have granted it in Android's settings meanwhile.
+  Future<void> _prepareOverlay() async {
+    final window = _overlayWindow;
+    if (window == null || !window.isSupported) return;
+    final granted = await window.hasPermission();
+    if (!mounted) return;
+    setState(() => _overlayPermission = granted);
+    if (granted) await _showOverlay();
+  }
+
+  /// Shows the bubble, but only during an active call.
+  Future<void> _showOverlay() async {
+    if (_overlayShown) return;
+    final window = _overlayWindow;
+    if (window == null || !window.isSupported) return;
+    if (!_overlayPermission) return;
+    final state = _call.state;
+    if (state == CallState.idle || state == CallState.ended) return;
+    _overlayShown = true;
+    await window.show();
+  }
+
+  /// The ENABLE button: explains nothing itself (the card does) and goes
+  /// straight to Android's "display over other apps" page.
+  Future<void> _enableOverlay() async {
+    final window = _overlayWindow;
+    if (window == null) return;
+    final granted = await window.requestPermission();
+    if (!mounted) return;
+    setState(() => _overlayPermission = granted);
+    if (granted) await _showOverlay();
+  }
+
+  /// Removes the bubble; used on hang-up, call end and route dispose.
+  Future<void> _closeOverlay() async {
+    if (!_overlayShown) return;
+    _overlayShown = false;
+    await _overlayWindow?.close();
   }
 
   /// The live avatar host: a WebView on Android, a no-op elsewhere.
@@ -122,6 +178,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _call.removeListener(_onCallChanged);
+    unawaited(_closeOverlay());
     if (_ownsCall) {
       _call.dispose();
       _releasePlatform();
@@ -140,6 +197,10 @@ class _CallScreenState extends ConsumerState<CallScreen>
     // reports for the mic permission dialog, the notification shade or a
     // WebView taking focus - transient events, not the user leaving.
     _call.onLifecycleState(state);
+    // Back from Android's overlay settings: the permission may have changed.
+    if (state == AppLifecycleState.resumed && !_overlayPermission) {
+      unawaited(_prepareOverlay());
+    }
   }
 
   void _onCallChanged() {
@@ -148,7 +209,10 @@ class _CallScreenState extends ConsumerState<CallScreen>
     if (_call.state == CallState.thinking && reply != null) {
       _dismissedReply = reply;
     }
-    if (_call.state == CallState.ended) _releasePlatform();
+    if (_call.state == CallState.ended) {
+      unawaited(_closeOverlay());
+      _releasePlatform();
+    }
   }
 
   void _releasePlatform() {
@@ -178,6 +242,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
                   _header(),
                   Expanded(child: _stage()),
                   _promptArea(),
+                  _overlayBanner(),
                   _controls(),
                 ],
               );
@@ -590,6 +655,18 @@ class _CallScreenState extends ConsumerState<CallScreen>
           ],
         ),
       ),
+    );
+  }
+
+  Widget _overlayBanner() {
+    final window = _overlayWindow;
+    if (window == null || !window.isSupported) return const SizedBox.shrink();
+    if (_overlayPermission || _call.state == CallState.ended) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: CallOverlayPermissionCard(onEnable: _enableOverlay),
     );
   }
 
