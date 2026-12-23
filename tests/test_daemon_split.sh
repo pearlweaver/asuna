@@ -55,6 +55,7 @@ EXPECTED = {
     "drive": ["drive_list", "drive_save_upload", "_drive_resolve"],
     "system": ["execute_system_action", "resolve_app_target", "capture_screenshot"],
     "history": ["log_request", "get_history_for_day", "log_memory_mismatch"],
+    "morning": ["build_greeting_prompt", "delivery_decision"],
     "reminders": ["get_reminders", "_append_reminder", "_cancel_reminder"],
     "turns": ["_Turn", "run_opencode_turn", "_wait_session_idle"],
     "conversation": ["process_message", "is_memory_worthy"],
@@ -78,6 +79,9 @@ ALLOWED_IMPORTS = {
     "drive": ["config", "uploads"],
     "system": ["config"],
     "history": ["config"],
+    # The morning greeting reads nothing from the package: the job around it
+    # gathers the stamp and the daemon's answer.
+    "morning": [],
     "reminders": ["config"],
     # R4: the plan listed config/sessions/uploads, but the reply parser's
     # send_file fallback reads the last-staged record transfer.py owns, and

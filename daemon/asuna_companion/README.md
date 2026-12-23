@@ -22,6 +22,7 @@ package has no aggregate API of its own.
 | `drive` | Every `drive_*` helper and the exclusion boundary |
 | `system` | Screen lock/screenshot, desktop-file resolution, system actions, scoped commands, service helpers |
 | `history` | `log_request`, history file parsing and day listing, memory-mismatch logging |
+| `morning` | The 07:30 greeting's prompt, offline fallback and catch-up policy (the job in tools/asuna-morning.py delivers it) |
 | `reminders` | Read-only reminder view and reminder mutations |
 | `conversation` | `process_message` and the small intent predicates around it |
 | `web` | `CompanionHandler` |
