@@ -8,6 +8,7 @@ import 'package:asuna/core/api/api_client.dart';
 import 'package:asuna/core/api/api_exception.dart';
 import 'package:asuna/core/clock.dart';
 import 'package:asuna/core/notifications/notification_service.dart';
+import 'package:asuna/core/widgets/home_widget_bridge.dart';
 import 'package:asuna/data/db/app_database.dart';
 import 'package:asuna/data/models/history.dart';
 import 'package:asuna/data/queue/send_item.dart';
@@ -16,6 +17,18 @@ import 'package:asuna/data/repositories/cached.dart';
 import 'package:asuna/data/repositories/history_repository.dart';
 import 'package:asuna/features/chat/chat_controller.dart';
 import 'package:asuna/features/chat/chat_message.dart';
+
+/// Records what the home-screen widget would show.
+class _WidgetPublisher implements HomeWidgetPublisher {
+  final List<String> statuses = [];
+  final List<String> replies = [];
+
+  @override
+  Future<void> publish({String? status, String? lastReply}) async {
+    if (status != null) statuses.add(status);
+    if (lastReply != null) replies.add(lastReply);
+  }
+}
 
 class _Clock implements Clock {
   _Clock([DateTime? now]) : _now = now ?? DateTime(2026, 12, 21, 10);
@@ -54,7 +67,7 @@ class _Notifier implements ReplyNotifier {
   final List<String> prompts = [];
 
   @override
-  Future<void> notifyReply(String text) async {
+  Future<void> notifyReply(String text, {int tier = 1}) async {
     replies.add(text);
   }
 
@@ -71,6 +84,7 @@ void main() {
   late SendQueue queue;
   late _History history;
   late _Notifier notifier;
+  late _WidgetPublisher widgetPublisher;
   late ChatController controller;
   late bool visible;
 
@@ -86,12 +100,14 @@ void main() {
     history = _History();
     notifier = _Notifier();
     visible = true;
+    widgetPublisher = _WidgetPublisher();
     controller = ChatController(
       queue: queue,
       history: history,
       notifier: notifier,
       clock: _Clock(),
       isVisible: () => visible,
+      widgetPublisher: widgetPublisher,
     );
     queue.setOnline(true);
     queue.setForeground(true);
@@ -169,6 +185,17 @@ void main() {
       endedAt: DateTime(2026, 12, 21, 10, 5, 42),
     );
     expect(short.summary, 'Voice call · 42 s · 10:05');
+  });
+
+  test('a reply also reaches the home-screen widget', () async {
+    adapter.onPost(
+      '/api/text',
+      data: {'message': 'hi', 'tier': 1},
+      (s) => s.reply(200, {'text': 'widget me', 'tier': 1}),
+    );
+    await controller.sendText('hi');
+    await waitIdle();
+    expect(widgetPublisher.replies, ['widget me']);
   });
 
   test('a reply appends an assistant message to the right tier', () async {

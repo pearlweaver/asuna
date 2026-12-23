@@ -7,6 +7,7 @@ import 'package:asuna/core/auth/auth_controller.dart';
 import 'package:asuna/core/connectivity/connectivity_controller.dart';
 import 'package:asuna/core/providers.dart';
 import 'package:asuna/core/settings/settings_repository.dart';
+import 'package:asuna/core/widgets/home_widget_bridge.dart';
 import 'package:asuna/features/actions/actions_providers.dart';
 import 'package:asuna/features/chat/chat_screen.dart';
 import 'package:asuna/features/drive/drive_providers.dart';
@@ -97,6 +98,15 @@ class _RootScreenState extends ConsumerState<RootScreen>
     // The queue must hear about reachability immediately; the visible data
     // can wait out the debounce.
     ref.read(sendQueueProvider).setOnline(status == DaemonStatus.online);
+    // The home-screen widget shows the daemon status; this is the only place
+    // that sees every transition.
+    unawaited(
+      ref
+          .read(homeWidgetPublisherProvider)
+          .publish(
+            status: status == DaemonStatus.online ? 'ONLINE' : 'OFFLINE',
+          ),
+    );
     _refresh?.cancel();
     _refresh = Timer(RootScreen.refreshDebounce, _refreshVisible);
   }

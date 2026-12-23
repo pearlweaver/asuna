@@ -11,8 +11,9 @@ import 'package:asuna/data/models/reminders.dart';
 ///
 /// The chat and call controllers depend on this, not on [NotificationService].
 abstract interface class ReplyNotifier {
-  /// Asuna answered.
-  Future<void> notifyReply(String text);
+  /// Asuna answered. [tier] is the conversation the answer belongs to, so a
+  /// reply typed into the notification continues the right session.
+  Future<void> notifyReply(String text, {int tier = 1});
 
   /// The turn is parked on a prompt the user has to act on; [hint] says how.
   Future<void> notifyPrompt(String text, {required String hint});
@@ -29,9 +30,9 @@ class GatedReplyNotifier implements ReplyNotifier {
   final bool Function() enabled;
 
   @override
-  Future<void> notifyReply(String text) async {
+  Future<void> notifyReply(String text, {int tier = 1}) async {
     if (!enabled()) return;
-    await inner.notifyReply(text);
+    await inner.notifyReply(text, tier: tier);
   }
 
   @override
@@ -121,15 +122,23 @@ class NotificationService implements ReplyNotifier {
   }
 
   @override
-  Future<void> notifyReply(String text) async {
+  Future<void> notifyReply(String text, {int tier = 1}) async {
     final body = _notificationText(text);
     if (body.isEmpty) return;
-    await _notify(id: _replyId, body: body);
+    // The payload is what the background reply handler reads: its isolate has
+    // no app state, so the tier has to travel with the notification.
+    await _notify(
+      id: _replyId,
+      body: body,
+      payload: '$replyPayloadPrefix$tier',
+    );
   }
 
   @override
   Future<void> notifyPrompt(String text, {required String hint}) {
     final body = _notificationText(text);
+    // No reply action on a prompt: the turn is parked on a question or a
+    // permission, and a plain text message is not a valid answer to either.
     return _notify(
       id: _promptId,
       body: body.isEmpty ? hint : '$body · $hint',
@@ -139,10 +148,14 @@ class NotificationService implements ReplyNotifier {
   /// Shows one notification, dropping consecutive identical bodies and
   /// swallowing platform errors: notifications are best effort and a missing
   /// permission or plugin must never take the conversation down with them.
-  Future<void> _notify({required int id, required String body}) async {
+  Future<void> _notify({
+    required int id,
+    required String body,
+    String? payload,
+  }) async {
     if (body == _lastBody) return;
     try {
-      await _backend.show(id: id, title: _title, body: body);
+      await _backend.show(id: id, title: _title, body: body, payload: payload);
       _lastBody = body;
     } catch (error) {
       debugPrint('[notifications] dropped: $error');

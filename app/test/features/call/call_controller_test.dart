@@ -50,7 +50,7 @@ class _Notifier implements ReplyNotifier {
   final List<String> prompts = [];
 
   @override
-  Future<void> notifyReply(String text) async {
+  Future<void> notifyReply(String text, {int tier = 1}) async {
     replies.add(text);
   }
 

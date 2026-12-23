@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:asuna/core/notifications/notification_backend.dart';
+import 'package:asuna/core/notifications/notification_reply.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
@@ -28,6 +29,35 @@ class FlutterNotificationBackend implements NotificationBackend {
     linux: LinuxNotificationDetails(),
   );
 
+  /// The details for one notification: reply notifications carry the inline
+  /// text reply action (see [replyPayloadPrefix]), everything else - reminders
+  /// included - is plain.
+  static NotificationDetails detailsFor(String? payload) {
+    final isReply = payload != null && payload.startsWith(replyPayloadPrefix);
+    if (!isReply) return _details;
+    return const NotificationDetails(
+      android: AndroidNotificationDetails(
+        _channelId,
+        _channelName,
+        channelDescription: _channelDescription,
+        importance: Importance.high,
+        priority: Priority.high,
+        actions: [
+          AndroidNotificationAction(
+            replyActionId,
+            'Reply',
+            // The reply is typed into the notification itself; the text comes
+            // back to [notificationTapBackground] in its own isolate.
+            inputs: [AndroidNotificationActionInput(label: 'Reply to Asuna')],
+            showsUserInterface: false,
+            cancelNotification: true,
+          ),
+        ],
+      ),
+      linux: LinuxNotificationDetails(),
+    );
+  }
+
   final FlutterLocalNotificationsPlugin _plugin;
 
   /// Android schedules in the background; the Linux plugin only shows
@@ -46,6 +76,9 @@ class FlutterNotificationBackend implements NotificationBackend {
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
         linux: LinuxInitializationSettings(defaultActionName: 'Open Asuna'),
       ),
+      // An inline reply runs with the app possibly dead: the callback is a
+      // top-level entry point in its own isolate (notification_reply.dart).
+      onDidReceiveBackgroundNotificationResponse: notificationTapBackground,
     );
     await _plugin
         .resolvePlatformSpecificImplementation<
@@ -67,7 +100,7 @@ class FlutterNotificationBackend implements NotificationBackend {
     body: body,
     payload: payload,
     scheduledDate: tz.TZDateTime.from(when, tz.local),
-    notificationDetails: _details,
+    notificationDetails: detailsFor(payload),
     // Inexact needs no SCHEDULE_EXACT_ALARM permission; reminders only need
     // minute-level accuracy.
     androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
@@ -84,7 +117,7 @@ class FlutterNotificationBackend implements NotificationBackend {
     title: title,
     body: body,
     payload: payload,
-    notificationDetails: _details,
+    notificationDetails: detailsFor(payload),
   );
 
   @override

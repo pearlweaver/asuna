@@ -2,6 +2,7 @@ package dev.thedreamdev.asuna
 
 import android.content.Intent
 import dev.thedreamdev.asuna.assistant.AssistantBridge
+import dev.thedreamdev.asuna.widget.WidgetBridge
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -17,6 +18,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         assistant = AssistantBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+        WidgetBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "asuna/call_overlay")
             .setMethodCallHandler { call, result ->
                 when (call.method) {

@@ -24,6 +24,7 @@ class _Backend implements NotificationBackend {
   final scheduled = <int, DateTime>{};
   final scheduledPayloads = <int, String>{};
   final shown = <String>[];
+  final shownPayloads = <String?>[];
   final shownTitles = <String>[];
   final shownIds = <int>[];
   final cancelled = <int>[];
@@ -56,6 +57,7 @@ class _Backend implements NotificationBackend {
     shown.add(body);
     shownTitles.add(title);
     shownIds.add(id);
+    shownPayloads.add(payload);
   }
 
   @override
@@ -179,6 +181,20 @@ void main() {
       expect(backend.shown.last, 'short');
     },
   );
+
+  test('a reply carries its tier for the notification reply handler',
+      () async {
+    final backend = _Backend();
+    final notifier = NotificationService(backend: backend, clock: _Clock());
+
+    await notifier.notifyReply('from tier one');
+    await notifier.notifyReply('from tier two', tier: 2);
+    expect(backend.shownPayloads, ['reply:1', 'reply:2']);
+
+    await notifier.notifyPrompt('Which file?', hint: 'Open Asuna');
+    expect(backend.shownPayloads.last, isNull,
+        reason: 'a prompt is not answerable by replying with text');
+  });
 
   test('blank replies never notify', () async {
     final backend = _Backend();

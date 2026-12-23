@@ -6,6 +6,16 @@ class PendingNotification {
   final String? payload;
 }
 
+/// Payload prefix of a reply notification: `reply:<tier>`.
+///
+/// The inline reply action's text is sent to the tier's conversation, and the
+/// background handler runs in its own isolate with no app state, so the tier
+/// travels in the payload. The backend turns the prefix into the reply action.
+const String replyPayloadPrefix = 'reply:';
+
+/// The action id of the notification's inline reply.
+const String replyActionId = 'asuna-reply';
+
 /// The platform seam for local notifications.
 ///
 /// [NotificationService] owns the scheduling policy; implementations only

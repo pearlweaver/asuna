@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 3x2 cells is the comfortable size for a status line and a reply preview;
+     the widget resizes both ways. updatePeriodMillis=0: the app pushes new
+     text through the widget bridge, a periodic refresh would only wake the
+     device to redraw stale values. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:initialLayout="@layout/asuna_widget"
+    android:minWidth="180dp"
+    android:minHeight="70dp"
+    android:targetCellWidth="3"
+    android:targetCellHeight="2"
+    android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen" />

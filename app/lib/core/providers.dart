@@ -14,6 +14,7 @@ import 'package:asuna/core/clock.dart';
 import 'package:asuna/core/connectivity/connectivity_controller.dart';
 import 'package:asuna/core/notifications/notification_service.dart';
 import 'package:asuna/core/settings/settings_repository.dart';
+import 'package:asuna/core/widgets/home_widget_bridge.dart';
 import 'package:asuna/data/db/app_database.dart';
 import 'package:asuna/data/queue/send_queue.dart';
 import 'package:asuna/data/repositories/actions_repository.dart';
@@ -164,6 +165,7 @@ List<Override> appOverrides({
         // Only a reply that lands while chat is actually on screen (app
         // resumed, no gate) is already seen.
         isVisible: () => ref.read(chatVisibleProvider),
+        widgetPublisher: ref.watch(homeWidgetPublisherProvider),
       );
       ref.onDispose(chat.dispose);
       return chat;

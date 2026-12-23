@@ -772,7 +772,7 @@ class CallController extends ChangeNotifier {
     // foreground service keeps the call running) the notification is the only
     // way to see it.
     if (text.trim().isNotEmpty && !_isVisible()) {
-      unawaited(_notifier.notifyReply(text));
+      unawaited(_notifier.notifyReply(text, tier: _tier));
     }
     _speakClip(clip);
   }
@@ -992,7 +992,7 @@ class _SilentReplyNotifier implements ReplyNotifier {
   const _SilentReplyNotifier();
 
   @override
-  Future<void> notifyReply(String text) async {}
+  Future<void> notifyReply(String text, {int tier = 1}) async {}
 
   @override
   Future<void> notifyPrompt(String text, {required String hint}) async {}

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:asuna/core/api/api_exception.dart';
 import 'package:asuna/core/auth/auth_controller.dart';
+import 'package:asuna/features/assistant/assistant_providers.dart';
 import 'package:asuna/core/notifications/notification_service.dart';
 import 'package:asuna/core/settings/settings_repository.dart';
 import 'package:asuna/data/db/app_database.dart';
@@ -38,6 +39,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _elevateBusy = false;
   ({String text, bool error})? _gateStatus;
   ({String text, bool error})? _elevationStatus;
+  ({String text, bool error})? _assistantStatus;
 
   @override
   void initState() {
@@ -100,6 +102,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     } finally {
       if (mounted) setState(() => _gateBusy = false);
     }
+  }
+
+  /// Asks Android for the assistant role (a Home long-press then opens
+  /// Asuna's quick sheet), falling back to the system assistant settings.
+  Future<void> _requestAssistantRole() async {
+    final platform = ref.read(assistantPlatformProvider);
+    if (!platform.isSupported) {
+      setState(
+        () => _assistantStatus = (
+          text: 'Assistant integration is Android-only.',
+          error: true,
+        ),
+      );
+      return;
+    }
+    final held = await platform.requestAssistantRole();
+    if (!mounted) return;
+    setState(
+      () => _assistantStatus = held
+          ? (text: 'Asuna is the assistant.', error: false)
+          : (text: 'Assistant role not granted yet.', error: true),
+    );
   }
 
   Future<void> _elevate() async {
@@ -310,6 +334,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           trailing: _OnOff(settings.notificationsEnabled),
                           onTap: _toggleNotifications,
                         ),
+                      ]),
+                      const SaoDivider(),
+                      _block('Assistant', [
+                        _actionRow(
+                          key: 'set-assistant',
+                          label: 'Set Asuna as the assistant',
+                          onTap: _requestAssistantRole,
+                        ),
+                        _actionRow(
+                          key: 'assistant-settings',
+                          label: 'Open assistant settings',
+                          onTap: () => ref
+                              .read(assistantPlatformProvider)
+                              .openAssistantSettings(),
+                        ),
+                        if (_assistantStatus != null) _status(_assistantStatus!),
                       ]),
                       const SaoDivider(),
                       const DaemonSettingsSection(),

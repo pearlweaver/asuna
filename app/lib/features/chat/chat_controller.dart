@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:asuna/core/api/api_exception.dart';
 import 'package:asuna/core/clock.dart';
 import 'package:asuna/core/notifications/notification_service.dart';
+import 'package:asuna/core/widgets/home_widget_bridge.dart';
 import 'package:asuna/data/models/turn_outcome.dart';
 import 'package:asuna/data/queue/send_item.dart';
 import 'package:asuna/data/queue/send_queue.dart';
@@ -44,7 +45,10 @@ class ChatController extends ChangeNotifier {
     required this._notifier,
     required this._clock,
     bool Function()? isVisible,
-  }) : _isVisible = isVisible ?? _alwaysVisible {
+    HomeWidgetPublisher? widgetPublisher,
+  }) : _isVisible = isVisible ?? _alwaysVisible,
+       _widgetPublisher =
+           widgetPublisher ?? const UnsupportedHomeWidgetPublisher() {
     _subscription = _queue.events.listen(_onEvent);
   }
 
@@ -53,6 +57,7 @@ class ChatController extends ChangeNotifier {
   final ReplyNotifier _notifier;
   final Clock _clock;
   final bool Function() _isVisible;
+  final HomeWidgetPublisher _widgetPublisher;
   final Uuid _uuid = const Uuid();
 
   /// Transcripts, mutated in place and copied into [state] on every publish.
@@ -422,8 +427,15 @@ class ChatController extends ChangeNotifier {
       );
       _publish();
     }
+    if (reply.text.trim().isNotEmpty) {
+      // The home-screen widget mirrors the last reply whether or not the app
+      // is in front - that is what a widget is for.
+      unawaited(_widgetPublisher.publish(lastReply: reply.text));
+    }
     if (reply.text.trim().isNotEmpty && !_isVisible()) {
-      unawaited(_notifier.notifyReply(reply.text));
+      // The notification's inline reply continues this same conversation:
+      // its tier rides the payload into the background handler.
+      unawaited(_notifier.notifyReply(reply.text, tier: pending?.tier ?? 1));
     }
   }
 
