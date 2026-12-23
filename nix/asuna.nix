@@ -172,39 +172,17 @@ let
   # the WAV into Asuna's voice (5067). Loopback only, like the TTS unit.
   asunaRvcPort = 5067;
 
-  # The Python 3.11 environment for the RVC inference service. Every package
-  # here was checked present in nixpkgs for python311: torch, faiss,
-  # transformers, librosa, soundfile, numpy, pyworld, torchcrepe,
-  # praat-parselmouth, av, ffmpeg-python, scipy. nixpkgs owns the versions.
+  # The Python environment for the RVC inference service. Every package here
+  # is present in nixpkgs for python314: torch, faiss, transformers, librosa,
+  # soundfile, numpy, pyworld, torchcrepe, praat-parselmouth, av,
+  # ffmpeg-python, scipy. nixpkgs owns the versions.
   #
-  # python311, not the daemon's python3: torch/faiss wheels here are built
-  # for 3.11, and the service speaks HTTP to the daemon - it never imports
-  # daemon code, so the two interpreters do not have to match.
-  # torch's propagated fsspec pulls sphinx through nativeBuildInputs, and
-  # nixpkgs marks sphinx unsupported on python 3.11, which aborts evaluation.
-  # A local nixpkgs instance with that one problem downgraded to a warning
-  # keeps every other package check strict. Same nixpkgs revision (pkgs.path).
-  asunaRvcPkgs = import pkgs.path {
-    overlays = pkgs.overlays ++ [
-      # sniffio's tests import curio, which its checkInputs do not provide;
-      # upstream's skip only covers python >= 3.12, so the build fails on
-      # 3.11. Tests off, package itself intact.
-      (final: prev: {
-        python311 = prev.python311.override {
-          packageOverrides = pf: pp: {
-            sniffio = pp.sniffio.overridePythonAttrs (o: { doCheck = false; });
-          };
-        };
-      })
-    ];
-    localSystem = pkgs.system;
-    config = pkgs.config // {
-      problems.handlers = (pkgs.config.problems.handlers or { }) // {
-        sphinx.unsupportedPython = "warn";
-      };
-    };
-  };
-  asunaRvcPython = asunaRvcPkgs.python311.withPackages (ps: [
+  # python314, the same interpreter family the daemon runs on: the service
+  # speaks HTTP to the daemon and never imports daemon code, but keeping one
+  # Python version avoids a second interpreter in the closure. (On 3.11 this
+  # env hit two nixpkgs bugs - a broken sphinx in torch's closure and
+  # sniffio's curio test - both absent on 3.14.)
+  asunaRvcPython = pkgs.python314.withPackages (ps: [
     ps.torch
     ps.faiss
     ps.transformers
@@ -220,8 +198,8 @@ let
   ]);
 
   # Named after the interpreter, like asunaTtsSite above, so a nixpkgs bump
-  # to python 3.12 does not leave a stale "python3.11" in PYTHONPATH.
-  asunaRvcSite = "python${lib.versions.majorMinor asunaRvcPkgs.python311.version}";
+  # to python 3.15 does not leave a stale "python3.14" in PYTHONPATH.
+  asunaRvcSite = "python${lib.versions.majorMinor pkgs.python314.version}";
 in {
   home.sessionPath = [ "${config.home.homeDirectory}/.local/bin" ];
 
