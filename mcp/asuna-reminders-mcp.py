@@ -11,9 +11,10 @@ pretended to. An explicit MCP tool makes reminder creation a supported,
 first-class action in the tier.
 
 This server does NOT reimplement the reminder schema or storage. It calls
-asuna-companion's local-only endpoint POST /api/reminders, which owns all
-row validation/writing via _append_reminder/_cancel_reminder and shares a
-file lock with asuna-reminder-check. That keeps:
+asuna-companion's bearer-authenticated endpoint POST /api/reminders (here with
+the local token), which owns all row validation/writing via
+_append_reminder/_cancel_reminder and shares a file lock with
+asuna-reminder-check. That keeps:
   - the row format contract in exactly one place (the daemon),
   - the web view (get_reminders) and the delivery job parsing the same rows.
 

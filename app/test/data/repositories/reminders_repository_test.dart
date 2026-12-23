@@ -183,15 +183,70 @@ void main() {
     expect(result.error, 'invalid due');
   });
 
-  test('a 403 from a remote token becomes an ActionResult error', () async {
+  test('a daemon HTTP error becomes an ActionResult error', () async {
     adapter.onPost(
       '/api/reminders',
       data: {'action': 'create', 'text': 'tea', 'due': 'tomorrow'},
-      (s) => s.reply(403, {'error': 'local only'}),
+      (s) => s.reply(400, {'error': 'bad request'}),
     );
     final result = await repo().create(text: 'tea', due: 'tomorrow');
     expect(result.ok, isFalse);
-    expect(result.error, 'local only');
+    expect(result.error, 'bad request');
+  });
+
+  test('edit posts the id and only the fields it was given', () async {
+    adapter.onPost(
+      '/api/reminders',
+      data: {'action': 'edit', 'id': 'r1', 'text': 'walk the dog'},
+      (s) => s.reply(200, {'ok': true, 'id': 'r1', 'error': null}),
+    );
+    final result = await repo().edit(id: 'r1', text: 'walk the dog');
+    expect(result.ok, isTrue);
+    expect(result.output, 'r1');
+    expect(result.error, isNull);
+  });
+
+  test('edit sends an empty repeat to clear the recurrence', () async {
+    adapter.onPost(
+      '/api/reminders',
+      data: {
+        'action': 'edit',
+        'id': 'r1',
+        'due': '2026-12-22T09:00',
+        'repeat': '',
+      },
+      (s) => s.reply(200, {'ok': true, 'id': 'r1', 'error': null}),
+    );
+    final result = await repo().edit(
+      id: 'r1',
+      due: '2026-12-22T09:00',
+      repeat: '',
+    );
+    expect(result.ok, isTrue);
+  });
+
+  test('edit surfaces a daemon-level failure in the ActionResult', () async {
+    adapter.onPost(
+      '/api/reminders',
+      data: {'action': 'edit', 'id': 'nope', 'text': 'x'},
+      (s) =>
+          s.reply(200, {'ok': false, 'id': null, 'error': 'No pending reminder'}),
+    );
+    final result = await repo().edit(id: 'nope', text: 'x');
+    expect(result.ok, isFalse);
+    expect(result.error, 'No pending reminder');
+  });
+
+  test('edit still rethrows a 401 so auth can recover', () async {
+    adapter.onPost(
+      '/api/reminders',
+      data: {'action': 'edit', 'id': 'r1', 'text': 'x'},
+      (s) => s.reply(401, {'error': 'unauthorized'}),
+    );
+    await expectLater(
+      repo().edit(id: 'r1', text: 'x'),
+      throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 401)),
+    );
   });
 
   test('cancel posts the id and returns the daemon result', () async {

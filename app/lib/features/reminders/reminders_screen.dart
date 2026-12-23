@@ -17,11 +17,11 @@ import 'reminders_providers.dart';
 
 /// The reminders destination.
 ///
-/// Three hairline lists (PENDING / MISSED / DELIVERED) plus, on desktop only,
-/// a create form and per-pending-row cancel actions: the daemon's reminders
-/// mutation route is local-only, so the phone hides them behind a one-line
-/// explanation. Every successful load resyncs scheduled notifications through
-/// [remindersProvider].
+/// Three hairline lists (PENDING / MISSED / DELIVERED) plus a composer and
+/// per-pending-row edit/cancel actions. The daemon is the only writer to
+/// Reminders.md and its route accepts any authenticated session, so the
+/// phone gets the same controls as the desktop. Every successful load
+/// resyncs scheduled notifications through [remindersProvider].
 class RemindersScreen extends ConsumerStatefulWidget {
   const RemindersScreen({super.key});
 
@@ -32,6 +32,21 @@ class RemindersScreen extends ConsumerStatefulWidget {
 class _RemindersScreenState extends ConsumerState<RemindersScreen> {
   /// The last cancel failure, shown under the header until the next attempt.
   ({String text, bool error})? _cancelStatus;
+
+  /// The reminder the composer is editing, if any; null means create mode.
+  Reminder? _editing;
+
+  void _beginEdit(Reminder reminder) {
+    setState(() {
+      _cancelStatus = null;
+      _editing = reminder;
+    });
+  }
+
+  void _stopEditing() {
+    if (_editing == null) return;
+    setState(() => _editing = null);
+  }
 
   Future<void> _confirmCancel(Reminder reminder) async {
     final confirmed = await _showSaoDialog<bool>(
@@ -81,7 +96,6 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
   Widget build(BuildContext context) {
     final sao = context.sao;
     final reminders = ref.watch(remindersProvider);
-    final isDesktop = ref.watch(isDesktopProvider);
     final fetchedAt = reminders.value?.fetchedAt;
     final status = _cancelStatus;
 
@@ -137,7 +151,11 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                     _Failure(onRetry: () => ref.invalidate(remindersProvider)),
               ),
             ),
-            if (isDesktop) const _CreateForm() else const _DesktopOnlyNote(),
+            _CreateForm(
+              key: ValueKey('composer-${_editing?.id ?? 'new'}'),
+              editing: _editing,
+              onDone: _stopEditing,
+            ),
           ],
         ),
       ),
@@ -154,39 +172,23 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
     // A live snapshot means the daemon just answered; cache-only data means we
     // cannot reach it, so mutations are not offered.
     final online = cached.hasLiveConnection;
-    final isDesktop = ref.watch(isDesktopProvider);
 
     return ListView(
       children: [
         if (buckets.pending.isNotEmpty)
           _section('Pending', [
             for (final reminder in buckets.pending)
-              _row(
-                reminder,
-                bucket: _Bucket.pending,
-                online: online,
-                isDesktop: isDesktop,
-              ),
+              _row(reminder, bucket: _Bucket.pending, online: online),
           ]),
         if (buckets.missed.isNotEmpty)
           _section('Missed', [
             for (final reminder in buckets.missed)
-              _row(
-                reminder,
-                bucket: _Bucket.missed,
-                online: online,
-                isDesktop: isDesktop,
-              ),
+              _row(reminder, bucket: _Bucket.missed, online: online),
           ]),
         if (buckets.delivered.isNotEmpty)
           _section('Delivered', [
             for (final reminder in buckets.delivered)
-              _row(
-                reminder,
-                bucket: _Bucket.delivered,
-                online: online,
-                isDesktop: isDesktop,
-              ),
+              _row(reminder, bucket: _Bucket.delivered, online: online),
           ]),
       ],
     );
@@ -207,7 +209,6 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
     Reminder reminder, {
     required _Bucket bucket,
     required bool online,
-    required bool isDesktop,
   }) {
     final sao = context.sao;
     final overdue = bucket == _Bucket.pending && reminder.overdue;
@@ -229,13 +230,20 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
             _dueLabel(stamp),
             style: _metaStyle(overdue ? sao.danger : sao.muted),
           ),
-          if (bucket == _Bucket.pending && isDesktop)
+          if (bucket == _Bucket.pending) ...[
+            _GlyphRing(
+              key: ValueKey('reminder-edit-${reminder.id}'),
+              glyph: _Glyph.edit,
+              size: 24,
+              onTap: online ? () => _beginEdit(reminder) : null,
+            ),
             _GlyphRing(
               key: ValueKey('reminder-cancel-${reminder.id}'),
               glyph: _Glyph.cross,
               size: 24,
               onTap: online ? () => _confirmCancel(reminder) : null,
             ),
+          ],
         ],
       ),
     );
@@ -255,9 +263,18 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
 /// Which list a reminder row belongs to.
 enum _Bucket { pending, missed, delivered }
 
-/// The desktop-only create form: text, due date and time, repeat and a ring.
+/// The composer: text, due date and time, repeat and a ring. In edit mode it
+/// is prefilled from [editing] and saves through the same validation gate as
+/// a create.
 class _CreateForm extends ConsumerStatefulWidget {
-  const _CreateForm();
+  const _CreateForm({super.key, this.editing, this.onDone});
+
+  /// The pending reminder being edited, or null for create mode.
+  final Reminder? editing;
+
+  /// Called when the edit ends (saved or abandoned) so the screen can drop
+  /// back to create mode.
+  final VoidCallback? onDone;
 
   @override
   ConsumerState<_CreateForm> createState() => _CreateFormState();
@@ -273,8 +290,15 @@ class _CreateFormState extends ConsumerState<_CreateForm> {
   @override
   void initState() {
     super.initState();
+    final editing = widget.editing;
     // The next quarter hour: a sensible default the due editor adjusts.
-    _due = _nextQuarterHour(ref.read(remindersClockProvider).now());
+    _due =
+        (editing == null ? null : DateTime.tryParse(editing.due)) ??
+        _nextQuarterHour(ref.read(remindersClockProvider).now());
+    if (editing != null) {
+      _text.text = editing.text;
+      _repeat.text = editing.repeat ?? '';
+    }
   }
 
   @override
@@ -297,7 +321,7 @@ class _CreateFormState extends ConsumerState<_CreateForm> {
     setState(() => _due = picked);
   }
 
-  Future<void> _create() async {
+  Future<void> _save() async {
     final text = _text.text.trim();
     if (text.isEmpty) {
       setState(() => _status = (text: 'Enter reminder text', error: true));
@@ -309,23 +333,33 @@ class _CreateFormState extends ConsumerState<_CreateForm> {
     });
     try {
       final repeat = _repeat.text.trim();
-      final result = await ref
-          .read(remindersRepositoryProvider)
-          .create(
-            text: text,
-            due: '${_dateLabel}T$_timeLabel',
-            repeat: repeat.isEmpty ? null : repeat,
-          );
+      final due = '${_dateLabel}T$_timeLabel';
+      final repository = ref.read(remindersRepositoryProvider);
+      final editing = widget.editing;
+      final result = editing == null
+          ? await repository.create(
+              text: text,
+              due: due,
+              repeat: repeat.isEmpty ? null : repeat,
+            )
+          : await repository.edit(
+              id: editing.id,
+              text: text,
+              due: due,
+              // An empty token clears the recurrence.
+              repeat: repeat,
+            );
       if (!mounted) return;
       if (result.ok) {
         _text.clear();
         _repeat.clear();
         // Reload the buckets; the reload resyncs the notifications.
         ref.invalidate(remindersProvider);
+        widget.onDone?.call();
       } else {
         setState(
           () => _status = (
-            text: result.error ?? 'Could not create the reminder.',
+            text: result.error ?? 'Could not save the reminder.',
             error: true,
           ),
         );
@@ -345,6 +379,7 @@ class _CreateFormState extends ConsumerState<_CreateForm> {
         ref.watch(remindersProvider).value?.hasLiveConnection ?? false;
     final canEdit = online && !_busy;
     final status = _status;
+    final editing = widget.editing;
 
     return Material(
       type: MaterialType.transparency,
@@ -356,7 +391,7 @@ class _CreateFormState extends ConsumerState<_CreateForm> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 8,
             children: [
-              const SaoSectionLabel('New reminder'),
+              SaoSectionLabel(editing == null ? 'New reminder' : 'Edit reminder'),
               _field(
                 context,
                 key: const ValueKey('reminder-text'),
@@ -398,38 +433,27 @@ class _CreateFormState extends ConsumerState<_CreateForm> {
                             ),
                           ),
                   ),
+                  if (editing != null) ...[
+                    _GlyphRing(
+                      key: const ValueKey('reminder-edit-cancel'),
+                      glyph: _Glyph.cross,
+                      size: 30,
+                      onTap: _busy ? null : () => widget.onDone?.call(),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   _GlyphRing(
-                    key: const ValueKey('reminder-create'),
-                    glyph: _Glyph.plus,
+                    key: ValueKey(
+                      editing == null ? 'reminder-create' : 'reminder-save',
+                    ),
+                    glyph: editing == null ? _Glyph.plus : _Glyph.check,
                     size: 30,
-                    onTap: canEdit ? _create : null,
+                    onTap: canEdit ? _save : null,
                   ),
                 ],
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The one-line explanation that replaces the form on the phone.
-class _DesktopOnlyNote extends StatelessWidget {
-  const _DesktopOnlyNote();
-
-  @override
-  Widget build(BuildContext context) {
-    final sao = context.sao;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-      child: SaoPanel(
-        key: const ValueKey('reminders-desktop-only'),
-        glow: false,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        child: Text(
-          'Creating and cancelling reminders needs the desktop app.',
-          style: TextStyle(fontFamily: 'SAOUI', fontSize: 11, color: sao.muted),
         ),
       ),
     );
@@ -706,7 +730,7 @@ class _GlyphRing extends StatelessWidget {
   }
 }
 
-enum _Glyph { plus, cross, refresh }
+enum _Glyph { plus, cross, refresh, edit, check }
 
 class _GlyphPainter extends CustomPainter {
   const _GlyphPainter({required this.glyph, required this.color});
@@ -746,6 +770,28 @@ class _GlyphPainter extends CustomPainter {
         canvas.drawLine(
           center + Offset(arm, -arm),
           center + Offset(-arm, arm),
+          stroke,
+        );
+      case _Glyph.edit:
+        final arm = size.shortestSide * 0.18;
+        canvas.drawLine(
+          center + Offset(-arm, arm),
+          center + Offset(arm, -arm),
+          stroke,
+        );
+        // The nib: a short cross-stroke at the pencil's low end.
+        canvas.drawLine(
+          center + Offset(-arm, arm),
+          center + Offset(-arm * 0.3, arm * 0.3),
+          stroke,
+        );
+      case _Glyph.check:
+        final arm = size.shortestSide * 0.18;
+        canvas.drawPath(
+          Path()
+            ..moveTo(center.dx - arm, center.dy)
+            ..lineTo(center.dx - arm * 0.2, center.dy + arm * 0.7)
+            ..lineTo(center.dx + arm, center.dy - arm * 0.7),
           stroke,
         );
       case _Glyph.refresh:

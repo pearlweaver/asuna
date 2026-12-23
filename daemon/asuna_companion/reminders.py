@@ -197,6 +197,71 @@ def _append_reminder(text, due, repeat=None):
     return True, rid
 
 
+def _edit_reminder(rid, text=None, due=None, repeat=None):
+    """Update an existing pending reminder by id.
+
+    Only the fields that are not None are changed: text, due and repeat are
+    validated exactly like _append_reminder's. An empty repeat string clears
+    the recurrence; omitting repeat keeps it. Returns (True, id) on success,
+    or (False, human-readable error).
+    """
+    rid = (rid or "").strip()
+    if text is not None:
+        text = (text or "").strip()
+        if not text:
+            return False, "Reminder text is empty."
+    if due is not None:
+        try:
+            datetime.fromisoformat(due)
+        except (TypeError, ValueError):
+            return False, (
+                f"Couldn't parse due '{due}' — expected YYYY-MM-DDTHH:MM "
+                "(local time), e.g. 2026-08-30T18:00."
+            )
+        if not REMINDER_DUE_RE.match((due or "").strip()):
+            return False, (
+                "Due must be a full timestamp in YYYY-MM-DDTHH:MM form "
+                f"(local time), e.g. 2026-08-30T18:00 — got '{due}'."
+            )
+        due = due.strip()
+    repeat_token = None
+    if repeat is not None:
+        repeat_token = _valid_repeat(repeat)
+        if repeat.strip() and repeat_token is None:
+            return False, (
+                f"Unknown repeat '{repeat}' — use hourly, daily, weekly, "
+                "monthly, yearly, or every:Nh / every:Nd / every:Nw."
+            )
+    if text is None and due is None and repeat is None:
+        return False, "Nothing to change."
+
+    with reminder_lock():
+        lines = _read_reminders_raw().splitlines()
+        updated = False
+        for i, line in enumerate(lines):
+            m = REMINDER_PENDING_RE.match(line)
+            if not m or m.group(2) != rid:
+                continue
+            old_due, _, old_repeat, old_text = m.groups()
+            new_due = due if due is not None else old_due
+            new_text = text if text is not None else old_text.strip()
+            new_repeat = repeat_token if repeat is not None else old_repeat
+            segment = f" | repeat:{new_repeat}" if new_repeat else ""
+            lines[i] = f"- [ ] {new_due} | id:{rid}{segment} | {new_text}"
+            updated = True
+            break
+        if not updated:
+            return False, f"No pending reminder with id '{rid}'."
+
+        content = "\n".join(lines)
+        if content:
+            content += "\n"
+        path = os.path.join(ASUNA_VAULT, "Reminders.md")
+        with open(path, "w") as f:
+            f.write(content)
+    return True, rid
+
+
 def _cancel_reminder(rid):
     """Remove a single pending reminder by id. Returns (True, message) on
     success, or (False, human-readable error). Other rows are untouched."""

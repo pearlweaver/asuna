@@ -46,11 +46,9 @@ import 'package:asuna/ui/theme/sao_theme.dart';
 /// a daemon.
 ///
 /// [chat] can be supplied by the caller to drive prompt and transcript state;
-/// [isDesktop] mirrors the platform flag the reminders screen reads; [online]
-/// defaults to a reachable daemon.
+/// [online] defaults to a reachable daemon.
 Widget appWithFakes({
   HarnessChatController? chat,
-  bool isDesktop = true,
   OnlineStatus? online,
   List<String> historyDays = const [],
   List<HistoryEntry> historyEntries = const [],
@@ -77,7 +75,6 @@ Widget appWithFakes({
           clock: const SystemClock(),
         ),
       ),
-      isDesktopProvider.overrideWithValue(isDesktop),
       remindersRepositoryProvider.overrideWithValue(
         _FakeRemindersRepository(db),
       ),

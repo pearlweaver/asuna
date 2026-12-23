@@ -201,7 +201,6 @@ void main() {
           actionsBytesProvider.overrideWithValue(api.getBytes),
           driveOnlineProvider.overrideWithValue(connectivity),
           shellOnlineProvider.overrideWithValue(connectivity),
-          isDesktopProvider.overrideWithValue(true),
           voiceRecorderProvider.overrideWithValue(
             const UnsupportedVoiceRecorder(),
           ),

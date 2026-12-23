@@ -81,7 +81,12 @@ from .history import (
     log_memory_mismatch,
     log_request,
 )
-from .reminders import _append_reminder, _cancel_reminder, get_reminders
+from .reminders import (
+    _append_reminder,
+    _cancel_reminder,
+    _edit_reminder,
+    get_reminders,
+)
 from .speech import transcribe_audio
 from .system import (
     SCOPED_COMMANDS,
@@ -1550,13 +1555,11 @@ class CompanionHandler(BaseHTTPRequestHandler):
         })
 
     def handle_reminders_post(self):
-        """Local-only: create/cancel/list reminders, backing the reminders
-        MCP tool. Same local-token surface as /api/internal/screenshot. All
-        reminder rows flow through _append_reminder/_cancel_reminder so the
-        schema contract stays in exactly one place."""
-        if self.get_source() != "local":
-            self.send_json(403, {"error": "local only"})
-            return
+        """Create/edit/cancel/list reminders for any authenticated caller
+        (the local MCP tool and the phone's reminders screen alike). The
+        daemon stays the only writer to Reminders.md: every row flows through
+        _append_reminder/_edit_reminder/_cancel_reminder, so the schema
+        contract stays in exactly one place."""
         try:
             body = json.loads(self.read_body())
         except (json.JSONDecodeError, ValueError):
@@ -1567,6 +1570,19 @@ class CompanionHandler(BaseHTTPRequestHandler):
         if action == "create":
             ok, detail = _append_reminder(
                 body.get("text", ""), body.get("due", ""), body.get("repeat")
+            )
+            self.send_json(200, {
+                "ok": ok,
+                "id": detail if ok else None,
+                "error": None if ok else detail,
+            })
+            return
+        if action == "edit":
+            ok, detail = _edit_reminder(
+                body.get("id", ""),
+                text=body.get("text"),
+                due=body.get("due"),
+                repeat=body.get("repeat"),
             )
             self.send_json(200, {
                 "ok": ok,

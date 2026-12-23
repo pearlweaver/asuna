@@ -77,7 +77,6 @@ void main() {
     WidgetTester tester, {
     required Size size,
     HarnessChatController? chat,
-    bool isDesktop = true,
     List<String> historyDays = const [],
     List<HistoryEntry> historyEntries = const [],
     ApiClient? api,
@@ -91,7 +90,6 @@ void main() {
     await tester.pumpWidget(
       appWithFakes(
         chat: chat,
-        isDesktop: isDesktop,
         historyDays: historyDays,
         historyEntries: historyEntries,
         api: api,
@@ -111,7 +109,7 @@ void main() {
 
   testWidgets('narrow layouts show the bottom ring bar and one panel at a '
       'time', (tester) async {
-    await pumpShell(tester, size: const Size(400, 800), isDesktop: false);
+    await pumpShell(tester, size: const Size(400, 800));
 
     expect(find.byKey(const ValueKey('ring-bar-horizontal')), findsOneWidget);
     expect(find.byKey(const ValueKey('ring-rail-vertical')), findsNothing);
@@ -133,7 +131,6 @@ void main() {
       tester,
       size: const Size(400, 800),
       chat: chat,
-      isDesktop: false,
     );
     await tester.tap(find.byKey(const ValueKey('ring-1')));
     await tester.pump();

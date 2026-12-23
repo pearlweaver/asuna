@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:asuna/core/clock.dart';
@@ -7,14 +6,6 @@ import 'package:asuna/data/models/reminders.dart';
 import 'package:asuna/data/repositories/cached.dart';
 import 'package:asuna/data/repositories/reminders_repository.dart';
 import 'package:asuna/features/settings/settings_providers.dart';
-
-/// Whether the app runs on the desktop (Linux) rather than the phone.
-///
-/// The reminders create/cancel route is local-only, so the shell overrides
-/// this per platform and widgets read it instead of checking `Platform`.
-final isDesktopProvider = Provider<bool>(
-  (ref) => defaultTargetPlatform != TargetPlatform.android,
-);
 
 /// The screen's source of "now", for a new reminder's default due time.
 final remindersClockProvider = Provider<Clock>((ref) => const SystemClock());

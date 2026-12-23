@@ -12,9 +12,9 @@ import 'cached.dart';
 /// Cache-aware access to the daemon's reminders.
 ///
 /// [load] follows the shared read-through rule in [readThrough]; the three
-/// buckets are cached one row per reminder. [create] and [cancel] are plain
-/// daemon calls: their route is local-only, so a remote token gets a 403
-/// which is surfaced, not swallowed, as an [ActionResult] error.
+/// buckets are cached one row per reminder. [create], [edit] and [cancel] are
+/// plain daemon calls: the daemon is the only writer to Reminders.md, and any
+/// authenticated session (the desktop or the phone) may ask it to mutate.
 class RemindersRepository {
   RemindersRepository({
     required this._api,
@@ -61,6 +61,25 @@ class RemindersRepository {
     });
   }
 
+  /// Edits the pending reminder with [id]; only the given fields change.
+  ///
+  /// An empty [repeat] clears the recurrence, while omitting it keeps the
+  /// current one - the daemon treats a present-but-empty token as "none".
+  Future<ActionResult> edit({
+    required String id,
+    String? text,
+    String? due,
+    String? repeat,
+  }) {
+    return _post({
+      'action': 'edit',
+      'id': id,
+      'text': ?text,
+      'due': ?due,
+      'repeat': ?repeat,
+    });
+  }
+
   /// Cancels the reminder with [id].
   Future<ActionResult> cancel(String id) {
     return _post({'action': 'cancel', 'id': id});
@@ -83,8 +102,7 @@ class RemindersRepository {
   /// Runs one reminder action and folds the daemon's `{ok, id, error}` into
   /// an [ActionResult].
   ///
-  /// A daemon-level error (including the 403 a remote token gets from this
-  /// local-only route) becomes `ok: false` with the daemon's message in
+  /// A daemon-level error becomes `ok: false` with the daemon's message in
   /// [ActionResult.error]; a 401 still throws so auth can recover.
   Future<ActionResult> _post(Map<String, dynamic> body) async {
     try {

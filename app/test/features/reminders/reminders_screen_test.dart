@@ -51,10 +51,12 @@ class _FakeRemindersRepository extends RemindersRepository {
     value: ReminderBuckets(pending: [], missed: [], delivered: []),
   );
   ActionResult createResult = const ActionResult(ok: true, output: 'r9');
+  ActionResult editResult = const ActionResult(ok: true, output: 'aa');
   ActionResult cancelResult = const ActionResult(ok: true, output: 'aa');
 
   int loadCalls = 0;
   final List<({String text, String due, String? repeat})> creates = [];
+  final List<({String id, String? text, String? due, String? repeat})> edits = [];
   final List<String> cancels = [];
 
   @override
@@ -71,6 +73,17 @@ class _FakeRemindersRepository extends RemindersRepository {
   }) async {
     creates.add((text: text, due: due, repeat: repeat));
     return createResult;
+  }
+
+  @override
+  Future<ActionResult> edit({
+    required String id,
+    String? text,
+    String? due,
+    String? repeat,
+  }) async {
+    edits.add((id: id, text: text, due: due, repeat: repeat));
+    return editResult;
   }
 
   @override
@@ -163,7 +176,6 @@ void main() {
 
   Future<void> pumpReminders(
     WidgetTester tester, {
-    bool isDesktop = true,
     bool notificationsEnabled = true,
   }) async {
     final settings = SettingsRepository(kv: db.kvDao);
@@ -175,7 +187,6 @@ void main() {
         overrides: [
           remindersRepositoryProvider.overrideWithValue(repo),
           notificationServiceProvider.overrideWithValue(notifications),
-          isDesktopProvider.overrideWithValue(isDesktop),
           remindersClockProvider.overrideWithValue(clock),
           settingsRepositoryProvider.overrideWithValue(settings),
         ],
@@ -240,23 +251,134 @@ void main() {
     expect(find.byKey(const ValueKey('reminders-cached')), findsNothing);
   });
 
-  testWidgets('create controls are hidden on Android', (tester) async {
-    await pumpReminders(tester, isDesktop: false);
-
-    expect(find.byKey(const ValueKey('reminder-create')), findsNothing);
-    expect(find.byKey(const ValueKey('reminder-cancel-aa')), findsNothing);
-    expect(
-      find.byKey(const ValueKey('reminders-desktop-only')),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('create and cancel controls render on desktop', (tester) async {
+  testWidgets('create, edit and cancel controls render on every platform', (
+    tester,
+  ) async {
     await pumpReminders(tester);
 
     expect(find.byKey(const ValueKey('reminder-create')), findsOneWidget);
+    expect(find.byKey(const ValueKey('reminder-edit-aa')), findsOneWidget);
     expect(find.byKey(const ValueKey('reminder-cancel-aa')), findsOneWidget);
-    expect(find.byKey(const ValueKey('reminders-desktop-only')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('reminders-desktop-only')),
+      findsNothing,
+    );
+    expect(find.text('NEW REMINDER'), findsOneWidget);
+  });
+
+  testWidgets('editing prefills the composer and saves the changes', (
+    tester,
+  ) async {
+    await pumpReminders(tester);
+
+    await tester.tap(find.byKey(const ValueKey('reminder-edit-aa')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('EDIT REMINDER'), findsOneWidget);
+    expect(find.byKey(const ValueKey('reminder-save')), findsOneWidget);
+    expect(find.byKey(const ValueKey('reminder-create')), findsNothing);
+    expect(find.byKey(const ValueKey('reminder-edit-cancel')), findsOneWidget);
+    TextField field(Key key) => tester.widget<TextField>(find.byKey(key));
+    expect(field(const ValueKey('reminder-text')).controller!.text,
+        'water plants');
+    expect(find.text('2026-12-21 18:00'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('reminder-text')),
+      'water the ferns',
+    );
+    await tester.tap(find.byKey(const ValueKey('reminder-save')));
+    await tester.pumpAndSettle();
+
+    expect(repo.edits, hasLength(1));
+    final edit = repo.edits.single;
+    expect(edit.id, 'aa');
+    expect(edit.text, 'water the ferns');
+    expect(edit.due, '2026-12-21T18:00');
+    expect(edit.repeat, isEmpty, reason: 'an empty repeat clears it');
+    expect(repo.loadCalls, 2);
+
+    // The composer is back to create mode.
+    expect(find.text('NEW REMINDER'), findsOneWidget);
+    expect(find.byKey(const ValueKey('reminder-create')), findsOneWidget);
+  });
+
+  testWidgets('an edit can change the due time and repeat', (tester) async {
+    repo.loadResult = Cached(
+      value: ReminderBuckets(
+        pending: [
+          const Reminder(
+            id: 'aa',
+            due: '2026-12-21T18:00',
+            repeat: 'daily',
+            text: 'water plants',
+          ),
+        ],
+        missed: const [],
+        delivered: const [],
+      ),
+    );
+    await pumpReminders(tester);
+
+    await tester.tap(find.byKey(const ValueKey('reminder-edit-aa')));
+    await tester.pumpAndSettle();
+    expect(find.text('daily'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('reminder-due')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('reminder-due-date-field')),
+      '2026-12-24',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('reminder-due-time-field')),
+      '07:45',
+    );
+    await tester.tap(find.byKey(const ValueKey('window-confirm')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('reminder-save')));
+    await tester.pumpAndSettle();
+
+    expect(repo.edits.single.due, '2026-12-24T07:45');
+    expect(repo.edits.single.repeat, 'daily');
+  });
+
+  testWidgets('cancelling an edit restores the create composer', (
+    tester,
+  ) async {
+    await pumpReminders(tester);
+
+    await tester.tap(find.byKey(const ValueKey('reminder-edit-aa')));
+    await tester.pumpAndSettle();
+    expect(find.text('EDIT REMINDER'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('reminder-edit-cancel')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('NEW REMINDER'), findsOneWidget);
+    expect(find.byKey(const ValueKey('reminder-create')), findsOneWidget);
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('reminder-text')),
+    );
+    expect(field.controller!.text, isEmpty);
+    expect(repo.edits, isEmpty);
+  });
+
+  testWidgets('a failed edit shows the daemon error and stays in edit mode', (
+    tester,
+  ) async {
+    repo.editResult = const ActionResult(ok: false, error: 'No pending reminder');
+    await pumpReminders(tester);
+
+    await tester.tap(find.byKey(const ValueKey('reminder-edit-aa')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('reminder-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('No pending reminder'), findsOneWidget);
+    expect(find.text('EDIT REMINDER'), findsOneWidget);
+    expect(repo.loadCalls, 1);
   });
 
   testWidgets('a successful load resyncs notifications', (tester) async {
@@ -304,6 +426,11 @@ void main() {
       gestureOf(const ValueKey('reminder-cancel-aa')).onTap,
       isNull,
       reason: 'cancelling stays enabled only while online',
+    );
+    expect(
+      gestureOf(const ValueKey('reminder-edit-aa')).onTap,
+      isNull,
+      reason: 'editing needs the daemon, so it is disabled offline',
     );
   });
 
