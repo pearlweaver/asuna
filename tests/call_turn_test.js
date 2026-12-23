@@ -44,11 +44,16 @@ const {
   callButtonHome,
   callElevationLostEvent,
   callClipTarget,
+  callEventClip,
+  playCallEvent,
   avatarPlaybackEvent,
   renderCallReply,
 } = windowStub;
 
 const results = [];
+// Async checks (playback failures are promises) are collected and awaited
+// before the report; everything else stays synchronous.
+const pending = [];
 function t(name, actual, expected) {
   const a = JSON.stringify(actual);
   const e = JSON.stringify(expected);
@@ -56,7 +61,12 @@ function t(name, actual, expected) {
 }
 function run(name, fn) {
   try {
-    fn();
+    const result = fn();
+    if (result && typeof result.then === "function") {
+      pending.push(result.catch((err) => {
+        results.push({ name, ok: false, got: "rejected: " + (err && err.message), want: "no rejection" });
+      }));
+    }
   } catch (err) {
     results.push({ name, ok: false, got: "threw: " + (err && err.message), want: "no throw" });
   }
@@ -168,7 +178,9 @@ run("pre-call elevation", () => {
   const m = createCallMachine();
   const started = m.reduce({ type: "start", tier: 2, elevated: false });
   t("a Tier 2 call without elevation starts paused",
-    [started.state, types(started.effects)], ["paused-elevation", ["request-elevation"]]);
+    [started.state, types(started.effects)], ["paused-elevation", ["reaction", "request-elevation"]]);
+  t("the paused call still greets",
+    started.effects.find((e) => e.type === "reaction"), { type: "reaction", event: "start" });
   const resumed = m.reduce({ type: "elevated" });
   t("elevation resumes the call", [resumed.state, types(resumed.effects)], ["listening", ["arm-mic"]]);
   const cancelled = createCallMachine();
@@ -224,6 +236,65 @@ run("clips", () => {
   const failed = failing.reduce({ type: "playback-error" });
   t("a clip that cannot play does not trap the call in speaking",
     [failed.state, types(failed.effects)], ["listening", ["arm-mic"]]);
+});
+
+// --- the call's own voice: greeting on start, farewell on end --------------
+run("call event clips", async () => {
+  const m = createCallMachine();
+  const started = m.reduce({ type: "start", tier: 1, elevated: true });
+  t("starting a call asks for the greeting",
+    started.effects.find((e) => e.type === "reaction"), { type: "reaction", event: "start" });
+
+  t("the greeting is the daemon's greeting tag",
+    callEventClip("start"), "/api/clip/tag/greeting");
+  t("the farewell is the daemon's bye tag",
+    callEventClip("end"), "/api/clip/tag/bye");
+  t("no other event has a clip", callEventClip("middle"), null);
+
+  const sent = [];
+  const local = [];
+  await playCallEvent("end", "avatar",
+    (method, args) => { sent.push([method, args]); return true; },
+    (clip) => { local.push(clip); });
+  t("a working avatar plays the farewell",
+    [sent.map(([method]) => method), sent[0] && sent[0][1][0], local],
+    [["play"], "/api/clip/tag/bye", []]);
+
+  sent.length = 0;
+  await playCallEvent("end", "avatar", () => false,
+    (clip) => { local.push(clip); });
+  t("an avatar that cannot play falls back locally",
+    [sent, local], [[], ["/api/clip/tag/bye"]]);
+
+  let threw = false;
+  try {
+    await playCallEvent("end", "local", () => false, () => { throw new Error("no audio"); });
+  } catch (err) { threw = true; }
+  t("a local player that throws does not fail the call", threw, false);
+
+  let settled = null;
+  await playCallEvent("end", "local", () => false,
+    () => Promise.reject(new Error("no audio")))
+    .then(() => { settled = "resolved"; }, () => { settled = "rejected"; });
+  t("a rejected local playback is swallowed", settled, "resolved");
+
+  const before = m.state;
+  await playCallEvent("end", "local", () => false,
+    () => Promise.reject(new Error("no audio")));
+  t("a failed farewell leaves the call state alone", m.state, before);
+
+  // The wiring: the reducer asks for the greeting and dispose asks for the
+  // farewell (which covers hang-up, 401 and an explicit dispose).
+  const machineSrc = source.slice(source.indexOf("// [call-pure-begin]"),
+    source.indexOf("// [call-pure-end]"));
+  t("the start transition carries the greeting",
+    /\{ type: "reaction", event: "start" \}/.test(machineSrc), true);
+  const effectSrc = blockOf(source, "function runEffect(") || "";
+  t("the reaction effect plays the event clip",
+    /case "reaction":[\s\S]*?playCallEvent\(effect\.event/.test(effectSrc), true);
+  const disposeSrc = blockOf(source, "function dispose(") || "";
+  t("dispose plays the farewell after stopping playback",
+    disposeSrc.indexOf('playCallEvent("end"') > disposeSrc.indexOf("stopClip()"), true);
 });
 
 run("tap during clip playback", () => {
@@ -470,11 +541,13 @@ run("fix 4: losing elevation pauses a Tier-2 call", () => {
 });
 
 // --- report --------------------------------------------------------------
-let failed = 0;
-for (const r of results) {
-  process.stdout.write((r.ok ? "PASS" : "FAIL") + "\t" + r.name +
-    (r.ok ? "" : "\n\tgot  " + r.got + "\n\twant " + r.want) + "\n");
-  if (!r.ok) failed++;
-}
-process.stdout.write("TOTAL\t" + results.length + "\t" + failed + "\n");
-process.exit(failed ? 1 : 0);
+Promise.all(pending).then(() => {
+  let failed = 0;
+  for (const r of results) {
+    process.stdout.write((r.ok ? "PASS" : "FAIL") + "\t" + r.name +
+      (r.ok ? "" : "\n\tgot  " + r.got + "\n\twant " + r.want) + "\n");
+    if (!r.ok) failed++;
+  }
+  process.stdout.write("TOTAL\t" + results.length + "\t" + failed + "\n");
+  process.exit(failed ? 1 : 0);
+});

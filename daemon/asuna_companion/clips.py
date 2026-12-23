@@ -6,7 +6,8 @@ Asuna has no synthesized voice any more. Her spoken voice is a fixed set of
 English translations live in translations_index.csv. The model may end a
 reply with exactly one [[reaction:tag]] from ALLOWED_TAGS; extract_reaction()
 strips that marker and maps the tag to a clip id, and the web layer serves the
-file at GET /api/clip/<id>.
+file at GET /api/clip/<id> (or GET /api/clip/tag/<tag> for a lifecycle sound
+such as a call's greeting).
 
 Two rules shape this module:
 
@@ -20,8 +21,10 @@ Two rules shape this module:
   reaction, exactly like every other action in this repo.
 """
 import csv
+import itertools
 import os
 import re
+import threading
 
 from .config import ASUNA_CLIPS_DIR
 
@@ -29,8 +32,10 @@ INDEX_FILE = "translations_index.csv"
 
 # The tag vocabulary the model may append. Each one must resolve to a clip in
 # the committed catalog (tests/test_clips.sh enforces it); a tag the catalog
-# cannot satisfy would only teach the model to emit dead markers.
+# cannot satisfy would only teach the model to emit dead markers. Lowercase
+# letters only, 3-24 of them: the same shape GET /api/clip/tag/<tag> accepts.
 ALLOWED_TAGS = (
+    # the original ten
     "greeting",
     "agree",
     "deny",
@@ -41,13 +46,29 @@ ALLOWED_TAGS = (
     "worry",
     "thanks",
     "bye",
+    # the expanded catalog categories
+    "joy",
+    "praise",
+    "proud",
+    "shy",
+    "embarrassed",
+    "angry",
+    "excited",
+    "determined",
+    "apologize",
+    "tease",
+    "hmm",
+    "yes",
+    "nope",
+    "encourage",
+    "relieved",
 )
 
 # tag -> substrings matched case-insensitively against the CSV's English
-# Translation column. For each tag the FIRST row in index order matching any
-# keyword wins, so the table is deterministic and a catalog update can only
-# move a tag to an earlier or later clip, never make it random. The comments
-# name the line each tag lands on today.
+# Translation column. EVERY row matching any keyword becomes a variant of the
+# tag, kept in index order; resolve() rotates through them. The table is
+# deterministic: a catalog update can only add/remove variants, never make a
+# tag random. The comments name the FIRST line each tag lands on today.
 REACTION_KEYWORDS = {
     "greeting": ("hello",),                       # 283 Hello
     "agree": ("roger", "got it", "understood",
@@ -66,6 +87,24 @@ REACTION_KEYWORDS = {
     # this is the catalog's farewell even though the English column does not
     # say "goodbye".
     "bye": ("good work",),                        # 330 Good work
+    "joy": ("yay",),                               # 231 Yay, we did it
+    "praise": ("impressive", "nice hit",
+               "you're doing great"),             # 5 You're doing great
+    "proud": ("as expected of you", "congrats",
+              "that's kirito for you"),           # 10 As expected of you
+    "shy": ("shy", "bashful"),                     # 277 Mmm (shy)
+    "embarrassed": ("embarrassed",),               # 288 I'm getting embarrassed
+    "angry": ("annoyed", "pouting"),               # 270 Jeez (annoyed)
+    "excited": ("heart was racing", "eager"),      # 28 Amazing, my heart was racing
+    "determined": ("can't lose", "won't let you"),  # 21 I can't lose either
+    "apologize": ("i'm sorry", "sorry"),           # 25 I'm sorry, I couldn't protect you
+    "tease": ("teasing",),                        # 301 Hey now (teasing)
+    "hmm": ("hmm",),                               # 278 Hmm (thinking)
+    "yes": ("yeah",),                             # 30 Yeah, in top form
+    "nope": ("nope", "no, you can't"),             # 293 Nope
+    "encourage": ("let's",),                      # 3 Let's do our best
+    "relieved": ("that was close",
+                 "that went well"),               # 37 That was close
 }
 
 # One trailing marker, anchored at the very end of the reply. The tag is
@@ -75,6 +114,9 @@ REACTION_RE = re.compile(r"\[\[reaction:([A-Za-z]+)\]\]\s*$")
 
 # A clip id is the CSV index: 1-3 digits, nothing else.
 CLIP_ID_RE = re.compile(r"[0-9]{1,3}")
+
+# A tag in the URL: the same lowercase-letters shape ALLOWED_TAGS uses.
+TAG_RE = re.compile(r"[a-z]{3,24}")
 
 
 def read_index(clips_dir):
@@ -124,20 +166,23 @@ def build_catalog(rows):
 
 
 def build_reaction_map(rows):
-    """{tag: clip id} from the keyword table, first match in index order.
+    """{tag: tuple of clip ids} from the keyword table, in index order.
 
-    A tag whose keywords match nothing is simply absent - resolve() then
-    returns None and the reply keeps its text without a clip.
+    Every matching row is kept: those ids are the tag's variants, rotated per
+    reaction by next_clip_id(). A tag whose keywords match nothing is simply
+    absent - resolve() then returns None and the reply keeps its text without
+    a clip.
     """
     ordered = sorted(rows, key=lambda row: row["index"])
     mapping = {}
     for tag in ALLOWED_TAGS:
         keywords = REACTION_KEYWORDS.get(tag, ())
-        for row in ordered:
-            english = row["english"].lower()
-            if any(keyword in english for keyword in keywords):
-                mapping[tag] = row["index"]
-                break
+        ids = tuple(
+            row["index"] for row in ordered
+            if any(keyword in row["english"].lower() for keyword in keywords)
+        )
+        if ids:
+            mapping[tag] = ids
     return mapping
 
 
@@ -147,6 +192,31 @@ def build_reaction_map(rows):
 _ROWS = read_index(ASUNA_CLIPS_DIR)
 CLIPS = build_catalog(_ROWS)
 REACTION_TAGS = build_reaction_map(_ROWS)
+
+# Rotation state: one itertools.cycle per tag, advanced under a lock so two
+# daemon turn threads cannot corrupt a cycle or hand out the same variant.
+_ROTATION_LOCK = threading.Lock()
+_ROTATION = {}
+
+
+def next_clip_id(tag):
+    """The next variant's clip id for a tag, or None for an unknown tag.
+
+    Variants rotate in index order, so two consecutive reactions with the
+    same tag differ when the catalog has more than one matching line; a
+    single-variant tag always returns that one id. The cycle is guarded by a
+    lock: the daemon handles turns on several threads.
+    """
+    key = str(tag or "").lower()
+    ids = REACTION_TAGS.get(key)
+    if not ids:
+        return None
+    with _ROTATION_LOCK:
+        cycle = _ROTATION.get(key)
+        if cycle is None:
+            cycle = itertools.cycle(ids)
+            _ROTATION[key] = cycle
+        return next(cycle)
 
 
 def clip_path(clip_id):
@@ -169,12 +239,14 @@ def clip_path(clip_id):
 
 
 def resolve(tag):
-    """Absolute path of the clip for a reaction tag, or None.
+    """Absolute path of the next clip for a reaction tag, or None.
 
-    None means the tag is unknown OR its file is not deployed - either way
-    there is nothing to play, and the reply still goes through as text.
+    The tag's variants rotate (next_clip_id), so repeated reactions with one
+    tag vary. None means the tag is unknown OR its file is not deployed -
+    either way there is nothing to play, and the reply still goes through as
+    text.
     """
-    index = REACTION_TAGS.get(str(tag or "").lower())
+    index = next_clip_id(tag)
     if index is None:
         return None
     path = clip_path(index)
@@ -200,7 +272,10 @@ def extract_reaction(text):
         if not match:
             break
         tag = match.group(1).lower()
-        if clip_id is None and resolve(tag) is not None:
-            clip_id = REACTION_TAGS[tag]
+        if clip_id is None:
+            index = next_clip_id(tag)
+            path = clip_path(index) if index is not None else None
+            if path and os.path.isfile(path):
+                clip_id = index
         text = text[:match.start()].rstrip()
     return text, clip_id

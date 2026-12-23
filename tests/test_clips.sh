@@ -111,8 +111,13 @@ check("a missing clips dir yields an empty catalog",
 
 # ------------------------------------------------------------ reaction tags
 group("reaction tags")
-check("ten reaction tags are allowlisted", len(clips.ALLOWED_TAGS) == 10,
+check("twenty-five reaction tags are allowlisted", len(clips.ALLOWED_TAGS) == 25,
       clips.ALLOWED_TAGS)
+check("the tag vocabulary has no duplicates",
+      len(set(clips.ALLOWED_TAGS)) == len(clips.ALLOWED_TAGS), clips.ALLOWED_TAGS)
+check("every tag is lowercase letters (the tag route's shape)",
+      all(re.fullmatch(r"[a-z]{3,24}", tag) for tag in clips.ALLOWED_TAGS),
+      [tag for tag in clips.ALLOWED_TAGS if not re.fullmatch(r"[a-z]{3,24}", tag)])
 for tag in clips.ALLOWED_TAGS:
     path = clips.resolve(tag)
     check(f"tag '{tag}' resolves to an existing clip",
@@ -121,11 +126,30 @@ for tag in clips.ALLOWED_TAGS:
 check("every allowlisted tag is mapped",
       set(clips.ALLOWED_TAGS) == set(clips.REACTION_TAGS),
       sorted(clips.REACTION_TAGS))
-check("an unknown tag resolves to None", clips.resolve("nope") is None,
-      clips.resolve("nope"))
+check("every tag maps to a non-empty list of ids",
+      all(isinstance(clips.REACTION_TAGS.get(tag), (list, tuple))
+          and clips.REACTION_TAGS[tag] for tag in clips.ALLOWED_TAGS),
+      clips.REACTION_TAGS)
+check("an unknown tag resolves to None", clips.resolve("nonsense") is None,
+      clips.resolve("nonsense"))
 check("the tag map is deterministic (rebuilt from the same rows)",
       clips.REACTION_TAGS == clips.build_reaction_map(clips.read_index(CLIPS)),
       clips.REACTION_TAGS)
+
+# Rotation: a tag with several matching lines cycles through all of them and
+# wraps; a tag with one match is stable. The sequence may start anywhere (other
+# checks above already consumed rotations), so the test compares period, not
+# offset.
+variants = list(clips.REACTION_TAGS["yes"])
+check("'yes' has several variants to rotate through", len(variants) > 1, variants)
+n = len(variants)
+seq = [clips.resolve("yes") for _ in range(2 * n)]
+check("rotation visits every variant once per cycle",
+      set(seq) == {clips.clip_path(v) for v in variants}, seq)
+check("rotation wraps after the last variant", seq[:n] == seq[n:], seq)
+check("a single-variant tag always returns the same clip",
+      len({clips.resolve("greeting") for _ in range(3)}) == 1,
+      clips.REACTION_TAGS["greeting"])
 
 group("clip ids")
 bad_ids = ["../1", "1/../2", "../../etc/passwd", "", "1000", "-1", "1 ",
@@ -146,8 +170,8 @@ check("clip_path rejects an unknown but well-formed id",
 group("reaction extraction")
 text, cid = clips.extract_reaction("Hello there [[reaction:greeting]]")
 check("a known tag is stripped from the text", text == "Hello there", repr(text))
-check("a known tag yields its clip id",
-      cid == clips.REACTION_TAGS["greeting"], cid)
+check("a known tag yields one of its clip ids",
+      cid in clips.REACTION_TAGS["greeting"], cid)
 text, cid = clips.extract_reaction("Hm [[reaction:nonsense]]")
 check("an unknown tag is stripped too", text == "Hm", repr(text))
 check("an unknown tag yields no clip", cid is None, cid)
@@ -158,11 +182,11 @@ check("a tag that is not trailing is left alone",
       text == "[[reaction:greeting]] is not at the end" and cid is None, (text, cid))
 text, cid = clips.extract_reaction("Done.\n[[reaction:thanks]]\n")
 check("a tag on its own final line is stripped",
-      text == "Done." and cid == clips.REACTION_TAGS["thanks"], (text, cid))
+      text == "Done." and cid in clips.REACTION_TAGS["thanks"], (text, cid))
 text, cid = clips.extract_reaction("Two [[reaction:laugh]] [[reaction:bye]]")
 check("two trailing tags leave no marker behind", text == "Two", repr(text))
 check("two trailing tags keep the last clip",
-      cid == clips.REACTION_TAGS["bye"], cid)
+      cid in clips.REACTION_TAGS["bye"], cid)
 check("None is tolerated", clips.extract_reaction(None) == (None, None),
       clips.extract_reaction(None))
 
@@ -214,9 +238,30 @@ check("/api/clip/999 is 404", status in (400, 404), status)
 status, _, _ = request("/api/clip/999")
 check("a bad id is 401 anonymously (auth before existence)", status == 401, status)
 
+# ------------------------------------------------------- /api/clip/tag/<tag>
+group("/api/clip/tag/<tag> route")
+status, _, _ = request("/api/clip/tag/greeting")
+check("/api/clip/tag/greeting is 401 without a token", status == 401, status)
+status, _, _ = request("/api/clip/tag/greeting", token="not-a-real-token")
+check("/api/clip/tag/greeting is 401 with a wrong token", status == 401, status)
+status, ctype, body = request("/api/clip/tag/greeting", token=auth.LOCAL_TOKEN)
+check("/api/clip/tag/greeting is 200 with the local token", status == 200, status)
+check("/api/clip/tag/greeting is audio/wav", ctype == "audio/wav", ctype)
+greeting_files = {open(clips.clip_path(v), "rb").read()
+                  for v in clips.REACTION_TAGS["greeting"]}
+check("/api/clip/tag/greeting serves one of the tag's clips",
+      body in greeting_files, len(body))
+status, _, _ = request("/api/clip/tag/nonsense", token=auth.LOCAL_TOKEN)
+check("an unknown tag is 404", status == 404, status)
+for bad in ("AB", "a", "abc1", "abc_def", "abc/def", "a" * 25):
+    status, _, _ = request(f"/api/clip/tag/{bad}", token=auth.LOCAL_TOKEN)
+    check(f"/api/clip/tag/{bad} is 404 (bad tag shape)", status == 404, status)
+status, _, _ = request("/api/clip/tag/AB")
+check("a bad tag is 401 anonymously (auth before shape)", status == 401, status)
+
 # ------------------------------------------------------------------ payloads
 group("reply payloads")
-CLIP_ID = clips.REACTION_TAGS["greeting"]
+CLIP_ID = clips.REACTION_TAGS["greeting"][0]
 
 
 def fake_process(message, tier, source, **kwargs):
@@ -286,7 +331,7 @@ if pm_node is not None:
     if result is not None:
         check("process_message returns the stripped text", result[0] == "Done.", result)
         check("process_message returns the clip id as its 8th element",
-              len(result) == 8 and result[7] == clips.REACTION_TAGS["laugh"], result)
+              len(result) == 8 and result[7] in clips.REACTION_TAGS["laugh"], result)
     check("the vault log receives the stripped text",
           LOGGED == [("hi", "Done.")], LOGGED)
 

@@ -428,6 +428,7 @@ void main() {
       reason: 'the 401 to end the call',
     );
 
+    expect(clips.clips, contains('/api/clip/tag/bye'));
     expect(auth.state.token, isNull);
     expect(auth.state.gateVisible, isTrue);
   });
@@ -489,6 +490,35 @@ void main() {
     expect(call.state, CallState.ended);
     expect(requests.paths, isNot(contains('/api/interrupt')));
     expect(recorder.cancelCalls, 1);
+  });
+
+  test('a call greets on start and says farewell on hang-up', () async {
+    await call.start(tier: 1);
+    expect(clips.clips, ['/api/clip/tag/greeting']);
+
+    await call.hangUp();
+    expect(clips.clips, ['/api/clip/tag/greeting', '/api/clip/tag/bye']);
+  });
+
+  test('a failing greeting or farewell is swallowed and the call lives on',
+      () async {
+    final failing = _FailingClipPlayer();
+    final local = CallController(
+      api: ApiClient(dio: dio),
+      auth: auth,
+      chat: chat,
+      recorder: recorder,
+      avatar: avatar,
+      fallbackPlayer: failing,
+    );
+    addTearDown(local.dispose);
+
+    await local.start(tier: 1);
+    expect(local.state, CallState.listening, reason: 'the greeting failed');
+
+    await local.hangUp();
+    expect(local.state, CallState.ended, reason: 'the farewell failed too');
+    expect(failing.clips, ['/api/clip/tag/greeting', '/api/clip/tag/bye']);
   });
 
   test('hanging up while speaking sends no interrupt', () async {
@@ -732,7 +762,7 @@ void main() {
       isEmpty,
       reason: 'nothing is spoken',
     );
-    expect(clips.clips, isEmpty);
+    expect(clips.clips, ['/api/clip/tag/greeting']);
 
     // The empty entry does not outlive the call.
     await call.hangUp();
@@ -845,7 +875,7 @@ void main() {
       isEmpty,
       reason: 'nothing to play',
     );
-    expect(clips.clips, isEmpty);
+    expect(clips.clips, ['/api/clip/tag/greeting']);
   });
 
   test('a failed avatar falls back to the app clip player and keeps the '
@@ -857,7 +887,7 @@ void main() {
     mockVoice();
     await speakOneUtterance();
     await waitFor(() => call.state == CallState.speaking);
-    expect(clips.clips, ['/api/clip/12']);
+    expect(clips.clips, ['/api/clip/tag/greeting', '/api/clip/12']);
 
     clips.finish();
     await pump();
@@ -882,7 +912,7 @@ void main() {
 
     await speakOneUtterance();
     await waitFor(() => local.state == CallState.listening);
-    expect(failing.clips, ['/api/clip/12']);
+    expect(failing.clips, ['/api/clip/tag/greeting', '/api/clip/12']);
   });
 
   test('tapping the avatar stops the reply and listens again', () async {
@@ -970,6 +1000,7 @@ void main() {
 
     expect(recorder.cancelCalls, 1);
     expect(clips.stops, 1);
+    expect(clips.clips, ['/api/clip/tag/greeting', '/api/clip/tag/bye']);
   });
 
   test('disposing mid-start still releases the microphone', () async {

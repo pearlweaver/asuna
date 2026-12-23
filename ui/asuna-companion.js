@@ -7361,8 +7361,16 @@
         switch (event && event.type) {
           case "start":
             tier = event.tier === 2 ? 2 : 1;
-            if (tier === 2 && !event.elevated) return settle("paused-elevation", [{ type: "request-elevation" }]);
-            return settle("listening", [{ type: "arm-mic" }]);
+            if (tier === 2 && !event.elevated) {
+              return settle("paused-elevation", [
+                { type: "reaction", event: "start" },
+                { type: "request-elevation" },
+              ]);
+            }
+            return settle("listening", [
+              { type: "reaction", event: "start" },
+              { type: "arm-mic" },
+            ]);
           case "elevated":
             if (state !== "paused-elevation") return settle(state);
             return settle("listening", [{ type: "arm-mic" }]);
@@ -7518,6 +7526,39 @@
       if (message.type === "playback-ended") return { type: "playback-ended" };
       if (message.type === "playback-error") return { type: "playback-error" };
       return null;
+    }
+
+    // The call's own voice, independent of what was said: a greeting when it
+    // opens and a farewell when it closes. The daemon owns the tags and the
+    // catalog behind them; the client only asks for the tag.
+    const CALL_EVENT_CLIPS = {
+      start: "/api/clip/tag/greeting",
+      end: "/api/clip/tag/bye",
+    };
+
+    function callEventClip(event) {
+      return CALL_EVENT_CLIPS[event] || null;
+    }
+
+    // Plays one lifecycle clip through whichever player can: the avatar when
+    // it works (her mouth moves), the companion's clip player otherwise. It
+    // never waits and never rejects - a failed greeting or farewell is
+    // silence, not a call failure, and it must not move the call machine.
+    let callEventSeq = 0;
+    function playCallEvent(event, target, avatarSend, playLocal) {
+      const clip = callEventClip(event);
+      if (!clip) return Promise.resolve();
+      const id = "event-" + event + "-" + (++callEventSeq);
+      let sent = false;
+      if (target === "avatar") {
+        try { sent = avatarSend("play", [clip, id]) === true; } catch (e) { sent = false; }
+      }
+      if (sent) return Promise.resolve();
+      try {
+        return Promise.resolve(playLocal(clip)).catch(() => {});
+      } catch (e) {
+        return Promise.resolve();
+      }
     }
 
     // ---- the call's chat entry ----
@@ -7706,6 +7747,8 @@
     window.callButtonHome = callButtonHome;
     window.callElevationLostEvent = callElevationLostEvent;
     window.callClipTarget = callClipTarget;
+    window.callEventClip = callEventClip;
+    window.playCallEvent = playCallEvent;
     window.avatarPlaybackEvent = avatarPlaybackEvent;
     window.renderCallReply = renderCallReply;
     // [call-pure-end]
@@ -7980,6 +8023,12 @@
             break;
           case "release-wake-lock":
             releaseCallWakeLock();
+            break;
+          case "reaction":
+            // A greeting or farewell is a courtesy, never part of the loop:
+            // fire and forget, and a failure is silence.
+            playCallEvent(effect.event, callClipTarget(callAvatarReady, callAvatarFailed),
+              callAvatarSend, playClip);
             break;
           case "close-view":
             dispose();
@@ -8292,6 +8341,11 @@
         callAvatarSend("stop");
         callAvatarSend("setState", ["idle"]);
         releaseCallWakeLock();
+        // The call's last sound, through the same routing as the greeting:
+        // fire and forget, because the controller is being torn down and a
+        // failed farewell is silence, not a call failure.
+        playCallEvent("end", callClipTarget(callAvatarReady, callAvatarFailed),
+          callAvatarSend, playClip);
         // Finalize the call's chat entry: the real duration, or no entry at
         // all when no turn produced a line.
         transcript.finish();

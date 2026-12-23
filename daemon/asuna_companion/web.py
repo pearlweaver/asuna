@@ -61,7 +61,7 @@ from .config import (
     ASUNA_VRM,
     VOICE_FILE_RE,
 )
-from .clips import CLIP_ID_RE, clip_path, extract_reaction
+from .clips import CLIP_ID_RE, TAG_RE, clip_path, extract_reaction, resolve
 from .conversation import is_memory_worthy, process_message
 from .drive import (
     _drive_add_to_chat_extensions,
@@ -329,17 +329,30 @@ class CompanionHandler(BaseHTTPRequestHandler):
             return
 
         if path.startswith("/api/clip/"):
-            # Asuna's authentic voice line for one reply. Private: the clips
-            # are part of her voice, and the id is validated before anything
+            # Asuna's authentic voice line for one reply, or for one call
+            # lifecycle event (/api/clip/tag/<tag>). Private: the clips are
+            # part of her voice, and the id/tag is validated before anything
             # touches the filesystem (clip_path only ever joins a filename
-            # from the committed index).
+            # from the committed index; resolve only looks up allowlisted
+            # tags).
             if not self.check_auth():
                 return
-            clip_id = path[len("/api/clip/"):]
-            if not CLIP_ID_RE.fullmatch(clip_id):
+            rest = path[len("/api/clip/"):]
+            if rest.startswith("tag/"):
+                tag = rest[len("tag/"):]
+                if not TAG_RE.fullmatch(tag):
+                    self.send_error(404)
+                    return
+                clip = resolve(tag)
+                if clip is None:
+                    self.send_error(404)
+                    return
+                self.send_file(clip, "audio/wav")
+                return
+            if not CLIP_ID_RE.fullmatch(rest):
                 self.send_error(400)
                 return
-            clip = clip_path(clip_id)
+            clip = clip_path(rest)
             if clip is None:
                 self.send_error(404)
                 return

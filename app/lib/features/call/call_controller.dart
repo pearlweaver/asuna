@@ -156,6 +156,10 @@ class CallController extends ChangeNotifier {
   ({String id, String clip})? _pendingClip;
   int _clipSeq = 0;
 
+  /// Whether the call's farewell clip was already sent: the end can run from
+  /// hang-up, a 401 or dispose, and it must be said once, not restarted.
+  bool _farewellPlayed = false;
+
   bool _disposed = false;
 
   /// The current state.
@@ -198,6 +202,7 @@ class CallController extends ChangeNotifier {
     _callId = _uuid.v4();
     _callEntryId = _chat.startCallEntry(tier: tier, callId: _callId!);
     _avatarSub ??= _avatar.messages.listen(handleAvatarMessage);
+    _playEventClip('greeting');
     if (tier == 2 && !_auth.state.elevated) {
       _transition(CallState.pausedElevation);
       return;
@@ -621,6 +626,25 @@ class CallController extends ChangeNotifier {
 
   // --- speaking -----------------------------------------------------------
 
+  /// Plays one of the call's own voice lines - the greeting when it opens,
+  /// the farewell when it closes. Fire and forget: the call loop never waits
+  /// on audio, and a failed clip is silence, not a call failure.
+  void _playEventClip(String tag) {
+    unawaited(
+      _fallbackPlayer
+          .playClip('/api/clip/tag/$tag')
+          .catchError((Object _) {}),
+    );
+  }
+
+  /// The farewell is the call's last sound, said once whichever path ends
+  /// the call (hang-up, 401, dispose).
+  void _playFarewell() {
+    if (_farewellPlayed) return;
+    _farewellPlayed = true;
+    _playEventClip('bye');
+  }
+
   /// Shows the reply (the screen reads [lastReply]) and plays its clip.
   ///
   /// No synthesized speech exists any more: a reply with a clip stays in
@@ -672,6 +696,7 @@ class CallController extends ChangeNotifier {
   };
 
   void _transition(CallState next) {
+    if (next == CallState.ended) _playFarewell();
     _state = next;
     if (_avatarReady && !_avatarFailed) {
       _avatar.setState(_avatarStateFor(next));
@@ -704,7 +729,11 @@ class CallController extends ChangeNotifier {
       _recording = false;
       unawaited(_recorder.cancel());
     }
-    unawaited(_fallbackPlayer.stop());
+    if (!_farewellPlayed) {
+      // Stop whatever was playing, then leave the farewell as the last sound.
+      unawaited(_fallbackPlayer.stop());
+      _playFarewell();
+    }
     unawaited(_amplitudeSub?.cancel());
     unawaited(_avatarSub?.cancel());
     if (running) unawaited(_interrupt());

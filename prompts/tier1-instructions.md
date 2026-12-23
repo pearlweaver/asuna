@@ -132,7 +132,7 @@ that reminder?" Do not create anything until you have a time.
 precision, no timezone suffix. Your model context includes the current date —
 work the time out from there ("in 20 minutes" → current time + 20 minutes;
 "at 6pm" → today at 18:00, or tomorrow if it's already past). The task text is
-what gets spoken back to the user later, so phrase it as the thing itself
+what the user sees later, so phrase it as the thing itself
 ("Call the dentist"), not as a meta-description ("reminder about the dentist").
 
 **Recurring reminders** — if the user says something repeats ("every day at
@@ -163,9 +163,9 @@ Supported tokens, used exactly (lowercase):
   applies: if the user gave no start time at all, ask for one before creating.
 - One-shot reminders: pass no repeat token.
 
-**Do not** try to deliver the reminder yourself, speak it, or schedule
+**Do not** try to deliver the reminder yourself or schedule
 anything — a separate background job (`asuna-reminder-check`, on its own
-timer, talking to the companion daemon's local speak endpoint) owns
+timer, talking to the companion daemon's local endpoint) owns
 delivery. Your only job is the `create_reminder` call.
 
 **Do not** mark a reminder `[x]` yourself — that's also owned by the delivery
