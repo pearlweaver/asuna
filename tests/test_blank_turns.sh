@@ -129,6 +129,10 @@ if have_clean:
 print("=== transcribe_audio returns the cleaned text ===")
 WHISPER = {"stdout": SAMPLE}
 TRANS = {"os": os, "re": re,
+         # The wav conversion is exercised for real by
+         # tests/test_voice_transcription.sh; here it is stubbed out so this
+         # suite keeps testing the cleaning path only.
+         "_convert_to_wav": lambda path: None,
          "subprocess": types.SimpleNamespace(
              run=lambda *a, **k: types.SimpleNamespace(
                  stdout=WHISPER["stdout"], returncode=0)),
@@ -155,10 +159,10 @@ os.makedirs(VOICE_DIR, exist_ok=True)
 BOUND = "TESTBOUND"
 
 
-def multipart(fields):
+def multipart(fields, header="Content-Disposition"):
     body = b""
     for name, value in fields:
-        body += (f"--{BOUND}\r\nContent-Disposition: form-data; "
+        body += (f"--{BOUND}\r\n{header}: form-data; "
                  f'name="{name}"\r\n\r\n').encode() + value + b"\r\n"
     return body + f"--{BOUND}--\r\n".encode()
 
@@ -179,6 +183,23 @@ for name in ("_parse_multipart_field", "_parse_multipart_audio"):
     have_mp &= check(f"web.py defines {name}", mp_src is not None)
     if mp_src:
         exec(mp_src, MP)
+
+if have_mp:
+    # HTTP header names are case-insensitive: browsers/curl capitalise
+    # Content-Disposition, Dio (the Flutter app) sends it lowercase. Both
+    # must parse or every app voice upload 400s with "no audio field".
+    # The sliced source is the unbound method, so pass a dummy self.
+    class _Self:
+        pass
+
+    parse = MP["_parse_multipart_field"]
+    for header in ("Content-Disposition", "content-disposition",
+                   "CONTENT-DISPOSITION"):
+        parsed = parse(_Self(), multipart([("audio", b"abc")], header=header),
+                       BOUND, "audio")
+        check(f"{header} multipart part is parsed", parsed == b"abc", parsed)
+    parsed = parse(_Self(), multipart([("Audio", b"abc")]), BOUND, "audio")
+    check("the field name itself stays case-sensitive", parsed is None, parsed)
 
 PROCESSED = []
 

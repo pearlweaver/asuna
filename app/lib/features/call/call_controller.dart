@@ -614,6 +614,11 @@ class CallController extends ChangeNotifier {
         _finishReply(text, clip);
       case TurnInterrupted(:final text):
         _finishReply(text, null, interrupted: true);
+      case TurnBlank():
+        // Already handled before parsing (the `blank` check above); this
+        // keeps the switch exhaustive and re-arms if it ever slips through.
+        _prompt = null;
+        unawaited(_arm());
     }
   }
 

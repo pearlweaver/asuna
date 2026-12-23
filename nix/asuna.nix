@@ -50,6 +50,10 @@ in {
 
   home.packages = with pkgs; [
     whisper-cpp
+    # speech.py normalises every voice upload to 16 kHz mono wav before
+    # whisper-cli reads it (m4a from the phone is not a format whisper.cpp
+    # decodes on its own), so ffmpeg must exist on the daemon's PATH.
+    ffmpeg
     fuzzel
     wyoming-openwakeword
     # asuna-companion is invoked via its #!/usr/bin/env python3 shebang,

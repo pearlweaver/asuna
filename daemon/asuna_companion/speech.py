@@ -9,6 +9,7 @@ said.
 import os
 import re
 import subprocess
+import tempfile
 
 from .config import ASUNA_WHISPER_LANG, ASUNA_WHISPER_MODEL
 
@@ -41,6 +42,44 @@ def clean_transcript(raw):
     return re.sub(r"\s+", " ", text).strip()
 
 
+def _convert_to_wav(audio_path):
+    """Transcode [audio_path] to 16 kHz mono PCM wav for whisper-cli.
+
+    whisper.cpp only decodes flac/mp3/ogg/wav itself; anything else (the
+    Flutter app records AAC-LC .m4a) depends on a build-time ffmpeg fallback
+    that not every whisper-cli package has. ffmpeg is part of the daemon's
+    environment (nix/asuna.nix), so normalise the input here instead of
+    trusting whisper's optional decoder.
+
+    Returns the wav path (the CALLER deletes it), or None when ffmpeg is
+    missing or fails - transcribe_audio then hands whisper the original file
+    unchanged, which still works on builds with the ffmpeg fallback.
+    """
+    fd, wav_path = tempfile.mkstemp(prefix="asuna-whisper-", suffix=".wav")
+    os.close(fd)
+    try:
+        result = subprocess.run(
+            ["ffmpeg", "-nostdin", "-y", "-loglevel", "error",
+             "-i", audio_path, "-ar", "16000", "-ac", "1",
+             "-c:a", "pcm_s16le", wav_path],
+            capture_output=True, text=True, timeout=60,
+        )
+        if result.returncode == 0 and os.path.getsize(wav_path) > 0:
+            return wav_path
+        print(
+            "WARNING: ffmpeg could not convert voice audio: "
+            f"{(result.stderr or '').strip()[:200]}",
+            flush=True,
+        )
+    except Exception as e:
+        print(f"WARNING: ffmpeg conversion failed: {e}", flush=True)
+    try:
+        os.unlink(wav_path)
+    except OSError:
+        pass
+    return None
+
+
 def transcribe_audio(audio_path):
     """Transcribe audio file using whisper-cli. Used for BOTH local voice
     (asuna.sh posts captured audio here) and phone voice — STT now lives
@@ -61,9 +100,10 @@ def transcribe_audio(audio_path):
             timeout=120
         )
 
+    wav_path = _convert_to_wav(audio_path)
     try:
         result = subprocess.run(
-            ["whisper-cli", "--model", model_file, "--file", audio_path,
+            ["whisper-cli", "--model", model_file, "--file", wav_path or audio_path,
              "--language", ASUNA_WHISPER_LANG],
             capture_output=True, text=True, timeout=60
         )
@@ -71,3 +111,9 @@ def transcribe_audio(audio_path):
     except Exception as e:
         print(f"ERROR: transcription failed: {e}", flush=True)
         return ""
+    finally:
+        if wav_path:
+            try:
+                os.unlink(wav_path)
+            except OSError:
+                pass

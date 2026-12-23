@@ -92,4 +92,22 @@ void main() {
     expect(v.voiceUrl, '/api/voice/x.webm');
     expect(v.clip, '/api/clip/12');
   });
+  test('the blank voice payload is its own outcome, not an empty reply', () {
+    final o = parseTurnOutcome({
+      'transcript': '',
+      'text': null,
+      'clip': null,
+      'voice': null,
+      'tier': 1,
+      'blank': true,
+    });
+    expect(o, isA<TurnBlank>());
+    expect(o, isNot(isA<TurnReply>()));
+  });
+  test('a payload without blank is still a reply', () {
+    expect(
+      parseTurnOutcome({'text': '', 'tier': 1, 'blank': false}),
+      isA<TurnReply>(),
+    );
+  });
 }

@@ -77,6 +77,13 @@ class TurnInterrupted extends TurnOutcome {
   final String text;
 }
 
+/// The daemon heard nothing in a voice clip: no turn ran and there is no
+/// reply to show. The caller drops the optimistic bubble instead of
+/// rendering an empty answer.
+class TurnBlank extends TurnOutcome {
+  const TurnBlank();
+}
+
 /// One field of an interactive question form.
 class QuestionField {
   const QuestionField({
@@ -142,8 +149,13 @@ class SentFile {
 ///
 /// Precedence matters: a payload can carry several flags at once, so the
 /// interactive states win over a plain reply in this exact order:
-/// permission, question, confirm, interrupted, reply.
+/// blank, permission, question, confirm, interrupted, reply.
 TurnOutcome parseTurnOutcome(Map<String, dynamic> json) {
+  if (json['blank'] == true) {
+    // Nothing was heard in a voice clip: the daemon ran no turn, so there is
+    // no reply (and `text` is null) - not an empty assistant answer.
+    return const TurnBlank();
+  }
   if (json['permission_required'] == true) {
     return TurnPermission(
       requestId: (json['request_id'] as String?) ?? '',

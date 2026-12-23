@@ -342,6 +342,32 @@ void main() {
     expect(messages(1).first.status, MessageStatus.sent);
   });
 
+  test('a blank voice turn drops the bubble and adds no answer', () async {
+    final file = File(
+      '${Directory.systemTemp.path}/chat_voice_blank_${DateTime.now().microsecondsSinceEpoch}.m4a',
+    );
+    await file.writeAsBytes([1, 2, 3]);
+    addTearDown(file.deleteSync);
+    adapter.onPost(
+      '/api/voice',
+      data: Matchers.any,
+      (s) => s.reply(200, {
+        'transcript': '',
+        'text': null,
+        'clip': null,
+        'voice': null,
+        'tier': 1,
+        'blank': true,
+      }),
+    );
+
+    await controller.sendVoice(file.path);
+    await waitIdle();
+
+    expect(messages(1), isEmpty);
+    expect(notifier.replies, isEmpty);
+  });
+
   test(
     'a reply notifies through ReplyNotifier only while not visible',
     () async {

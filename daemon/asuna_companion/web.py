@@ -1716,12 +1716,17 @@ class CompanionHandler(BaseHTTPRequestHandler):
         boundary_bytes = boundary.encode()
         parts = raw.split(b"--" + boundary_bytes)
         for part in parts:
-            if b"Content-Disposition" not in part:
-                continue
             header_end = part.find(b"\r\n\r\n")
             if header_end == -1:
                 continue
             header = part[:header_end].decode(errors="replace")
+            # Header FIELD NAMES are case-insensitive (RFC 7230 for HTTP,
+            # RFC 7578 for multipart): browsers and curl write
+            # `Content-Disposition`, Dio (the Flutter app) writes
+            # `content-disposition`. Compare the header name lowercased, but
+            # keep the field name itself case-sensitive.
+            if "content-disposition" not in header.lower():
+                continue
             if f'name="{field_name}"' not in header:
                 continue
             body = part[header_end + 4:]

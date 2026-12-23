@@ -106,6 +106,14 @@ final class PromptCleared extends QueueEvent {
   final String itemId;
 }
 
+/// The daemon heard nothing in a voice clip: no turn ran, so there is no
+/// reply and the optimistic bubble is dropped.
+final class BlankTurn extends QueueEvent {
+  const BlankTurn(this.itemId);
+
+  final String itemId;
+}
+
 /// An item failed and stays in the outbox for retry or dismissal.
 final class ItemFailed extends QueueEvent {
   const ItemFailed(this.item);
@@ -419,6 +427,9 @@ class SendQueue {
       }
 
       switch (parseTurnOutcome(response)) {
+        case TurnBlank():
+          await _drop(item);
+          return;
         case TurnReply reply:
           await _finish(item, reply);
           return;
@@ -602,6 +613,16 @@ class SendQueue {
     if (!_disposed) await _outbox.remove(item.id);
     if (reply != null) _emit(ReplyReceived(item.id, reply));
     _emit(ItemUpdated(item));
+  }
+
+  /// Drops an item whose turn never happened (a blank voice clip): the
+  /// optimistic bubble is pulled back and nothing is left in the outbox.
+  Future<void> _drop(SendItem item) async {
+    item.status = SendStatus.done;
+    _items.remove(item.id);
+    _transcripts.remove(item.id);
+    if (!_disposed) await _outbox.remove(item.id);
+    _emit(BlankTurn(item.id));
   }
 
   Future<void> _fail(SendItem item, String message) async {

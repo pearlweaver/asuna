@@ -21,6 +21,7 @@ void main() {
   late SendQueue queue;
   late AppDatabase db;
   late List<String> sentMessages;
+  late List<FormData> sentForms;
   late int unauthorized;
 
   setUp(() {
@@ -28,6 +29,7 @@ void main() {
     dio = Dio(BaseOptions(baseUrl: 'http://x'));
     adapter = DioAdapter(dio: dio);
     sentMessages = [];
+    sentForms = [];
     unauthorized = 0;
     dio.interceptors.add(
       InterceptorsWrapper(
@@ -36,6 +38,7 @@ void main() {
           if (data is Map && data['message'] is String) {
             sentMessages.add(data['message'] as String);
           }
+          if (data is FormData) sentForms.add(data);
           handler.next(options);
         },
       ),
@@ -590,6 +593,67 @@ void main() {
       ),
     );
     await waitIdle();
+    expect(await db.outboxDao.all(), isEmpty);
+  });
+
+  test('an m4a voice item keeps its filename in the audio part', () async {
+    final file = File(
+      '${Directory.systemTemp.path}/send_queue_voice_${DateTime.now().microsecondsSinceEpoch}.m4a',
+    );
+    await file.writeAsBytes([1, 2, 3]);
+    addTearDown(() => file.deleteSync());
+    adapter.onPost(
+      '/api/voice',
+      data: Matchers.any,
+      (s) => s.reply(200, {'text': 'heard', 'tier': 2}),
+    );
+    queue.setOnline(true);
+    queue.setForeground(true);
+    await queue.enqueue(
+      SendItem(id: '1', message: '', tier: 2, voiceFilePath: file.path),
+    );
+    await waitIdle();
+
+    final form = sentForms.single;
+    expect(form.files.single.key, 'audio');
+    expect(form.files.single.value.filename, endsWith('.m4a'));
+    expect(
+      form.fields.singleWhere((field) => field.key == 'tier').value,
+      '2',
+    );
+    expect(await db.outboxDao.all(), isEmpty);
+  });
+
+  test('a blank voice reply drops the item without a reply', () async {
+    final file = File(
+      '${Directory.systemTemp.path}/send_queue_blank_${DateTime.now().microsecondsSinceEpoch}.m4a',
+    );
+    await file.writeAsBytes([1, 2, 3]);
+    addTearDown(() => file.deleteSync());
+    adapter.onPost(
+      '/api/voice',
+      data: Matchers.any,
+      (s) => s.reply(200, {
+        'transcript': '',
+        'text': null,
+        'clip': null,
+        'voice': null,
+        'tier': 1,
+        'blank': true,
+      }),
+    );
+    final events = <QueueEvent>[];
+    final sub = queue.events.listen(events.add);
+    addTearDown(sub.cancel);
+    queue.setOnline(true);
+    queue.setForeground(true);
+    await queue.enqueue(
+      SendItem(id: '1', message: '', tier: 1, voiceFilePath: file.path),
+    );
+    await waitIdle();
+
+    expect(events.whereType<ReplyReceived>(), isEmpty);
+    expect(events.whereType<BlankTurn>().single.itemId, '1');
     expect(await db.outboxDao.all(), isEmpty);
   });
 

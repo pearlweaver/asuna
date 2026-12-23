@@ -351,6 +351,10 @@ class ChatController extends ChangeNotifier {
       case PromptCleared():
         _prompt = null;
         _publish();
+      case BlankTurn(:final itemId):
+        // Nothing was heard: the voice bubble was optimistic, so take it
+        // back - no assistant answer, no notification.
+        if (_remove(itemId)) _publish();
       case ItemFailed(:final item):
         if (_update(
           item.id,
