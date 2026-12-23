@@ -54,8 +54,8 @@ final shellControllerProvider = NotifierProvider<ShellController, ShellState>(
 /// The selected send tier: one source of truth for the shell chrome and the
 /// chat surface.
 ///
-/// The desktop footer's tier rows, the mobile tier badge and the chat tier tabs
-/// all write it, and the chat composer reads it, so no two selectors can
+/// The desktop footer's tier rows and the chat header's tier toggle both write
+/// it, and the chat composer and the call read it, so no two selectors can
 /// disagree.
 class SelectedTier extends Notifier<int> {
   @override

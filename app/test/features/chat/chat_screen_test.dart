@@ -325,9 +325,9 @@ void main() {
       // Authed on Android: the call entry point appears.
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       const authed = AuthState(token: 't1', source: AuthSource.session);
-      ProviderScope.containerOf(
-        tester.element(find.byType(ChatScreen)),
-      ).read(authStateProvider.notifier).publish(authed);
+      ProviderScope.containerOf(tester.element(find.byType(ChatScreen)))
+          .read(authStateProvider.notifier)
+          .publish(authed);
       await tester.pump();
       expect(find.byKey(const ValueKey('call-button')), findsOneWidget);
 
@@ -336,6 +336,42 @@ void main() {
       chat.emit(chat.state); // force a rebuild under the new platform
       await tester.pump();
       expect(find.byKey(const ValueKey('call-button')), findsNothing);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('the tier control is grouped with the call button in the '
+      'header', (tester) async {
+    try {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      await pumpChat(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ChatScreen)),
+      );
+      container
+          .read(authStateProvider.notifier)
+          .publish(const AuthState(token: 't1', source: AuthSource.session));
+      await tester.pump();
+
+      final tier = find.byKey(const ValueKey('tier-badge-toggle'));
+      final call = find.byKey(const ValueKey('call-button'));
+      expect(tier, findsOneWidget);
+      expect(call, findsOneWidget);
+
+      // Siblings in the header: the nearest Row ancestor of each control is
+      // the same header row - neither is wrapped in a group of its own.
+      final tierRow = tester.element(tier).findAncestorWidgetOfExactType<Row>();
+      final callRow = tester.element(call).findAncestorWidgetOfExactType<Row>();
+      expect(tierRow, isNotNull);
+      expect(tierRow, same(callRow));
+
+      // The marker shows the shared tier and a tap flips it.
+      expect(find.text('T1'), findsOneWidget);
+      await tester.tap(tier);
+      await tester.pump();
+      expect(container.read(selectedTierProvider), 2);
+      expect(find.text('T2'), findsOneWidget);
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }

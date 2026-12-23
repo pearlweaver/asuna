@@ -20,6 +20,7 @@ import 'package:asuna/ui/layout/shell_controller.dart';
 import 'package:asuna/ui/theme/sao_theme.dart';
 import 'package:asuna/ui/widgets/sao_window.dart';
 import 'package:asuna/ui/widgets/section_label.dart';
+import 'package:asuna/ui/widgets/tier_toggle.dart';
 
 import 'widgets/composer.dart';
 import 'widgets/message_panel.dart';
@@ -350,10 +351,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             _ClipStop(onTap: _stopClip),
             const SizedBox(width: 10),
           ],
+          // The tier switch and the call action are one group: the call
+          // starts on the tier shown here, so they sit side by side.
+          const TierToggle(),
           if (auth.isAuthed &&
               defaultTargetPlatform == TargetPlatform.android) ...[
+            const SizedBox(width: 6),
             _CallButton(onTap: _openCall),
-            const SizedBox(width: 10),
           ],
         ],
       ),
