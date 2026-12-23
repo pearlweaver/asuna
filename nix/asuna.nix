@@ -180,8 +180,11 @@ let
   # python311, not the daemon's python3: torch/faiss wheels here are built
   # for 3.11, and the service speaks HTTP to the daemon - it never imports
   # daemon code, so the two interpreters do not have to match.
+  # torch-bin, not torch: the source build's dependency closure pulls a
+  # sphinx that nixpkgs marks unsupported on python 3.11, which aborts
+  # evaluation. torch-bin is the same torch version, prebuilt.
   asunaRvcPython = pkgs.python311.withPackages (ps: [
-    ps.torch
+    ps.torch-bin
     ps.faiss
     ps.transformers
     ps.librosa
