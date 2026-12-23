@@ -9,12 +9,12 @@ import * as THREE from "three";
 import { createAvatar } from "./avatar.js";
 import { createBridge } from "./bridge.js";
 import * as audio from "./audio.js";
-import { rmsToMouth } from "./pure.js";
+import { EMOTE_NAMES, rmsToMouth } from "./pure.js";
 
 // Speech RMS is small (a quiet syllable is ~0.02); this maps it onto the 0..1
 // mouth expression. The smoothing in rmsToMouth does the rest.
 const MOUTH_GAIN = 4;
-const STATES = ["listening", "thinking", "speaking", "idle"];
+const STATES = ["listening", "thinking", "speaking", "idle", "error"];
 const VRM_PATH = "/api/avatar/vrm";
 const FALLBACK_PATH = "/api/avatar";
 
@@ -33,6 +33,7 @@ let running = false;    // frames are actually scheduled right now
 let frameId = 0;
 let lastTime = 0;
 let modelState = "idle"; // idle | loading | loaded | failed
+let callState = null;    // the last state the host sent, null before any
 let disposed = false;
 
 function post(message) {
@@ -154,36 +155,73 @@ async function setToken(next) {
   }
 }
 
-// The host's call view already shows the call state; the avatar page only
-// needs it to know the avatar should be on stage. The state itself stays
-// accepted (and validated) so the host API keeps working unchanged.
+// The host's call view drives the face through these states. A call starts
+// when the host first asks for "listening" from rest, so that is where the
+// greeting bow goes - not on every turn (speaking -> listening must not bow).
 function setState(state) {
   if (!STATES.includes(state)) return;
+  const previous = callState;
+  callState = state;
   active = true;
+  if (avatar) {
+    avatar.setState(state);
+    if (state === "listening" && (previous === null || previous === "idle")) {
+      avatar.emote("bow");
+      avatar.express("callStart", 1600);
+    } else if (state === "idle" && previous !== null && previous !== "idle") {
+      // A call that ends without stop() (the host just parks the avatar)
+      // still gets the goodbye wave and the neutral face.
+      avatar.emote("wave");
+      avatar.express("callEnd", 1200);
+    }
+  }
   start();
 }
 
-async function play(audioPath, id) {
+// A clip may carry a tag naming a gesture ("laugh", "agree", or any emote
+// name). The tag is optional, so the old play(audioPath, id) call is unchanged.
+function triggerTag(tag) {
+  if (!avatar || typeof tag !== "string" || !tag) return;
+  const name = tag === "agree" ? "nod" : tag;
+  if (EMOTE_NAMES.includes(name)) avatar.emote(name);
+}
+
+async function play(audioPath, id, tag) {
   if (typeof audioPath !== "string" || !audioPath) return;
   active = true;
   start();
+  triggerTag(tag);
   try {
     const result = await audio.play(audioPath, token);
     if (result.status === "ended") {
       post({ type: "playback-ended", id });
     } else if (result.status === "error") {
+      if (avatar) avatar.express("error", 1200);
       post({ type: "playback-error", id, error: result.error });
     }
     // "stopped" is not reported: the host asked for it.
   } catch (error) {
+    if (avatar) avatar.express("error", 1200);
     post({ type: "playback-error", id, error: String((error && error.message) || error) });
   }
+}
+
+function emote(name) {
+  if (avatar && typeof name === "string") avatar.emote(name);
 }
 
 function stop() {
   audio.stop();
   mouth = 0;
-  if (avatar) avatar.setMouth(0);
+  if (avatar) {
+    avatar.setMouth(0);
+    // A hang-up waves goodbye. The host restarts the loop right after with
+    // setState("idle") in the call teardown, so the wave still gets frames.
+    if (callState !== null && callState !== "idle") avatar.emote("wave");
+    avatar.express("callEnd", 1200);
+    avatar.setState("idle");
+  }
+  callState = "idle";
   // The design stops the loop on stop(); setState()/play() restart it when the
   // host wants the avatar back.
   active = false;
@@ -203,7 +241,7 @@ function dispose() {
   }
 }
 
-const api = { setToken, setState, play, stop, dispose };
+const api = { setToken, setState, play, stop, emote, dispose };
 window.AsunaAvatar = api;
 
 bridge.listen((method, args) => {

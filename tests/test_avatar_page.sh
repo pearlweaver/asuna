@@ -14,6 +14,10 @@
 #      UI's iframe and in the Android WebView, and it takes method calls from
 #      whatever posts to it. Only the same origin, only the avatar marker,
 #      only known methods.
+#   3. the life layer - the face table (real shapes only), the weight
+#      cross-fade (converges and clamps), bounded breathing/sway, eased glances,
+#      emote keyframes (return to rest, one at a time), the blink scheduler
+#      (singles, doubles, the thinking rate), tiny saccades and the wink.
 #
 # pure.js is extracted to a temp dir and imported as an ES module, so the test
 # does not depend on node_modules, on a browser, or on the rest of the page.
@@ -48,6 +52,12 @@ const t = (name, actual, expected) => {
   results.push({ name, ok: a === e, got: a, want: e });
 };
 const { rmsToMouth, parseHostMessage, nextBlinkDelay, blinkAmount, restPose } = pure;
+const {
+  EMOTION_SHAPES, FACE_STATES, faceForState, faceValues, fadeWeights, EXPRESSION_FADE_MS,
+  breathOffsets, swayOffsets, createGlanceScheduler, EMOTES, EMOTE_NAMES, emoteDuration,
+  sampleEmote, createEmotePlayer, createBlinkScheduler, saccadeOffset, nextSaccadeDelay,
+  SACCADE_MAX, visemeWeights, winkWeights, mergeOffsets,
+} = pure;
 
 const ORIGIN = "https://asuna.example";
 
@@ -137,6 +147,151 @@ for (const version of ["0", "1"]) {
     Math.sign(forearmDirection(version)[2]), front);
 }
 
+// --- faces: only real shapes, and the cross-fade converges and clamps ------
+// The model has no surprised/blush preset, so a face table that names one is a
+// bug even though setValue() would silently ignore it.
+const faceNames = Object.values(FACE_STATES).flatMap((f) => Object.keys(f));
+t("faces only use the model's real shapes", faceNames.every((n) => EMOTION_SHAPES.includes(n)), true);
+t("every face weight is within 0..1",
+  Object.values(FACE_STATES).flatMap((f) => Object.values(f)).every((w) => w >= 0 && w <= 1), true);
+const converge = (from, to, ms) => {
+  let w = from;
+  for (let elapsed = 0; elapsed < ms; elapsed += 16) w = fadeWeights(w, to, 16);
+  return w;
+};
+t("the fade lands exactly on the target after its duration",
+  JSON.stringify(converge({ happy: 1 }, { sad: 0.6 }, EXPRESSION_FADE_MS)), JSON.stringify({ sad: 0.6 }));
+t("a half-faded weight is between the two ends",
+  (() => { const v = fadeWeights({ happy: 1 }, {}, EXPRESSION_FADE_MS / 2).happy; return v > 0 && v < 1; })(), true);
+const wild = fadeWeights({ happy: 9, sad: -3 }, { angry: 4 }, 100);
+t("the fade clamps every weight to 0..1",
+  Object.values(wild).every((v) => v >= 0 && v <= 1), true);
+t("face values are clamped, complete and drop unknown shapes",
+  faceValues({ happy: 5, sad: -1, surprised: 1 }),
+  { neutral: 0, happy: 1, relaxed: 0, angry: 0, sad: 0 });
+
+// --- idle life: bounded breathing and sway --------------------------------
+const breathSamples = Array.from({ length: 2001 }, (_, i) => breathOffsets(i * 0.05));
+t("breathing stays within 0.15 rad",
+  breathSamples.every((b) => Math.abs(b.spine.x) <= 0.15 && Math.abs(b.chest.x) <= 0.15), true);
+t("breathing repeats every 4 s",
+  Math.abs(breathOffsets(0.7).spine.x - breathOffsets(4.7).spine.x) < 1e-9, true);
+t("breathing actually moves",
+  Math.abs(breathOffsets(1).spine.x - breathOffsets(3).spine.x) > 0.05, true);
+const swaySamples = Array.from({ length: 2001 }, (_, i) => swayOffsets(i * 0.05));
+t("the weight shift stays subtle",
+  swaySamples.every((s) => Math.abs(s.hips.y) <= 0.05 && Math.abs(s.hips.z) <= 0.05 &&
+    Math.abs(s.spine.z) <= 0.05), true);
+
+// Glance scheduler: starts after 6-14 s, eased, bounded.
+const firstGlanceMs = (r) => {
+  const scheduler = createGlanceScheduler(() => r);
+  for (let ms = 16; ms <= 20000; ms += 16) {
+    const g = scheduler.update(16);
+    if (Math.abs(g.yaw) > 1e-6 || Math.abs(g.tilt) > 1e-6) return ms;
+  }
+  return -1;
+};
+t("the first glance comes after 6-14 s", [firstGlanceMs(0) >= 6000, firstGlanceMs(1) <= 14100], [true, true]);
+const easedGlance = createGlanceScheduler(() => 0.75);
+let nearStart = 0, midGlance = 0, glanceMax = 0;
+for (let ms = 16; ms <= 13200; ms += 16) {
+  const g = easedGlance.update(16);
+  if (ms === 12016) nearStart = Math.abs(g.yaw);
+  if (ms === 13200) midGlance = Math.abs(g.yaw);
+  glanceMax = Math.max(glanceMax, Math.abs(g.yaw), Math.abs(g.tilt));
+}
+t("the glance is eased in", [nearStart < midGlance * 0.2, midGlance > 0.02], [true, true]);
+t("the glance stays small", glanceMax <= 0.1, true);
+
+// --- emotes: return to rest, bounded, one at a time ------------------------
+t("the emote vocabulary covers the brief", EMOTE_NAMES.length >= 9, true);
+t("every emote starts at rest",
+  EMOTE_NAMES.every((n) => Object.keys(sampleEmote(n, 0)).length === 0), true);
+t("every emote returns to rest at its duration",
+  EMOTE_NAMES.every((n) => Object.keys(sampleEmote(n, emoteDuration(n))).length === 0), true);
+t("no emote pops on its last frame",
+  EMOTE_NAMES.every((n) => Object.values(sampleEmote(n, emoteDuration(n) - 1))
+    .every((axes) => Object.values(axes).every((a) => Math.abs(a) < 0.02))), true);
+t("emote angles are bounded", (() => {
+  let max = 0;
+  for (const n of EMOTE_NAMES) {
+    for (let ms = 0; ms < emoteDuration(n); ms += 40) {
+      for (const axes of Object.values(sampleEmote(n, ms))) {
+        for (const a of Object.values(axes)) max = Math.max(max, Math.abs(a));
+      }
+    }
+  }
+  return max <= 1.6;
+})(), true);
+const nod0 = sampleEmote("nod", 140, "0"), nod1 = sampleEmote("nod", 140, "1");
+t("a VRM 1.0 emote mirrors x", nod1.head.x, -nod0.head.x);
+const emotePlayer = createEmotePlayer();
+emotePlayer.play("nod");
+emotePlayer.update(100);
+emotePlayer.play("shake");
+t("a second emote replaces the first instead of stacking",
+  JSON.stringify(emotePlayer.update(100)), JSON.stringify(sampleEmote("shake", 100)));
+t("the emote player forgets an emote when it ends", (() => {
+  const p = createEmotePlayer();
+  p.play("nod");
+  for (let i = 0; i < 100; i++) p.update(16);
+  return p.current() === null;
+})(), true);
+t("an unknown emote is ignored", createEmotePlayer().play("backflip"), false);
+
+// --- blink scheduler: singles, doubles, and the thinking rate -------------
+const blinkEpisodes = (scheduler, ms) => {
+  const out = [];
+  let inside = false, start = 0;
+  for (let t = 16; t <= ms; t += 16) {
+    const w = scheduler.update(16);
+    if (w > 0 && !inside) { inside = true; start = t; }
+    if (w === 0 && inside) { inside = false; out.push([start, t]); }
+  }
+  return out;
+};
+const singles = blinkEpisodes(createBlinkScheduler(() => 0.9), 20000);
+t("the default blink is a single",
+  singles.length >= 2 && singles.slice(1).every(([s], i) => s - singles[i][1] > 1000), true);
+const doubles = blinkEpisodes(createBlinkScheduler(() => 0.1), 20000);
+t("a double blink keeps the two blinks close together",
+  doubles.slice(1).some(([s], i) => s - doubles[i][1] < 150), true);
+const blinkCount = (rate) => {
+  const scheduler = createBlinkScheduler(() => 0.5);
+  scheduler.setRate(rate);
+  return blinkEpisodes(scheduler, 30000).length;
+};
+t("a higher rate blinks more (thinking)", blinkCount(2) > blinkCount(1), true);
+
+// --- saccades: tiny offsets around the camera ------------------------------
+const saccades = [0, 0.25, 0.5, 0.75, 1].map((r) => saccadeOffset(() => r));
+t("the saccade offsets stay small",
+  saccades.every((o) => Math.abs(o.x) <= SACCADE_MAX && Math.abs(o.y) <= SACCADE_MAX), true);
+t("the saccade target moves", saccades.some((o) => o.x !== 0 || o.y !== 0), true);
+t("the saccade delay is 1-3 s",
+  [nextSaccadeDelay(0), nextSaccadeDelay(0.5), nextSaccadeDelay(1)], [1000, 2000, 3000]);
+
+// --- visemes and the wink --------------------------------------------------
+t("a silent mouth has no viseme", visemeWeights(0, 1.2), { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 });
+const loudVisemes = [0, 0.7, 1.4].map((ms) => visemeWeights(1, ms));
+t("visemes stay within 0..1 and never overdrive",
+  loudVisemes.every((v) => Object.values(v).every((x) => x >= 0 && x <= 1) &&
+    Object.values(v).reduce((a, b) => a + b, 0) <= 1), true);
+t("a wink closes one eye only",
+  [winkWeights(0.5).blinkLeft, winkWeights(0.5).blinkRight, winkWeights(0.5).blink], [1, 0, 0]);
+t("a wink can use the other eye",
+  [winkWeights(0.5, "right").blinkLeft, winkWeights(0.5, "right").blinkRight], [0, 1]);
+
+// --- pose merging ---------------------------------------------------------
+const merged = mergeOffsets({ head: { x: 0.1 } }, { head: { x: 0.05, y: 0.2 } });
+t("pose layers add instead of replacing", [Math.abs(merged.head.x - 0.15) < 1e-9, merged.head.y], [true, 0.2]);
+
+// --- the emote host method ------------------------------------------------
+t("emote is a known host method",
+  parseHostMessage({ type: "asuna-avatar", method: "emote", args: ["nod"] }, ORIGIN, ORIGIN),
+  { method: "emote", args: ["nod"] });
+
 let failed = 0;
 for (const r of results) {
   process.stdout.write((r.ok ? "PASS" : "FAIL") + "\t" + r.name +
@@ -158,8 +313,8 @@ while IFS="$tab" read -r state name rest; do
 done <<<"$out"
 if [ "$status" -ne 0 ] && [ "$n" -eq 0 ]; then
   bad "the pure helpers load and run" "$(head -5 <<<"$out" | tr '\n' ' ')"
-elif [ "$n" -lt 21 ]; then
-  bad "all assertions ran" "only $n reported (expected >= 21): $(head -2 <<<"$out" | tr '\n' ' ')"
+elif [ "$n" -lt 55 ]; then
+  bad "all assertions ran" "only $n reported (expected >= 55): $(head -2 <<<"$out" | tr '\n' ' ')"
 else
   ok "all assertions ran ($n)"
 fi
