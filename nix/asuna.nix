@@ -180,11 +180,21 @@ let
   # python311, not the daemon's python3: torch/faiss wheels here are built
   # for 3.11, and the service speaks HTTP to the daemon - it never imports
   # daemon code, so the two interpreters do not have to match.
-  # torch-bin, not torch: the source build's dependency closure pulls a
-  # sphinx that nixpkgs marks unsupported on python 3.11, which aborts
-  # evaluation. torch-bin is the same torch version, prebuilt.
-  asunaRvcPython = pkgs.python311.withPackages (ps: [
-    ps.torch-bin
+  # torch's propagated fsspec pulls sphinx through nativeBuildInputs, and
+  # nixpkgs marks sphinx unsupported on python 3.11, which aborts evaluation.
+  # A local nixpkgs instance with that one problem downgraded to a warning
+  # keeps every other package check strict. Same nixpkgs revision (pkgs.path).
+  asunaRvcPkgs = import pkgs.path {
+    inherit (pkgs) overlays;
+    localSystem = pkgs.system;
+    config = pkgs.config // {
+      problems.handlers = (pkgs.config.problems.handlers or { }) // {
+        sphinx.unsupportedPython = "warn";
+      };
+    };
+  };
+  asunaRvcPython = asunaRvcPkgs.python311.withPackages (ps: [
+    ps.torch
     ps.faiss
     ps.transformers
     ps.librosa
@@ -200,7 +210,7 @@ let
 
   # Named after the interpreter, like asunaTtsSite above, so a nixpkgs bump
   # to python 3.12 does not leave a stale "python3.11" in PYTHONPATH.
-  asunaRvcSite = "python${lib.versions.majorMinor pkgs.python311.version}";
+  asunaRvcSite = "python${lib.versions.majorMinor asunaRvcPkgs.python311.version}";
 in {
   home.sessionPath = [ "${config.home.homeDirectory}/.local/bin" ];
 
