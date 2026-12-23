@@ -154,10 +154,17 @@ class ForegroundCallService implements CallBackgroundService {
         autoRunOnMyPackageReplaced: false,
         allowWakeLock: true,
         allowWifiLock: false,
-        // A call belongs to the app that started it: never resurrect the
-        // service (and its microphone) without the app.
+        // The alarm-based restart stays off: a call that was hung up (or
+        // ended by a 401) must never come back on its own. START_STICKY,
+        // below, is what revives a call the system killed.
         allowAutoRestart: false,
-        stopWithTask: true,
+        // A call outlives its task: swiping the app away must not stop the
+        // service or its ongoing notification. The plugin reads this
+        // preference first and returns START_STICKY when it is false, so
+        // Android restarts the service after a system kill. The manifest
+        // declares the same attribute for the case where no preference is
+        // stored yet.
+        stopWithTask: false,
       ),
     );
     FlutterForegroundTask.addTaskDataCallback(_onTaskData);

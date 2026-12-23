@@ -1051,6 +1051,51 @@ void main() {
     expect(recorder.startCalls, 2, reason: 'foreground resumes listening');
   });
 
+  test('removing the task does not end the call while the service runs',
+      () async {
+    await call.start(tier: 1);
+    expect(service.running, isTrue);
+    expect(recorder.startCalls, 1);
+
+    // Android sends paused then detached as the task is swiped away; the
+    // foreground service is what keeps the call alive across it.
+    call.onLifecycleState(AppLifecycleState.paused);
+    call.onLifecycleState(AppLifecycleState.detached);
+    await pump();
+
+    expect(call.state, CallState.listening);
+    expect(call.endReason, isNull);
+    expect(recorder.cancelCalls, 0,
+        reason: 'the service keeps the microphone alive');
+    expect(service.running, isTrue);
+    expect(service.stops, 0);
+
+    // The ongoing notification's Hang up still ends it cleanly.
+    service.hangUp();
+    await pump();
+    expect(call.state, CallState.ended);
+    expect(service.stops, 1);
+  });
+
+  test('removing the task without a service keeps the call, releases the mic',
+      () async {
+    service.available = false;
+    await call.start(tier: 1);
+    expect(recorder.startCalls, 1);
+
+    call.onLifecycleState(AppLifecycleState.detached);
+    await pump();
+
+    expect(call.state, CallState.listening);
+    expect(call.endReason, isNull);
+    expect(recorder.cancelCalls, 1,
+        reason: 'nothing keeps the microphone alive');
+
+    call.onLifecycleState(AppLifecycleState.resumed);
+    await pump();
+    expect(recorder.startCalls, 2, reason: 'foreground resumes listening');
+  });
+
   test('a turn in flight finishes while backgrounded and is not interrupted',
       () async {
     final hold = _Hold();

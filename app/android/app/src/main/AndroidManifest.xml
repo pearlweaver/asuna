@@ -54,13 +54,17 @@
         <!-- flutter_foreground_task's service, typed for a voice call: the
              microphone for capture, mediaPlayback for reply audio. The
              plugin does not declare the service itself; the call starts it
-             and stops it on hang-up. stopWithTask ends it if the app is
-             swiped away. -->
+             and stops it on hang-up. stopWithTask="false" keeps the service
+             (and its ongoing call notification) alive when the user swipes
+             the app away; with it false the plugin also returns
+             START_STICKY, so Android restarts the call after a system kill.
+             The Dart config sets the same flag - the plugin's persisted
+             preference overrides this attribute. -->
         <service
             android:name="com.pravera.flutter_foreground_task.service.ForegroundService"
             android:foregroundServiceType="microphone|mediaPlayback"
             android:exported="false"
-            android:stopWithTask="true" />
+            android:stopWithTask="false" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

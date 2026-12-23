@@ -377,13 +377,16 @@ class CallController extends ChangeNotifier {
   ///
   /// Switching away never ends a call. With the foreground service running
   /// nothing changes; without it the microphone pauses (Android blocks it in
-  /// the background) and resumes when the app returns. `inactive` is
+  /// the background) and resumes when the app returns. `detached` is the
+  /// task being removed: the call keeps its state and the service keeps it
+  /// running, so it is a backgrounding, not a hang-up. `inactive` is
   /// transient (the mic permission dialog, the notification shade, a WebView
   /// taking focus) and ignored; loss of audio focus has its own path
   /// ([onAudioInterruption]).
   void onLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden) {
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
       onAppBackgrounded();
     } else if (state == AppLifecycleState.resumed) {
       onAppForegrounded();

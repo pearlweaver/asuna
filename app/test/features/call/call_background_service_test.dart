@@ -16,6 +16,7 @@ class _FakeForegroundPlatform extends FlutterForegroundTaskPlatform {
   Object? startError;
 
   List<ForegroundServiceTypes>? serviceTypes;
+  ForegroundTaskOptions? options;
   String? notificationTitle;
   String? notificationText;
   List<NotificationButton>? notificationButtons;
@@ -39,6 +40,7 @@ class _FakeForegroundPlatform extends FlutterForegroundTaskPlatform {
     starts++;
     running = true;
     this.serviceTypes = serviceTypes;
+    options = foregroundTaskOptions;
     this.notificationTitle = notificationTitle;
     this.notificationText = notificationText;
     this.notificationButtons = notificationButtons;
@@ -125,6 +127,19 @@ void main() {
     expect(await service.start(), isTrue);
     expect(platform.starts, 1, reason: 'no second service');
     expect(platform.updates, 1);
+  });
+
+  test('the service is configured to outlive its task', () async {
+    final service = ForegroundCallService(android: true);
+    addTearDown(service.dispose);
+
+    await service.start();
+
+    // The plugin's persisted preference overrides android:stopWithTask in
+    // the manifest, and with it false the plugin returns START_STICKY.
+    expect(platform.options!.stopWithTask, isFalse);
+    expect(platform.options!.allowAutoRestart, isFalse,
+        reason: 'a handled hang-up must never be resurrected');
   });
 
   test('stop ends the running service and is idempotent', () async {
