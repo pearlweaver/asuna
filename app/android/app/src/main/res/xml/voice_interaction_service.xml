@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Points the VoiceInteractionService at its session service (the assist
+     gesture's entry point) and at Asuna's own no-op recognition service:
+     speech recognition happens in the daemon (whisper), not in Android. -->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="dev.thedreamdev.asuna.assistant.AsunaVoiceInteractionSessionService"
+    android:recognitionService="dev.thedreamdev.asuna.assistant.AsunaRecognitionService"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="false" />

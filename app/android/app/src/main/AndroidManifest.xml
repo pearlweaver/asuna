@@ -15,6 +15,10 @@
          the call screen explains and opens. Nothing is drawn outside a call. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+    <!-- One-shot screenshots from the assistant quick sheet: the capture runs
+         in a mediaProjection foreground service (Android 14+ requirement)
+         that stops as soon as the frame is taken. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
     <application
         android:label="Asuna"
         android:name="${applicationName}"
@@ -41,7 +45,57 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- The assistant entry points: a Home long-press (assist), the
+                 text-selection "Ask Asuna" item and share-to-Asuna. Each opens
+                 the quick sheet; the assistant bridge reads the intent. -->
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+                <data android:mimeType="image/*"/>
+            </intent-filter>
         </activity>
+        <!-- The assistant role's voice-interaction entry point. The system
+             binds these two services (BIND_VOICE_INTERACTION); the session
+             only launches the quick sheet. The recognition service is a stub:
+             transcription happens in the daemon. -->
+        <service
+            android:name=".assistant.AsunaVoiceInteractionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/voice_interaction_service" />
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService"/>
+            </intent-filter>
+        </service>
+        <service
+            android:name=".assistant.AsunaVoiceInteractionSessionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+        <service
+            android:name=".assistant.AsunaRecognitionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_SPEECH_RECOGNITION">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService"/>
+            </intent-filter>
+        </service>
+        <!-- Takes one consented screenshot; stops itself right after. -->
+        <service
+            android:name=".assistant.ScreenCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
         <!-- flutter_local_notifications delivers scheduled alarms as explicit
              broadcasts to these receivers; without them reminders are dropped
              and are not restored after a reboot. -->

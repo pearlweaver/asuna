@@ -1,19 +1,22 @@
 package dev.thedreamdev.asuna
 
 import android.content.Intent
+import dev.thedreamdev.asuna.assistant.AssistantBridge
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 /**
- * The app's only activity, plus the small bridge the floating call bubble
- * needs from the main isolate: bringing Asuna back to the front when the
- * bubble is tapped. The overlay itself is drawn by flutter_overlay_window's
- * service, not here.
+ * The app's only activity: the main UI, the assistant surfaces (quick sheet,
+ * selected text, share) and the floating call bubble's "bring to front"
+ * bridge.
  */
 class MainActivity : FlutterActivity() {
+    private var assistant: AssistantBridge? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        assistant = AssistantBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "asuna/call_overlay")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -34,5 +37,17 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        assistant?.onNewIntent(intent)
+    }
+
+    @Deprecated("FlutterActivity still routes through the legacy callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (assistant?.onActivityResult(requestCode, resultCode, data) == true) return
+        super.onActivityResult(requestCode, resultCode, data)
     }
 }

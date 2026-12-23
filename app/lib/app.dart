@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:asuna/core/settings/settings_repository.dart';
+import 'package:asuna/features/assistant/assistant_host.dart';
 import 'package:asuna/features/root_screen.dart';
 import 'package:asuna/features/settings/settings_providers.dart';
 import 'package:asuna/ui/theme/sao_theme.dart';
@@ -56,7 +57,9 @@ class AsunaApp extends ConsumerWidget {
               .copyWith(decoration: TextDecoration.none),
           child: child ?? const SizedBox.shrink(),
         ),
-        home: const RootScreen(),
+        // The assistant host sits above the root so a Home long-press,
+        // selected text or a share opens the quick sheet over anything.
+        home: const AssistantHost(child: RootScreen()),
       ),
     );
   }
