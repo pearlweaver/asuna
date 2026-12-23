@@ -127,7 +127,9 @@ class VoiceConverter:
             str(self.assets_dir / "rmvpe" / "rmvpe.pt"), is_half=False,
             device=self.device,
         )
-        self.sid = torch.tensor([[0]], device=self.device).long()
+        # 1-D: models.py does emb_g(sid).unsqueeze(-1), so a 2-D sid would
+        # produce a [b, 1, 256, 1] speaker embedding and break conv1d.
+        self.sid = torch.tensor([0], device=self.device).long()
 
     # --- loading -----------------------------------------------------------
 
@@ -136,7 +138,10 @@ class VoiceConverter:
             str(self.assets_dir / "hubert_base"),
             local_files_only=True,
         )
-        return model.to(self.device).eval()
+        # The published hubert_base weights are stored as fp16. CPU inference
+        # (this machine has no GPU) needs fp32 or the first conv fails with
+        # "Input type (torch.FloatTensor) and weight type (torch.HalfTensor)".
+        return model.float().to(self.device).eval()
 
     def _load_synthesizer(self, pth_path):
         # The checkpoint is the user's own voice model, unpacked locally from

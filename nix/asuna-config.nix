@@ -38,7 +38,9 @@
     # activation; the assets are downloaded on first start.
     rvc_enabled = true;
     rvc_url = "http://127.0.0.1:5067/convert";
-    rvc_timeout_seconds = 120;
+    # CPU RVC runs about 10x slower than realtime on this laptop, so a long
+    # reply can take minutes; the daemon falls back to piper only on failure.
+    rvc_timeout_seconds = 300;
     rvc_model = "${homeDirectory}/.local/share/asuna/rvc/models/YuukiAsuna.pth";
     rvc_index = "${homeDirectory}/.local/share/asuna/rvc/models/added_IVF281_Flat_nprobe_1_YuukiAsuna_v2.index";
     rvc_assets = "${homeDirectory}/.local/share/asuna/rvc/assets";
