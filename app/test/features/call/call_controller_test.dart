@@ -27,6 +27,7 @@ import 'package:asuna/data/queue/send_queue.dart';
 import 'package:asuna/data/repositories/cached.dart';
 import 'package:asuna/data/repositories/history_repository.dart';
 import 'package:asuna/features/call/avatar_webview.dart';
+import 'package:asuna/features/call/call_background_service.dart';
 import 'package:asuna/features/call/call_controller.dart';
 import 'package:asuna/features/chat/chat_controller.dart';
 import 'package:asuna/features/chat/chat_message.dart';
@@ -176,6 +177,44 @@ class _FailingClipPlayer implements ClipPlayer {
   Future<void> stop() async {}
 }
 
+/// Stands in for the Android foreground service: records starts/stops and can
+/// report itself unavailable or simulate the notification's Hang up button.
+class _FakeCallService implements CallBackgroundService {
+  bool available = true;
+  bool running = false;
+  int starts = 0;
+  int stops = 0;
+  final StreamController<void> _hangUps = StreamController<void>.broadcast();
+
+  @override
+  bool get isAvailable => available;
+
+  @override
+  Future<bool> start() async {
+    starts++;
+    if (!available) return false;
+    running = true;
+    return true;
+  }
+
+  @override
+  Future<void> stop() async {
+    stops++;
+    running = false;
+  }
+
+  @override
+  Stream<void> get hangUpRequests => _hangUps.stream;
+
+  @override
+  void dispose() {
+    unawaited(_hangUps.close());
+  }
+
+  /// Presses the ongoing notification's Hang up button.
+  void hangUp() => _hangUps.add(null);
+}
+
 /// Holds a request open so a test can act while the turn is in flight.
 class _Hold extends Interceptor {
   Completer<void>? gate;
@@ -203,6 +242,7 @@ void main() {
   late _FakeRecorder recorder;
   late _FakeAvatar avatar;
   late _FakeClipPlayer clips;
+  late _FakeCallService service;
   late CallController call;
   late Directory tempDir;
 
@@ -244,6 +284,7 @@ void main() {
     await File(recorder.nextPath!).writeAsBytes(const [1, 2, 3]);
     avatar = _FakeAvatar();
     clips = _FakeClipPlayer();
+    service = _FakeCallService();
     call = CallController(
       api: ApiClient(dio: dio),
       auth: auth,
@@ -251,11 +292,13 @@ void main() {
       recorder: recorder,
       avatar: avatar,
       fallbackPlayer: clips,
+      backgroundService: service,
     );
   });
 
   tearDown(() async {
     call.dispose();
+    service.dispose();
     chat.dispose();
     await queue.disposeQueue();
     await db.close();
@@ -964,35 +1007,115 @@ void main() {
 
   // --- lifecycle -----------------------------------------------------------
 
-  test('backgrounding the app ends the call', () async {
+  test('a foreground service keeps the call listening in the background',
+      () async {
     await call.start(tier: 1);
-    call.onAppBackgrounded();
+    expect(service.starts, 1);
+    expect(service.running, isTrue);
+    expect(recorder.startCalls, 1);
+
+    call.onLifecycleState(AppLifecycleState.paused);
     await pump();
-    expect(call.state, CallState.ended);
-    expect(call.endReason, 'app went to the background');
+    expect(call.state, CallState.listening);
+    expect(call.endReason, isNull);
+    expect(recorder.cancelCalls, 0,
+        reason: 'the service keeps the microphone alive');
+
+    call.onLifecycleState(AppLifecycleState.resumed);
+    await pump();
+    expect(recorder.startCalls, 1, reason: 'nothing had to be restarted');
   });
 
-  test('inactive (permission dialog, shade, WebView focus) does not end the '
-      'call', () async {
+  test('paused pauses listening and keeps the call; foreground resumes',
+      () async {
+    service.available = false; // no foreground service on this platform
     await call.start(tier: 1);
+    expect(service.starts, 1);
+    expect(recorder.startCalls, 1);
 
     // Android fires `inactive` for transient events; the call must survive.
     call.onLifecycleState(AppLifecycleState.inactive);
     await pump();
-    expect(call.state, isNot(CallState.ended));
-    expect(call.endReason, isNull);
+    expect(call.state, CallState.listening);
+    expect(recorder.cancelCalls, 0);
 
-    // A real backgrounding (hidden/paused) does end it.
-    call.onLifecycleState(AppLifecycleState.hidden);
-    await pump();
-    expect(call.state, CallState.ended);
-  });
-
-  test('paused ends the call', () async {
-    await call.start(tier: 1);
+    // A real backgrounding releases the mic but keeps the call.
     call.onLifecycleState(AppLifecycleState.paused);
     await pump();
+    expect(call.state, CallState.listening);
+    expect(call.endReason, isNull);
+    expect(recorder.cancelCalls, 1);
+
+    call.onLifecycleState(AppLifecycleState.resumed);
+    await pump();
+    expect(recorder.startCalls, 2, reason: 'foreground resumes listening');
+  });
+
+  test('a turn in flight finishes while backgrounded and is not interrupted',
+      () async {
+    final hold = _Hold();
+    dio.interceptors.add(hold);
+    await call.start(tier: 1);
+    adapter.onPost(
+      '/api/voice',
+      data: Matchers.any,
+      (server) => server.reply(200, {'text': 'late reply', 'clip': null, 'tier': 1}),
+    );
+    await calibrate();
+    await feed(0.2, 8);
+    hold.gate = Completer<void>();
+    await feed(0, 25);
+    await waitFor(
+      () => call.state == CallState.thinking,
+      reason: 'the upload to start',
+    );
+
+    call.onAppBackgrounded();
+    await pump();
+    expect(call.state, CallState.thinking, reason: 'not aborted');
+
+    hold.gate!.complete();
+    await waitFor(
+      () => call.state == CallState.listening,
+      reason: 'the turn to finish and re-arm',
+    );
+    expect(call.lastReply, 'late reply');
+    expect(call.endReason, isNull);
+    expect(requests.paths, isNot(contains('/api/interrupt')));
+  });
+
+  test('hanging up stops the foreground service', () async {
+    await call.start(tier: 1);
+    await call.hangUp();
+    await pump();
+    expect(service.stops, 1);
+    expect(service.running, isFalse);
+  });
+
+  test('a 401 stops the foreground service', () async {
+    await call.start(tier: 1);
+    mockVoice(401, {'error': 'unauthorized'});
+    await speakOneUtterance();
+    await waitFor(() => call.state == CallState.ended);
+    await pump();
+    expect(service.stops, 1);
+  });
+
+  test("the notification's hang-up action ends the call", () async {
+    await call.start(tier: 1);
+
+    service.hangUp(); // the ongoing notification's Hang up button
+    await pump();
+
     expect(call.state, CallState.ended);
+    expect(service.stops, 1);
+  });
+
+  test('disposing a call stops the foreground service', () async {
+    await call.start(tier: 1);
+    call.dispose();
+    await pump();
+    expect(service.stops, 1);
   });
 
   test('the mic permission dialog does not end the call', () async {

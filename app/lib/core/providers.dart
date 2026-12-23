@@ -21,6 +21,7 @@ import 'package:asuna/data/repositories/drive_repository.dart';
 import 'package:asuna/data/repositories/history_repository.dart';
 import 'package:asuna/data/repositories/reminders_repository.dart';
 import 'package:asuna/features/actions/actions_providers.dart';
+import 'package:asuna/features/call/call_background_service.dart';
 import 'package:asuna/features/chat/chat_controller.dart';
 import 'package:asuna/features/chat/chat_screen.dart';
 import 'package:asuna/features/drive/drive_providers.dart';
@@ -83,6 +84,15 @@ final chatVisibleProvider = Provider<bool>((ref) {
   return ref.watch(appResumedProvider) &&
       !auth.gateVisible &&
       shell.destination == Destination.chat;
+});
+
+/// The foreground service that keeps a call alive while the app is in the
+/// background (Android only; elsewhere it reports itself unavailable and the
+/// call falls back to pausing).
+final callBackgroundServiceProvider = Provider<CallBackgroundService>((ref) {
+  final service = ForegroundCallService();
+  ref.onDispose(service.dispose);
+  return service;
 });
 
 /// The FIFO send pipeline, backed by the database outbox.

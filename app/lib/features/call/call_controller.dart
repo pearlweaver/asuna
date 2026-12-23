@@ -18,6 +18,7 @@ import 'package:asuna/features/chat/chat_controller.dart';
 import 'package:asuna/features/chat/chat_message.dart';
 
 import 'avatar_webview.dart';
+import 'call_background_service.dart';
 import 'turn_detector.dart';
 
 /// Where one call is in its life.
@@ -105,7 +106,9 @@ class CallController extends ChangeNotifier {
     required this._avatar,
     required this._fallbackPlayer,
     this._sampleInterval = const Duration(milliseconds: 50),
-  });
+    CallBackgroundService? backgroundService,
+  }) : _backgroundService =
+           backgroundService ?? const UnavailableCallBackgroundService();
 
   final ApiClient _api;
   final AuthController _auth;
@@ -114,6 +117,18 @@ class CallController extends ChangeNotifier {
   final CallAvatar _avatar;
   final ClipPlayer _fallbackPlayer;
   final Duration _sampleInterval;
+
+  /// The Android foreground service, when the platform has one: while it
+  /// runs, backgrounding the app does not pause the call's microphone.
+  final CallBackgroundService _backgroundService;
+
+  /// Whether the foreground service is actually running for this call.
+  bool _serviceActive = false;
+
+  /// Whether the app is in the background (paused/hidden).
+  bool _backgrounded = false;
+
+  StreamSubscription<void>? _hangUpSub;
 
   CallState _state = CallState.idle;
   int _tier = 1;
@@ -189,8 +204,8 @@ class CallController extends ChangeNotifier {
   /// The last error message, shown on the error card.
   String? get lastError => _lastError;
 
-  /// Why the call ended (e.g. `hung up`, `app went to the background`), shown
-  /// on the ended card; null while the call runs.
+  /// Why the call ended (e.g. `hung up`, `audio focus lost`), shown on the
+  /// ended card; null while the call runs.
   String? get endReason => _endReason;
 
   /// Whether the microphone is muted.
@@ -216,6 +231,22 @@ class CallController extends ChangeNotifier {
     _callEntryId = _chat.startCallEntry(tier: tier, callId: _callId!);
     _avatarSub ??= _avatar.messages.listen(handleAvatarMessage);
     _playEventClip('greeting');
+    _hangUpSub ??= _backgroundService.hangUpRequests.listen((_) {
+      if (_state != CallState.ended) unawaited(hangUp());
+    });
+    // A running foreground service is what lets the mic (and the turn loop)
+    // continue after the app is switched away; a refused start just means
+    // the call falls back to pausing while backgrounded.
+    try {
+      _serviceActive = await _backgroundService.start();
+    } catch (error) {
+      debugPrint('[call] background service unavailable: $error');
+      _serviceActive = false;
+    }
+    if (_disposed || _state == CallState.ended) {
+      _stopService();
+      return;
+    }
     if (tier == 2 && !_auth.state.elevated) {
       _transition(CallState.pausedElevation);
       return;
@@ -258,7 +289,9 @@ class CallController extends ChangeNotifier {
         _recording = false;
         await _recorder.cancel();
       }
-    } else if (_state == CallState.listening && !_recording) {
+    } else if (_state == CallState.listening &&
+        !_recording &&
+        !_micBlocked) {
       await _startRecording();
     }
     _publish();
@@ -333,6 +366,7 @@ class CallController extends ChangeNotifier {
     await _fallbackPlayer.stop();
     _pendingClip = null;
     _finalizeCallEntry();
+    _stopService();
     _transition(CallState.ended);
     // Not awaited: the call is already over for the user, and an
     // unreachable daemon must not keep the screen open.
@@ -341,25 +375,58 @@ class CallController extends ChangeNotifier {
 
   /// One app lifecycle event, forwarded by the call screen.
   ///
-  /// Only real backgrounding ends a call: Android reports `inactive` for
-  /// transient things (the mic permission dialog, the notification shade, a
-  /// WebView taking focus), and that must not read as the user leaving.
-  /// `paused`/`hidden` mean the app is actually in the background; loss of
-  /// audio focus has its own path ([onAudioInterruption]).
+  /// Switching away never ends a call. With the foreground service running
+  /// nothing changes; without it the microphone pauses (Android blocks it in
+  /// the background) and resumes when the app returns. `inactive` is
+  /// transient (the mic permission dialog, the notification shade, a WebView
+  /// taking focus) and ignored; loss of audio focus has its own path
+  /// ([onAudioInterruption]).
   void onLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
       onAppBackgrounded();
+    } else if (state == AppLifecycleState.resumed) {
+      onAppForegrounded();
     }
   }
 
-  /// The app went to the background: a call cannot keep listening there.
+  /// The app went to the background.
   ///
-  /// Ignored while the mic-permission dialog is up - the system dialog
-  /// itself pauses the activity.
+  /// The call, its chat entry and any playing audio stay; only the
+  /// microphone is released, and only when no foreground service keeps it
+  /// alive. A turn already in flight is untouched and finishes normally.
   void onAppBackgrounded() {
+    if (_backgrounded) return;
+    _backgrounded = true;
+    if (_micBlocked && !_requestingMic && _recording) {
+      _recording = false;
+      _detector.resetUtterance();
+      unawaited(_recorder.cancel());
+    }
+    _publish();
+  }
+
+  /// The app came back: listening resumes where it had paused.
+  void onAppForegrounded() {
+    if (!_backgrounded) return;
+    _backgrounded = false;
+    // An in-flight mic start (the permission dialog) finishes on its own.
     if (_requestingMic) return;
-    unawaited(hangUp(reason: 'app went to the background'));
+    if (_state == CallState.listening && !_recording && !_muted) {
+      unawaited(_startRecording());
+    }
+    _publish();
+  }
+
+  /// Whether the microphone must stay closed: the app is backgrounded and no
+  /// foreground service is keeping the call alive there.
+  bool get _micBlocked => _backgrounded && !_serviceActive;
+
+  /// Stops the foreground service, if this call started one.
+  void _stopService() {
+    if (!_serviceActive) return;
+    _serviceActive = false;
+    unawaited(_backgroundService.stop());
   }
 
   /// Audio focus was lost or an interruption arrived (a phone call, another
@@ -430,7 +497,7 @@ class CallController extends ChangeNotifier {
     if (_disposed || _state == CallState.ended) return;
     _prompt = null;
     _transition(CallState.listening);
-    if (_muted) return;
+    if (_muted || _micBlocked) return;
     await _startRecording();
   }
 
@@ -440,7 +507,7 @@ class CallController extends ChangeNotifier {
   }
 
   Future<void> _startRecording() async {
-    if (_recording || _disposed) return;
+    if (_recording || _disposed || _micBlocked) return;
     _requestingMic = true;
     try {
       // The call's audio session owns focus; the recorder requesting it
@@ -456,6 +523,13 @@ class CallController extends ChangeNotifier {
       // The call ended while the platform was still opening the mic (the
       // permission dialog): capture may already have started, so release it
       // here instead of leaking a hot microphone.
+      await _recorder.cancel();
+      return;
+    }
+    if (_micBlocked) {
+      // The app went to the background while the mic was opening and no
+      // foreground service keeps it alive: release it instead of recording
+      // where Android would block it anyway.
       await _recorder.cancel();
       return;
     }
@@ -663,6 +737,7 @@ class CallController extends ChangeNotifier {
       // failed) and let auth surface the gate again.
       _end('session expired');
       _finalizeCallEntry();
+      _stopService();
       _transition(CallState.ended);
       _auth.handleUnauthorized();
       return;
@@ -796,6 +871,8 @@ class CallController extends ChangeNotifier {
     _finalizeCallEntry();
     final running = _state == CallState.thinking;
     _state = CallState.ended;
+    _stopService();
+    unawaited(_hangUpSub?.cancel());
     _cancel?.cancel();
     _cancel = null;
     if (_recording) {

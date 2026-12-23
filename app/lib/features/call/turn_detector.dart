@@ -113,6 +113,17 @@ class TurnDetector {
     return TurnSpeechEnd(durationMs: durationMs, reason: reason);
   }
 
+  /// Abandons an utterance in progress (the microphone was paused): back to
+  /// waiting, keeping the calibrated threshold. A later speech run starts a
+  /// fresh utterance instead of ending the old one on its stale timestamps.
+  void resetUtterance() {
+    if (_phase != TurnPhase.speech) return;
+    _phase = TurnPhase.waiting;
+    _aboveSince = null;
+    _belowSince = null;
+    _speechStart = null;
+  }
+
   /// Feeds one sample and returns the event it produced, if any.
   TurnEvent? push({required int tMs, required double rms}) {
     final level = rms < 0 ? 0.0 : rms;

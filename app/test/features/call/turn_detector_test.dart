@@ -148,6 +148,28 @@ void main() {
     expect(ends.single.durationMs, 2550 - 850);
   });
 
+  test('resetUtterance abandons the turn instead of ending it later', () {
+    final detector = calibrate().detector;
+    feed(detector, 850, 1350, 0.2); // mid-utterance
+    expect(detector.phase, TurnPhase.speech);
+
+    // The microphone was paused: the in-progress utterance is dropped, the
+    // calibrated threshold survives, and the trailing silence no longer ends
+    // a turn that no longer exists.
+    detector.resetUtterance();
+    expect(detector.phase, TurnPhase.waiting);
+    expect(feed(detector, 1400, 3200, 0).whereType<TurnSpeechEnd>(), isEmpty);
+
+    // The next speech run is a fresh utterance.
+    final events = [
+      ...feed(detector, 3250, 3650, 0.2),
+      ...feed(detector, 3700, 4900, 0),
+    ];
+    expect(events.whereType<TurnSpeechStart>(), hasLength(1));
+    final end = events.whereType<TurnSpeechEnd>().single;
+    expect(end.durationMs, 3700 - 3250);
+  });
+
   test('the detector ignores samples after an utterance until fed again', () {
     final detector = calibrate().detector;
     feed(detector, 850, 1350, 0.2);

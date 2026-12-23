@@ -31,6 +31,7 @@ class _FakeCall extends ChangeNotifier implements CallController {
   final List<List<List<String>>> questionAnswers = [];
   final List<String> permissionAnswers = [];
   final List<bool> confirms = [];
+  final List<AppLifecycleState> lifecycle = [];
 
   void emit({
     CallState? state,
@@ -136,12 +137,10 @@ class _FakeCall extends ChangeNotifier implements CallController {
   }
 
   @override
-  void onLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden) {
-      hangs.add('background');
-    }
-  }
+  void onLifecycleState(AppLifecycleState state) => lifecycle.add(state);
+
+  @override
+  void onAppForegrounded() => lifecycle.add(AppLifecycleState.resumed);
 
   @override
   void onAppBackgrounded() => hangs.add('background');
@@ -455,16 +454,24 @@ void main() {
     expect(find.byType(CallScreen), findsNothing);
   });
 
-  testWidgets('inactive does not end the call, paused does', (tester) async {
+  testWidgets('lifecycle events reach the controller, none end the call', (
+    tester,
+  ) async {
     await tester.pumpWidget(_screen(call));
 
     // Android reports `inactive` for the mic permission dialog, the
-    // notification shade or a WebView taking focus: not leaving.
+    // notification shade or a WebView taking focus; `paused` is a real
+    // switch away. Both are the controller's to interpret - the screen only
+    // forwards them, and neither is a hang-up.
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    expect(call.lifecycle, [
+      AppLifecycleState.inactive,
+      AppLifecycleState.paused,
+    ]);
     expect(call.hangs, isEmpty);
 
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    expect(call.hangs, ['background']);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    expect(call.lifecycle.last, AppLifecycleState.resumed);
   });
 }

@@ -42,6 +42,10 @@ dependencies:
   # override breaks the Linux/Android build). 1.5.2 is the newest resolvable
   # release; enable()/disable() are unchanged.
   wakelock_plus: 1.5.2
+  # Keeps a call alive in the background: a foreground service with the
+  # microphone (and media playback) type. Pinned exactly like the WebView
+  # pair; see lib/features/call/call_background_service.dart.
+  flutter_foreground_task: 11.0.3
 
 dev_dependencies:
   flutter_test:

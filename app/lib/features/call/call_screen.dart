@@ -76,6 +76,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
         recorder: ref.read(voiceRecorderProvider),
         avatar: avatar,
         fallbackPlayer: ref.read(clipPlayerProvider),
+        backgroundService: ref.read(callBackgroundServiceProvider),
       );
       final platform = ref.read(callPlatformProvider);
       _platform = platform;
@@ -129,10 +130,11 @@ class _CallScreenState extends ConsumerState<CallScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // The controller owns the rule: only real backgrounding (paused/hidden)
-    // or audio-focus loss ends a call. `inactive` is what Android reports for
-    // the mic permission dialog, the notification shade or a WebView taking
-    // focus - transient events, not the user leaving.
+    // The controller owns the rule: switching away never ends a call. With
+    // the Android foreground service running it keeps listening; without it
+    // the mic pauses and resumes on return. `inactive` is what Android
+    // reports for the mic permission dialog, the notification shade or a
+    // WebView taking focus - transient events, not the user leaving.
     _call.onLifecycleState(state);
   }
 
