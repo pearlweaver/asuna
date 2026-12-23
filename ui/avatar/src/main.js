@@ -20,7 +20,6 @@ const FALLBACK_PATH = "/api/avatar";
 
 const canvas = document.getElementById("avatarCanvas");
 const fallback = document.getElementById("avatarFallback");
-const stateLine = document.getElementById("avatarState");
 const bridge = createBridge();
 
 let token = "";
@@ -155,12 +154,11 @@ async function setToken(next) {
   }
 }
 
+// The host's call view already shows the call state; the avatar page only
+// needs it to know the avatar should be on stage. The state itself stays
+// accepted (and validated) so the host API keeps working unchanged.
 function setState(state) {
   if (!STATES.includes(state)) return;
-  if (stateLine) {
-    stateLine.textContent = state;
-    stateLine.dataset.state = state;
-  }
   active = true;
   start();
 }
