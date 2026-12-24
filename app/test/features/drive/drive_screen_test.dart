@@ -1,6 +1,10 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asuna/core/api/api_client.dart';
@@ -109,6 +113,30 @@ class _FakeDriveRepository extends DriveRepository {
   @override
   Future<void> move(String from, String to) async {
     moves.add((from: from, to: to));
+  }
+}
+
+/// Fake [FilePicker] that captures `saveFile` calls without opening a dialog.
+class _FakeFilePicker extends FilePicker {
+  String? savedFileName;
+  Uint8List? savedBytes;
+  String? resultPath;
+  Object? error;
+
+  @override
+  Future<String?> saveFile({
+    String? dialogTitle,
+    String? fileName,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Uint8List? bytes,
+    bool lockParentWindow = false,
+  }) async {
+    savedFileName = fileName;
+    savedBytes = bytes;
+    if (error != null) throw error!;
+    return resultPath;
   }
 }
 
@@ -336,6 +364,95 @@ void main() {
 
     expect(repo.restored, [trashName]);
     expect(find.text('TRASHED'), findsNothing);
+  });
+
+  testWidgets('downloading passes bytes to saveFile and does not reopen path', (
+    tester,
+  ) async {
+    final picker = _FakeFilePicker()
+      ..resultPath = '/nonexistent/document/primary:Download/notes.txt';
+    FilePicker.platform = picker;
+
+    repo.listings[''] = listing('', [entry('notes.txt')]);
+    repo.downloadBytes = [1, 2, 3, 4];
+    await pumpDrive(tester);
+
+    await tester.tap(find.byKey(const ValueKey('drive-entry-notes.txt')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('drive-action-download')));
+    await tester.pumpAndSettle();
+
+    expect(repo.downloaded, ['notes.txt']);
+    expect(picker.savedFileName, 'notes.txt');
+    expect(picker.savedBytes, Uint8List.fromList([1, 2, 3, 4]));
+    expect(find.text('Saved notes.txt'), findsOneWidget);
+  });
+
+  testWidgets('downloading surfaces saveFile platform errors in status', (
+    tester,
+  ) async {
+    final picker = _FakeFilePicker()
+      ..error = PlatformException(code: 'save_failed', message: 'Disk full');
+    FilePicker.platform = picker;
+
+    repo.listings[''] = listing('', [entry('notes.txt')]);
+    repo.downloadBytes = [1, 2, 3];
+    await pumpDrive(tester);
+
+    await tester.tap(find.byKey(const ValueKey('drive-entry-notes.txt')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('drive-action-download')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Disk full'), findsOneWidget);
+  });
+
+  testWidgets('downloading an empty file creates it on desktop', (tester) async {
+    final tempDir = Directory.systemTemp.createTempSync('asuna-drive-test-');
+    addTearDown(() => tempDir.deleteSync(recursive: true));
+    final targetPath = '${tempDir.path}/empty.txt';
+    final picker = _FakeFilePicker()..resultPath = targetPath;
+    FilePicker.platform = picker;
+
+    repo.listings[''] = listing('', [entry('empty.txt')]);
+    repo.downloadBytes = const [];
+    await pumpDrive(tester);
+
+    await tester.tap(find.byKey(const ValueKey('drive-entry-empty.txt')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('drive-action-download')));
+    // Real dart:io File.writeAsBytes completes outside FakeAsync.
+    await tester.runAsync(() async {
+      final deadline = DateTime.now().add(const Duration(seconds: 2));
+      while (find.text('Saved empty.txt').evaluate().isEmpty &&
+          DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump();
+      }
+    });
+    await tester.pumpAndSettle();
+
+    expect(picker.savedFileName, 'empty.txt');
+    expect(picker.savedBytes, Uint8List(0));
+    expect(File(targetPath).existsSync(), isTrue);
+    expect(File(targetPath).readAsBytesSync(), isEmpty);
+    expect(find.text('Saved empty.txt'), findsOneWidget);
+  });
+
+  testWidgets('cancelling download shows no error status', (tester) async {
+    final picker = _FakeFilePicker()..resultPath = null;
+    FilePicker.platform = picker;
+
+    repo.listings[''] = listing('', [entry('notes.txt')]);
+    repo.downloadBytes = [1, 2, 3];
+    await pumpDrive(tester);
+
+    await tester.tap(find.byKey(const ValueKey('drive-entry-notes.txt')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('drive-action-download')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('drive-status')), findsNothing);
   });
 }
 

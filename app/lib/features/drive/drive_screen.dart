@@ -1,9 +1,9 @@
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:asuna/core/api/api_exception.dart';
@@ -150,14 +150,27 @@ class _DriveScreenState extends ConsumerState<DriveScreen> {
   Future<void> _download(String path, String name) async {
     try {
       final bytes = await ref.read(driveRepositoryProvider).download(path);
-      final target = await FilePicker.platform.saveFile(fileName: name);
+      if (!mounted) return;
+      final data = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
+      final target = await FilePicker.platform.saveFile(
+        fileName: name,
+        bytes: data,
+      );
       if (target == null) return;
-      await File(target).writeAsBytes(bytes);
+      // Android/iOS write bytes inside saveFile and return a document URI path
+      // that File cannot open; on Linux, file_picker skips writing empty files.
+      if (!Platform.isAndroid && !Platform.isIOS && data.isEmpty) {
+        await File(target).writeAsBytes(data);
+      }
       _setStatus('Saved $name', error: false);
     } on ApiException catch (e) {
       _setStatus(e.message, error: true);
     } on FileSystemException {
       _setStatus('Could not save $name', error: true);
+    } on PlatformException catch (e) {
+      _setStatus(e.message ?? 'Could not save $name', error: true);
+    } on Exception catch (e) {
+      _setStatus('Could not save $name: $e', error: true);
     }
   }
 
